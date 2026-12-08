@@ -105,8 +105,9 @@ function stubNetwork(): void {
 }
 
 /** In-memory `StorageLike` holding the watch-only identity WalletService restores. */
-function storageWith(identity: { ordinals: string; payment: string }) {
-  const map = new Map<string, string>([[LAST_CONNECTED_WALLET, JSON.stringify({
+/** The wallet storage, holding the given identity as the last connected wallet, or no wallet. */
+function storageWith(identity: { ordinals: string; payment: string } | null) {
+  const map = new Map<string, string>(identity === null ? [] : [[LAST_CONNECTED_WALLET, JSON.stringify({
     type: KnownOrdinalWalletType.xpub,
     ordinalsAddress: identity.ordinals,
     ordinalsPublicKey: hex.encode(dummy.dummyPublicKey),
@@ -148,14 +149,14 @@ interface StartView {
   mintError(): string | null;
   mintFormData: { (): { feeRate: number }; update(fn: (v: Record<string, unknown>) => Record<string, unknown>): void };
   recommendedFees(): { fastestFee: number } | null;
-  estimateSats(): number | null;
-  estimateLabel(): string;
+  priceBeforeCheckout(): { sats: number; estimate: boolean } | null;
+  priceBeforeCheckoutLabel(): string;
   feeRateText(): string;
   feeRateError(): string | null;
   onFeeRateInput(raw: string): void;
 }
 
-function startComponent(feeRate: number, btcUsd?: number): { component: StartView; pastMints: PastMintsService } {
+function startComponent(feeRate: number, btcUsd?: number, connected = true): { component: StartView; pastMints: PastMintsService } {
   const config: Cat21SdkConfig = {
     mempoolApiUrl: environment.mempoolApiUrl,
     cat21ApiUrl: 'http://127.0.0.1:3011',
@@ -174,7 +175,7 @@ function startComponent(feeRate: number, btcUsd?: number): { component: StartVie
       { provide: bitcoinNetwork, useValue: Network.Regtest },
       { provide: Cat21Service, useFactory: () => new Cat21Service(config, Network.Regtest) },
       { provide: UtxoContentScanner, useFactory: () => new UtxoContentScanner(config) },
-      { provide: WalletService, useFactory: () => new WalletService({ storage: storageWith(IDENTITY), network: Network.Regtest }) },
+      { provide: WalletService, useFactory: () => new WalletService({ storage: storageWith(connected ? IDENTITY : null), network: Network.Regtest }) },
       {
         provide: SideImageProbeService,
         useValue: { probe: (ids: readonly string[]) => of(Object.fromEntries(ids.map((id) => [id, 'ok']))) },
@@ -623,29 +624,35 @@ describe('before the checkout: the live fee rate and the price estimate', () => 
     expect(component.mintFormData().feeRate).toBe(10);
   });
 
-  it('prices the cube before a coin is known, and the price follows the rate', async () => {
+  it('prices the cube without a wallet, and the price follows the rate', async () => {
     stubNetwork();
-    const { component } = startComponent(11);
+    const { component } = startComponent(11, undefined, false);
     let atEleven = 0;
     await vi.waitFor(() => {
       TestBed.tick();
-      const sats = component.estimateSats();
-      if (sats === null || component.mintFormData().feeRate !== 11) throw new Error('no estimate yet');
-      atEleven = sats;
+      const price = component.priceBeforeCheckout();
+      if (price === null || component.mintFormData().feeRate !== 11) throw new Error('no estimate yet');
+      atEleven = price.sats;
     }, { timeout: 4_000, interval: 25 });
-    expect(component.estimateLabel()).toMatch(/^\d{1,3}(\u00a0\d{3})*\u00a0sat/);
-    // This wallet pays from a p2wpkh coin, the coin the estimate assumes, so
-    // the exact price from its real coin is the estimate to the sat: fees,
-    // the cube's postage and the tip.
-    await mintReady(component);
-    expect(component.totalSpendSats()).toBe(atEleven);
+    expect(component.priceBeforeCheckout()?.estimate).toBe(true);
+    expect(component.priceBeforeCheckoutLabel()).toMatch(/^\d{1,3}(\u00a0\d{3})*\u00a0sat/);
     component.mintFormData.update((v) => ({ ...v, feeRate: 22 }));
     await vi.waitFor(() => {
       TestBed.tick();
-      const sats = component.estimateSats();
-      if (sats === null || sats === atEleven) throw new Error('estimate has not followed the rate');
+      const price = component.priceBeforeCheckout();
+      if (price === null || price.sats === atEleven) throw new Error('estimate has not followed the rate');
     }, { timeout: 4_000, interval: 25 });
-    expect(component.estimateSats()).toBeGreaterThan(atEleven);
+    expect(component.priceBeforeCheckout()?.sats).toBeGreaterThan(atEleven);
+
+    // A wallet that pays from a p2wpkh coin, the typical coin the estimate
+    // assumes, is charged the estimate to the sat: fees, the cube's postage
+    // and the tip. With the wallet the line carries that exact price.
+    TestBed.resetTestingModule();
+    stubNetwork();
+    const connected = startComponent(22).component;
+    await mintReady(connected);
+    expect(connected.priceBeforeCheckout()).toEqual({ sats: connected.totalSpendSats(), estimate: false });
+    expect(connected.totalSpendSats()).toBe(component.priceBeforeCheckout()?.sats);
   });
 });
 

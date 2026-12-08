@@ -124,17 +124,17 @@
           }
         }
 
-        <!-- The price before the checkout: an estimate from the SDK's
-             simulation of this cube at the current fee rate, on an assumed
-             coin (estimateContext). The checkout shows the exact amount from
-             the wallet's real coins. -->
-        @if (!checkoutOpen() && estimateLabel(); as estimate) {
-          <!-- &ngsp; is Angular's kept space: a plain one between two
-               elements is dropped as whitespace-only. The line starts with
-               its first word, no space before it. -->
-          <p class="mb-0" data-testid="mint-cost-estimate">{{ costLineLabels.payEstimate }}&ngsp;<strong data-testid="mint-cost-estimate-amount">{{ estimate }}</strong>&ngsp;<span class="text-muted" data-testid="mint-cost-estimate-rate">at&nbsp;{{ mintFormData().feeRate }}&nbsp;sat/vB</span>
+        <!-- The price before the checkout (priceBeforeCheckout): an estimate
+             for the typical coin without a wallet, the exact price with one.
+             &ngsp; is Angular's kept space: a plain one between two elements
+             is dropped as whitespace-only. The line starts with its first
+             word, no space before it. -->
+        @if (!checkoutOpen() && priceBeforeCheckout(); as price) {
+          <p class="mb-0" data-testid="mint-cost-estimate">{{ price.estimate ? costLineLabels.payEstimate : costLineLabels.pay }}&ngsp;<strong data-testid="mint-cost-estimate-amount">{{ priceBeforeCheckoutLabel() }}</strong>&ngsp;<span class="text-muted" data-testid="mint-cost-estimate-rate">at&nbsp;{{ mintFormData().feeRate }}&nbsp;sat/vB</span>
           </p>
-          <p class="form-small form-muted mb-0" data-testid="mint-cost-estimate-note">{{ costLineLabels.estimateNote }}</p>
+          @if (price.estimate) {
+            <p class="form-small form-muted mb-0" data-testid="mint-cost-estimate-note">{{ costLineLabels.estimateNote }}</p>
+          }
         }
 
         <!-- Single-address custody caveat: a quiet info note beside the Mint

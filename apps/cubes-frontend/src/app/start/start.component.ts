@@ -46,7 +46,6 @@ import {
   formatSatAmount,
   formatSats,
   formatSatsWithUsd,
-  estimateInscribeBeforeConnect,
   feeRateInputError,
   FEE_RATE_INPUT_MAX_SAT_PER_VBYTE,
   formatFeeRateInput,
@@ -56,7 +55,7 @@ import {
   usesSingleAddress,
   validateInscribeOperation,
 } from 'ordpool-sdk';
-import { catchError, debounceTime, finalize, firstValueFrom, map, Observable, of } from 'rxjs';
+import { catchError, debounceTime, finalize, firstValueFrom, Observable, of } from 'rxjs';
 
 import { environment } from '../../environments/environment';
 import { yearsOnChainLabel } from './years-on-chain';
@@ -1006,41 +1005,23 @@ export class StartComponent {
   protected readonly connectPanelHeading = CONNECT_PANEL_HEADING;
 
   /**
-   * What minting this cube costs before the checkout is open: the SDK's
-   * `estimateInscribeBeforeConnect` on the actual cube body at the current fee
-   * rate, tip included, for the family's typical coin, so it is an estimate.
-   * The checkout shows the exact amount from the wallet's real coins.
-   * Debounced 150 ms so typing in the fields does not re-run the simulation on
-   * every keystroke.
+   * What minting this cube costs before the checkout is open. Without a
+   * wallet it is the orchestrator's `preConnectEstimate`: the held cube body
+   * at the form's rate, tip included, priced for the family's typical coin,
+   * so it is an estimate. With a wallet it is the exact price of the coin the
+   * SDK picked, the same number the checkout shows.
    */
-  protected readonly estimateSats = toSignal(
-    toObservable(computed(() => ({
-      feeRate: this.mintFormData().feeRate,
-      body: this.cubeBody(),
-      warn: isCubeWarningHtml(this.cubeHtml()),
-    }))).pipe(
-      debounceTime(150),
-      map(({ feeRate, body, warn }): number | null => {
-        if (warn || !isRelayableFeeRate(feeRate)) return null;
-        try {
-          return estimateInscribeBeforeConnect({
-            feeRatePerVbyte: feeRate,
-            body,
-            contentType: 'text/html;charset=utf-8',
-            tip: { address: HAUSHOPPE_TIP_ADDRESS, value: HAUSHOPPE_TIP_SATS },
-            network: this.deriveNetwork(),
-          }).totalSats;
-        } catch (err) {
-          console.warn('[cubes] price estimate simulation failed', err);
-          return null;
-        }
-      }),
-    ),
-    { initialValue: null },
-  );
-  protected readonly estimateLabel = computed<string>(() => {
-    const sats = this.estimateSats();
-    return sats == null ? '' : formatSatsWithUsd(sats, this.btcUsdResource.value() ?? null);
+  protected readonly priceBeforeCheckout = computed<{ sats: number; estimate: boolean } | null>(() => {
+    if (this.connectedWallet()) {
+      const exact = this.totalSpendSats();
+      return exact === null ? null : { sats: exact, estimate: false };
+    }
+    const estimate = this.snap().preConnectEstimate;
+    return estimate === null ? null : { sats: estimate.totalSats, estimate: true };
+  });
+  protected readonly priceBeforeCheckoutLabel = computed<string>(() => {
+    const price = this.priceBeforeCheckout();
+    return price === null ? '' : formatSatsWithUsd(price.sats, this.btcUsdResource.value() ?? null);
   });
 
   /** Short middle-ellipsis form of the connected payment address. */
