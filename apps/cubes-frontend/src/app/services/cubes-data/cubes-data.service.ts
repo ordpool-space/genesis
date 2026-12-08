@@ -5,6 +5,7 @@ import { Observable, ReplaySubject, catchError, combineLatest, map, of, share, s
 import { CubeSort, DEFAULT_CUBE_SORT, orderCubes, rarityById } from './cube-order';
 import { RarityService } from './rarity.service';
 import {
+  CubeRarity,
   InscriptionExtended,
   InscriptionExtendedPaginatedResult,
   InscriptionExtendedSingleResult,
@@ -41,6 +42,13 @@ export interface IndexCursor {
   blessedTipAtLastRun: number;
   lastScanAt: string;
   source: string;
+}
+
+/** The cubes made from one collection, with their rarity rows. */
+export interface CollectionCubes {
+  symbol: string;
+  inscriptions: InscriptionExtended[];
+  rarity: Map<string, CubeRarity>;
 }
 
 /**
@@ -130,6 +138,22 @@ export class CubesDataService {
           rarityAvailable: rarity !== null,
           ...(rarity ? { rarity } : {}),
         };
+      }),
+    );
+  }
+
+  /**
+   * The cubes whose six sides all come from one collection (the rarity
+   * index's `collection`, as the cube's details page names it), by rarity
+   * rank. Which collection a cube shows is only known from the rarity index,
+   * so a failed index fails this list.
+   */
+  getCollectionCubes(symbol: string): Observable<CollectionCubes> {
+    return combineLatest([this.all$, this.rarity.getIndex()]).pipe(
+      map(([all, index]) => {
+        const rarity = rarityById(index);
+        const members = all.filter((cube) => rarity.get(cube.inscriptionId)?.collection === symbol);
+        return { symbol, inscriptions: orderCubes(members, 'rarity', rarity), rarity };
       }),
     );
   }

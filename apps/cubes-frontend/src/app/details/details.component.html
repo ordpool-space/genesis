@@ -87,7 +87,7 @@
         </div>
         <div class="text-truncate detail-row" data-testid="details-rarity-collection">
           <span class="d-inline-block" style="width: 160px">Collection:</span>
-          @if (r.cube.collection; as collection) {<strong>{{ collection }}</strong>
+          @if (r.cube.collection; as collection) {<a [routerLink]="['/collection', collection]" data-testid="details-rarity-collection-link"><strong>{{ collection }}</strong></a>
             <span class="text-muted ms-2">shown by {{ r.cube.popularity }} scored cubes</span>
           } @else {
             <span class="text-muted">mixed, no collection points</span>

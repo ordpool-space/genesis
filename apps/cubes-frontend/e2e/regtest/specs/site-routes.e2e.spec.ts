@@ -87,6 +87,20 @@ test('site-routes: /faq renders its questions without a Hiro link', async () => 
   await context.close();
 });
 
+test('site-routes: /collection/<symbol> names the collection and lists its cubes', async () => {
+  const { context, page, assertClean } = await openPage();
+  // The regtest chain's Magic Eden archive is empty, so no cube there belongs
+  // to a collection: the page says so instead of showing an empty grid.
+  await page.goto(url('collection/no-such-collection'));
+
+  await expect(page.getByRole('heading', { level: 1, name: 'no-such-collection' })).toBeVisible();
+  await expect(page.getByTestId('collection-empty')).toHaveText('No minted cube has all six sides from this collection yet.');
+  await expect(page.getByTestId('collection-all-cubes')).toHaveAttribute('href', '/#latest');
+
+  assertClean();
+  await context.close();
+});
+
 test('site-routes: an unknown route falls through to the start page', async () => {
   const { context, page, assertClean } = await openPage();
   await page.goto(url('this-route-does-not-exist-xyz789'));

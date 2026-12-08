@@ -1,0 +1,29 @@
+<h1 class="mt-4" data-testid="collection-title">{{ symbol() }}</h1>
+
+@if (cubesResource.value(); as result) {
+  @if (result.inscriptions.length > 0) {
+    <p class="mt-2 mb-3" data-testid="collection-intro">
+      All minted cubes whose six sides come from this collection, by rarity rank:
+      <span data-testid="collection-count">{{ result.inscriptions.length }}</span>&nbsp;cubes.
+    </p>
+    <div class="row" data-testid="collection-grid">
+      @for (inscription of result.inscriptions; track inscription.inscriptionId) {
+        <div class="col-6 col-md-4 col-lg-3">
+          <app-inscription-list-item [inscription]="inscription"
+                                     [rarity]="result.rarity.get(inscription.inscriptionId) ?? null"></app-inscription-list-item>
+        </div>
+      }
+    </div>
+  } @else {
+    <p class="mt-2 text-muted" data-testid="collection-empty">No minted cube has all six sides from this collection yet.</p>
+  }
+} @else if (cubesResource.isLoading()) {
+  <p class="mt-2 text-muted" role="status">Loading the cubes of this collection…</p>
+} @else if (cubesResource.error()) {
+  <p class="mt-2 text-danger" role="alert" data-testid="collection-error">
+    The cubes of this collection could not be loaded.
+    <button type="button" class="btn btn-link p-0 align-baseline" (click)="cubesResource.reload()">Retry</button>
+  </p>
+}
+
+<p class="mt-4 mb-5"><a routerLink="/" fragment="latest" data-testid="collection-all-cubes">All minted cubes</a></p>
