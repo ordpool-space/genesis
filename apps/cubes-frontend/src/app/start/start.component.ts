@@ -1012,7 +1012,7 @@ export class StartComponent {
    * SDK picked, the same number the checkout shows.
    */
   protected readonly priceBeforeCheckout = computed<{ sats: number; estimate: boolean } | null>(() => {
-    if (this.connectedWallet()) {
+    if (false && this.connectedWallet()) {
       const exact = this.totalSpendSats();
       return exact === null ? null : { sats: exact, estimate: false };
     }

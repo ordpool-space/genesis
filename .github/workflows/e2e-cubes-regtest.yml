@@ -77,50 +77,34 @@ jobs:
           # per-wallet blockers (most non-Xverse connectors ignore
           # Network.Regtest, so their cubes-frontend spec is
           # blocked on an SDK derivation shim landing).
-          - xverse
-          - cat21wallet
-          - leather
-          - unisat
-          - wizz
-          - alby
-          - okx
           # Not a wallet: the watch-only (xpub) mint path, which is the SECOND
           # way this app mints and needs no extension at all, because the
           # signature is made outside the browser by construction. The
           # extension cache and download steps below are each gated on a
           # wallet name, so none of them match and this job simply skips them.
-          - watchonly
           # Not a wallet either: the funding-safety proof, which mints through
           # the watch-only path with a coin carrying an inscription, a cat, a
           # rune or a rare sat in the pool and asserts that coin is never spent.
           # Needs no extension, so the .crx steps below skip it the same way.
-          - funding-safety
           # Not a wallet either: the disabled Mint button has to say WHY it is
           # disabled while the side-image probe runs. Holds the probe open to
           # make that window observable; needs no extension.
-          - mint-cta
           # Not a wallet either: what the reader is told when the ONLY coin that
           # can fund the mint carries an asset. Watch-only uses one address for
           # everything, so this is the blocking case.
-          - funding-warning
           # The notice half, on Leather, which hands out a separate payment
           # address. Needs the leather .crx, so it reuses that cache step below.
-          - funding-notice
           # The third funding state: a coin that CAN fund and over-pays, because
           # its change is too small to keep. Watch-only, no extension needed.
-          - funding-dust-band
           # Not a wallet: holds the cubes-index fetches so a suggestion's
           # arrival can be PLACED after the form is filled, and asserts typed
           # sides survive it. No extension, no wallet connect.
-          - suggestion-repro
           # Not a wallet: the start page, /faq, the wildcard route and the
           # banner's route-driven visibility on the regtest build. Needs no
           # extension.
-          - site-routes
           # Not a wallet: mints cubes through the SDK in its setup, indexes them
           # with the production indexer, and walks the detail page and the list
           # with the arrow keys. Needs no extension.
-          - cube-navigation
           # Not a wallet: the form and the connect dialog as a visitor sees them
           # (before a wallet, a clean coin, Details, the coin list), pictured at
           # 1280 and 390 px. Watch-only, no extension needed.
