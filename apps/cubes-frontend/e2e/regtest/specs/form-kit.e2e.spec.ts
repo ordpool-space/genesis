@@ -162,8 +162,16 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
     expect(connected[width].right, `the connected header button runs past the screen at ${width} px`).toBeLessThanOrEqual(width);
   }
 
+  // With the wallet, the line before the checkout carries the exact price of
+  // the coin the SDK picked: the plain lead, no estimate note, and the same
+  // amount the checkout then shows.
+  const exactBefore = page.getByTestId('mint-cost-estimate');
+  await expect(exactBefore).toHaveText(new RegExp(`^${COST_LINE_LABELS.pay} \\d{1,3}(\u00a0\\d{3})*\u00a0sat( \\(.+\\))? at\u00a0\\d+(\\.\\d+)?\u00a0sat/vB$`), { timeout: 30_000 });
+  await expect(page.getByTestId('mint-cost-estimate-note')).toHaveCount(0);
+  const exactBeforeSats = (await page.getByTestId('mint-cost-estimate-amount').textContent())?.match(/^[\d\u00a0]+(?=\u00a0sat)/)?.[0];
   await openMintCheckout(page);
   const checkout = page.getByTestId('mint-checkout');
+  await expect(page.getByTestId('mint-total-cost')).toHaveText(`${exactBeforeSats}\u00a0sat`);
   await expect(page.getByTestId('mint-total-cost')).toBeVisible();
   await expect(page.getByTestId('mint-btn')).toBeEnabled();
   // The regtest backend has no rate: it answers with its cold-start sentinel
