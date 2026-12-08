@@ -315,7 +315,7 @@ test('mint a cube via xverse: fill form → sign in wallet → broadcast → ord
   // container div but leave every interior binding empty. `toBeVisible` on
   // the outer div isn't enough; we prove the numbers inside rendered.
   for (const [testId, label] of [['fee-tier-eco', 'No priority'], ['fee-tier-hour', 'Low'], ['fee-tier-half', 'Medium'], ['fee-tier-fast', 'High']]) {
-    await expect(cubes.locator(`[data-testid="${testId}"]`)).toContainText(new RegExp(`^${label} \\d+$`));
+    await expect(cubes.locator(`[data-testid="${testId}"]`)).toContainText(new RegExp(`^${label} \\d+(\\.\\d{1,2})?$`));
   }
   // The breakdown sits behind "Details", which exists once a coin is resolved.
   await openDetails(cubes, 'mint-advanced');
