@@ -1,9 +1,18 @@
 <h1 class="mt-4" data-testid="page-title">Ordinal Cubes</h1>
 
-<p class="mt-2" data-testid="page-intro">The world's smallest onchain gallery, visualized as a 3D cube.</p>
+<p class="mt-2" data-testid="page-intro">
+  The world's smallest onchain gallery, visualized as a 3D cube. Permissionless. Immutable. Forever existing.<br class="d-none d-md-block">
+  Choose six inscribed images from the <strong>Bitcoin</strong> blockchain and claim them with your own cube!
+</p>
 
-<!-- The mint form: its title and one sentence (HQ FORM-CONCEPT.md, "Title and
-     one sentence"). The story of the cubes sits further down the page. -->
+<p class="mt-3" data-testid="page-story">
+  An OG ordinals experiment from the early days. Live since block&nbsp;<a href="https://ordpool.space/block/795579"><strong>795579</strong></a>,
+  23&nbsp;June&nbsp;2023 at <strong>13:33&nbsp;UTC</strong>.
+  {{ yearsOnChain }}&nbsp;years on-chain and counting: no server to shut off,
+  no way to take it back. Cubes are legacy now. Still minting. You're never
+  too late (until cube&nbsp;10,000)!
+</p>
+
 <h2 class="mt-5" id="mint">Craft your cube</h2>
 
 @let suggestion = suggestionResource.value();
@@ -36,35 +45,6 @@
 
     <div class="col-md-6 col-12 order-2 order-md-1">
       <div class="d-flex flex-column gap-3 mt-4">
-        <!-- Single-address custody caveat: a quiet info note beside the Mint
-             button, shown when the connected wallet shares one address for
-             payment and ordinals. Info register (bg-info-subtle), full-contrast
-             body text, no icon, no role="alert": a fact to know before the cube
-             lands, never a warning and never blocking. -->
-        @if (custodyCaveat(); as caveat) {
-          <div class="border border-info-subtle bg-info-subtle text-body small p-2 mb-0"
-               data-testid="mint-custody-caveat">
-            {{ caveat }}
-          </div>
-        }
-
-        <button type="submit"
-                class="btn btn-primary btn-lg text-nowrap"
-                data-testid="mint-cta"
-                [disabled]="!canOpenCheckout() || checkoutOpen()">
-          <!-- Before a wallet is connected the button connects one, with the
-               SDK's words, and opens the same dialog as the header's Connect
-               (HQ FORM-CONCEPT.md, "A form before a wallet is connected"). The
-               price comes with the wallet's real coins, in the checkout. -->
-          @if (connectedWallet()) {
-            <i class="bi bi-box"></i>
-            Mint my cube!
-          } @else {
-            <i class="bi bi-wallet2"></i>
-            {{ connectPanelHeading }}
-          }
-        </button>
-
         <button type="button"
                 class="btn btn-outline-light text-nowrap"
                 data-testid="craft-another-cube"
@@ -73,43 +53,7 @@
           Craft another cube
         </button>
 
-        <!-- A side the browser cannot decode as an image renders as a black
-             face, and a black face curses the cube in the rarity score, so the
-             Mint button stays off until every side passes the same check the
-             renderer makes (side-image-check.ts). -->
-        @if (blackFacesLabel(); as label) {
-          <div class="alert alert-warning small mb-0" role="alert" data-testid="mint-black-faces">
-            {{ label }}: that face would be black and the cube cursed, with no rarity score. Pick another inscription.
-          </div>
-        }
-
-        <!-- The probe decides whether every side decodes as an image, and the
-             Mint button stays off until it answers. Saying so is the whole
-             point: without this the button is disabled, every other branch
-             below is suppressed while the probe runs, and a reader is left
-             clicking a dead control with nothing on screen explaining it. -->
-        @if (sideImageResource.isLoading() && mintForm().valid()) {
-          <p class="text-muted small text-center mb-0" role="status" data-testid="mint-checking-sides">
-            <span class="spinner-border spinner-border-sm align-middle me-2" aria-hidden="true"></span>
-            Checking that all six sides render…
-          </p>
-        }
-
-        @if (!canOpenCheckout() && !suggestionResource.isLoading() && !sideImageResource.isLoading() && !blackFacesLabel()) {
-          @if (suggestionResource.error()) {
-            <div class="alert alert-warning small text-center mb-0" role="alert" data-testid="suggestion-error">
-              Couldn't load a suggestion.
-              <button type="button" class="btn btn-link p-0 align-baseline" (click)="suggestionResource.reload()">Try again</button>,
-              or open Customize below to enter your own inscriptions.
-            </div>
-          } @else {
-            <p class="text-muted small text-center mb-0">
-              Loading a suggestion… or open Customize below to enter your own inscriptions.
-            </p>
-          }
-        }
-
-        <details class="mt-3 bg-dark p-3" data-testid="configurator-advanced"
+        <details class="bg-dark p-3" data-testid="configurator-advanced"
                  (toggle)="customizeOpen.set($any($event.target).open)">
           <summary class="text-muted small configurator-summary">
             <i class="bi bi-sliders me-1"></i>
@@ -143,6 +87,83 @@
             </div>
           </div>
         </details>
+
+        <!-- A side the browser cannot decode as an image renders as a black
+             face, and a black face curses the cube in the rarity score, so the
+             Mint button stays off until every side passes the same check the
+             renderer makes (side-image-check.ts). -->
+        @if (blackFacesLabel(); as label) {
+          <div class="alert alert-warning small mb-0" role="alert" data-testid="mint-black-faces">
+            {{ label }}: that face would be black and the cube cursed, with no rarity score. Pick another inscription.
+          </div>
+        }
+
+        <!-- The probe decides whether every side decodes as an image, and the
+             Mint button stays off until it answers. Saying so is the whole
+             point: without this the button is disabled, every other branch
+             below is suppressed while the probe runs, and a reader is left
+             clicking a dead control with nothing on screen explaining it. -->
+        @if (sideImageResource.isLoading() && mintForm().valid()) {
+          <p class="text-muted small text-center mb-0" role="status" data-testid="mint-checking-sides">
+            <span class="spinner-border spinner-border-sm align-middle me-2" aria-hidden="true"></span>
+            Checking that all six sides render…
+          </p>
+        }
+
+        @if (!canOpenCheckout() && !suggestionResource.isLoading() && !sideImageResource.isLoading() && !blackFacesLabel()) {
+          @if (suggestionResource.error()) {
+            <div class="alert alert-warning small text-center mb-0" role="alert" data-testid="suggestion-error">
+              Couldn't load a suggestion.
+              <button type="button" class="btn btn-link p-0 align-baseline" (click)="suggestionResource.reload()">Try again</button>,
+              or open Customize above to enter your own inscriptions.
+            </div>
+          } @else {
+            <p class="text-muted small text-center mb-0">
+              Loading a suggestion… or open Customize above to enter your own inscriptions.
+            </p>
+          }
+        }
+
+        <!-- The price before the checkout: an estimate from the SDK's
+             simulation of this cube at the current fee rate, on an assumed
+             coin (estimateContext). The checkout shows the exact amount from
+             the wallet's real coins. -->
+        @if (!checkoutOpen() && estimateLabel(); as estimate) {
+          <p class="mb-0" data-testid="mint-cost-estimate">
+            <span class="text-muted">Estimated cost</span>
+            <strong data-testid="mint-cost-estimate-amount">{{ estimate }}</strong>
+            <span class="text-muted" data-testid="mint-cost-estimate-rate">at&nbsp;{{ mintFormData().feeRate }}&nbsp;sat/vB</span>
+          </p>
+        }
+
+        <!-- Single-address custody caveat: a quiet info note beside the Mint
+             button, shown when the connected wallet shares one address for
+             payment and ordinals. Info register (bg-info-subtle), full-contrast
+             body text, no icon, no role="alert": a fact to know before the cube
+             lands, never a warning and never blocking. -->
+        @if (custodyCaveat(); as caveat) {
+          <div class="border border-info-subtle bg-info-subtle text-body small p-2 mb-0"
+               data-testid="mint-custody-caveat">
+            {{ caveat }}
+          </div>
+        }
+
+        <button type="submit"
+                class="btn btn-primary btn-lg text-nowrap"
+                data-testid="mint-cta"
+                [disabled]="!canOpenCheckout() || checkoutOpen()">
+          <!-- Before a wallet is connected the button connects one, with the
+               SDK's words, and opens the same dialog as the header's Connect
+               (HQ FORM-CONCEPT.md, "A form before a wallet is connected"). The
+               price comes with the wallet's real coins, in the checkout. -->
+          @if (connectedWallet()) {
+            <i class="bi bi-box"></i>
+            Mint my cube!
+          } @else {
+            <i class="bi bi-wallet2"></i>
+            {{ connectPanelHeading }}
+          }
+        </button>
       </div>
     </div>
 
@@ -729,23 +750,6 @@
     <button type="button" class="btn btn-link p-0 align-baseline" (click)="inscriptionsResource.reload()">Retry</button>
   </p>
 }
-
-
-<!-- The story of the cubes, apart from the mint form. -->
-<h2 class="mt-5" data-testid="lore-heading">The story</h2>
-
-<p data-testid="lore">
-  Permissionless. Immutable. Forever existing.
-  Choose six inscribed images from the <strong>Bitcoin</strong> blockchain and claim them with your own cube!
-</p>
-
-<p>
-  An OG ordinals experiment from the early days. Live since block&nbsp;<a href="https://ordpool.space/block/795579"><strong>795579</strong></a>,
-  23&nbsp;June&nbsp;2023 at <strong>13:33&nbsp;UTC</strong>.
-  {{ yearsOnChain }}&nbsp;years on-chain and counting: no server to shut off,
-  no way to take it back. Cubes are legacy now. Still minting. You're never
-  too late (until cube&nbsp;10,000)!
-</p>
 
 
 <p class="text-center text-muted mt-4 mb-5" data-testid="faq-pointer">

@@ -144,7 +144,10 @@ interface StartView {
   selectedRow(): { simulation: { commitFeeSats: number; revealFeeSats: number }; preview: { tipSats: number | null; postageSats: number } | null } | null;
   revealCost(row: { simulation: { revealFeeSats: number }; preview: { tipSats: number | null } | null }): number;
   mintError(): string | null;
-  mintFormData: { update(fn: (v: Record<string, unknown>) => Record<string, unknown>): void };
+  mintFormData: { (): { feeRate: number }; update(fn: (v: Record<string, unknown>) => Record<string, unknown>): void };
+  recommendedFees(): { fastestFee: number } | null;
+  estimateSats(): number | null;
+  estimateLabel(): string;
 }
 
 function startComponent(feeRate: number, btcUsd?: number): { component: StartView; pastMints: PastMintsService } {
@@ -477,20 +480,22 @@ describe('Mint waits for a changed fee rate to reach the SDK', () => {
 
   it('is disabled while the field holds a rate the orchestrator has not taken yet', async () => {
     stubNetwork();
-    const { component } = startComponent(10);
+    // 11, not the form's initial rate, which the live recommendation replaces
+    // until the reader picks one.
+    const { component } = startComponent(11);
     await mintReady(component);
 
     // The reader raises the rate. Until the debounced field reaches the
     // orchestrator, the cost on screen and the coin it would spend belong to
     // the old rate.
-    component.mintFormData.update((v) => ({ ...v, feeRate: 12 }));
+    component.mintFormData.update((v) => ({ ...v, feeRate: 13 }));
     TestBed.tick();
-    expect(component.orch.getSnapshot().feeRate).toBe(10);
+    expect(component.orch.getSnapshot().feeRate).toBe(11);
     expect(component.canMint()).toBe(false);
 
     await vi.waitFor(() => {
       TestBed.tick();
-      if (component.orch.getSnapshot().feeRate !== 12 || !component.canMint()) throw new Error('rate not taken yet');
+      if (component.orch.getSnapshot().feeRate !== 13 || !component.canMint()) throw new Error('rate not taken yet');
     }, { timeout: 4_000, interval: 25 });
   });
 });
@@ -557,5 +562,70 @@ describe('Mint waits for the SDK preview of the current inputs', () => {
     expect((refusal as { code?: string } | null)?.code).toBe('funding-preview-stale');
     expect(component.orch.getSnapshot().failureCode).toBe('preview-stale');
     expect(component.orch.getSnapshot().userMessage).toBe('The price changed while you clicked. Check the new total and try again.');
+  });
+});
+
+/**
+ * Before the checkout the form names a price: the SDK's simulation of this
+ * cube at the form's fee rate, and that rate is the mempool's live "High"
+ * rate until the reader picks one.
+ */
+describe('before the checkout: the live fee rate and the price estimate', () => {
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('takes the live High rate in place of the initial one', async () => {
+    stubNetwork();
+    const { component } = startComponent(10);
+    const live = recommendedFeesFixture().fastestFee;
+    expect(live).not.toBe(10);
+    await vi.waitFor(() => {
+      TestBed.tick();
+      if (component.mintFormData().feeRate !== live) throw new Error(`fee rate is ${component.mintFormData().feeRate}`);
+    }, { timeout: 4_000, interval: 25 });
+  });
+
+  it('keeps a rate the reader set', async () => {
+    stubNetwork();
+    const { component } = startComponent(11);
+    await vi.waitFor(() => {
+      TestBed.tick();
+      if (!component.recommendedFees()) throw new Error('no live rates yet');
+    }, { timeout: 4_000, interval: 25 });
+    TestBed.tick();
+    expect(component.mintFormData().feeRate).toBe(11);
+  });
+
+  it('prices the cube before a coin is known, and the price follows the rate', async () => {
+    stubNetwork();
+    const { component } = startComponent(11);
+    let atEleven = 0;
+    await vi.waitFor(() => {
+      TestBed.tick();
+      const sats = component.estimateSats();
+      if (sats === null || component.mintFormData().feeRate !== 11) throw new Error('no estimate yet');
+      atEleven = sats;
+    }, { timeout: 4_000, interval: 25 });
+    expect(component.estimateLabel()).toMatch(/^\d{1,3}(\u00a0\d{3})*\u00a0sat/);
+    // This wallet pays from a p2wpkh coin, the coin the estimate assumes, so
+    // the exact price from its real coin is the estimate to the sat: fees,
+    // the cube's postage and the tip.
+    await mintReady(component);
+    expect(component.totalSpendSats()).toBe(atEleven);
+    component.mintFormData.update((v) => ({ ...v, feeRate: 22 }));
+    await vi.waitFor(() => {
+      TestBed.tick();
+      const sats = component.estimateSats();
+      if (sats === null || sats === atEleven) throw new Error('estimate has not followed the rate');
+    }, { timeout: 4_000, interval: 25 });
+    expect(component.estimateSats()).toBeGreaterThan(atEleven);
   });
 });

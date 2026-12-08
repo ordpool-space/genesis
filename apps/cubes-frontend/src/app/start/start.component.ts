@@ -46,12 +46,16 @@ import {
   formatSatAmount,
   formatSats,
   formatSatsWithUsd,
+  getDummyKeypair,
+  prepareInscribeFundingInput,
+  simulateInscribeFees,
+  toScureNetwork,
   getAddressNetwork,
   singleAddressCaveat,
   usesSingleAddress,
   validateInscribeOperation,
 } from 'ordpool-sdk';
-import { catchError, debounceTime, finalize, firstValueFrom, Observable, of } from 'rxjs';
+import { catchError, debounceTime, finalize, firstValueFrom, map, Observable, of } from 'rxjs';
 
 import { environment } from '../../environments/environment';
 import { yearsOnChainLabel } from './years-on-chain';
@@ -999,6 +1003,68 @@ export class StartComponent {
    *  connected, so it reads the same as the dialog it opens on every site. */
   protected readonly connectPanelHeading = CONNECT_PANEL_HEADING;
 
+  /**
+   * The coin the price estimate assumes before the checkout: one native-segwit
+   * (p2wpkh) payment coin, the payment address type of most wallets we
+   * support, keyed by the SDK's dummy keypair. It depends only on the network,
+   * so it is derived once.
+   */
+  private readonly estimateContext = computed(() => {
+    const network = this.deriveNetwork();
+    const dummy = getDummyKeypair(toScureNetwork(network));
+    const fundingInput = prepareInscribeFundingInput({
+      utxo: { txid: 'f'.repeat(64), vout: 0, value: 10_000_000, status: { confirmed: true } },
+      paymentPublicKey: dummy.dummyPublicKey,
+      paymentAddress: dummy.addressP2WPKH,
+      isSimulation: true,
+      network,
+    });
+    return { network, dummy, fundingInput };
+  });
+
+  /**
+   * What minting this cube costs before the checkout is open: the SDK's
+   * `simulateInscribeFees` on the actual cube body at the current fee rate,
+   * tip included, against the assumed coin above, so it is an estimate. The
+   * checkout shows the exact amount from the wallet's real coins. Debounced
+   * 150 ms so typing in the fields does not re-run the simulation on every
+   * keystroke.
+   */
+  protected readonly estimateSats = toSignal(
+    toObservable(computed(() => ({
+      feeRate: this.mintFormData().feeRate,
+      body: this.cubeBody(),
+      warn: isCubeWarningHtml(this.cubeHtml()),
+    }))).pipe(
+      debounceTime(150),
+      map(({ feeRate, body, warn }): number | null => {
+        if (warn || !isRelayableFeeRate(feeRate)) return null;
+        try {
+          const { network, dummy, fundingInput } = this.estimateContext();
+          return simulateInscribeFees({
+            feeRatePerVbyte: feeRate,
+            body,
+            contentType: 'text/html;charset=utf-8',
+            fundingInput,
+            senderChangeAddress: dummy.addressP2WPKH,
+            recipientAddress: dummy.addressP2TR,
+            ephemeralPubkeyXonly: dummy.xOnlyDummyPublicKey,
+            tip: { address: HAUSHOPPE_TIP_ADDRESS, value: HAUSHOPPE_TIP_SATS },
+            network,
+          }).fundingRequirementSats;
+        } catch (err) {
+          console.warn('[cubes] price estimate simulation failed', err);
+          return null;
+        }
+      }),
+    ),
+    { initialValue: null },
+  );
+  protected readonly estimateLabel = computed<string>(() => {
+    const sats = this.estimateSats();
+    return sats == null ? '' : formatSatsWithUsd(sats, this.btcUsdResource.value() ?? null);
+  });
+
   /** Short middle-ellipsis form of the connected payment address. */
   protected readonly connectedAddressShort = computed<string>(() => {
     const addr = this.connectedWallet()?.paymentAddress ?? '';
@@ -1143,6 +1209,17 @@ export class StartComponent {
       });
 
     this.orch.setFeeRate(INITIAL_MINT_FORM.feeRate);
+
+    // The fee rate follows the mempool's live "High" rate (the SDK's
+    // fastestFee, as cat21.space preselects it) until the person picks a
+    // preset or types a rate; from then on their rate stands.
+    effect(() => {
+      const fees = this.recommendedFees();
+      if (!fees) return;
+      if (untracked(() => this.mintFormData().feeRate) !== this.autoFeeRate) return;
+      this.autoFeeRate = fees.fastestFee;
+      untracked(() => this.setFeePreset(fees.fastestFee));
+    });
 
     // Fresh suggestion from the resource → patch its 6 ids into the
     // form. Angular's signal semantics only fire the effect when
@@ -1514,6 +1591,9 @@ export class StartComponent {
     this.orch.setSelectedUtxo(utxo);
   }
 
+  /** The fee rate last set from the live recommendations; a form rate that differs is the person's. */
+  private autoFeeRate = INITIAL_MINT_FORM.feeRate;
+
   setFeePreset(rate: number) {
     // Two writes on purpose: mintFormData for form-value consistency
     // (drives the preview + validity + rendered fee-rate input) and
@@ -1529,8 +1609,10 @@ export class StartComponent {
     this.revealPending.set(null);
     this.revealResendState.set('idle');
     this.revealResendError.set(null);
-    this.mintFormData.set(INITIAL_MINT_FORM);
-    this.orch.setFeeRate(INITIAL_MINT_FORM.feeRate);
+    const rate = this.recommendedFees()?.fastestFee ?? INITIAL_MINT_FORM.feeRate;
+    this.autoFeeRate = rate;
+    this.mintFormData.set({ ...INITIAL_MINT_FORM, feeRate: rate });
+    this.orch.setFeeRate(rate);
     this.checkoutOpen.set(false);
     // Actively pull a fresh cube. The just-minted IDs are already in
     // PastMintsService and the CubeSuggestionService unions them into

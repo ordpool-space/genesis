@@ -108,6 +108,20 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
   await expect(page.getByTestId('mint-cta')).toBeEnabled();
   await stateShots(page, page.getByTestId('mint-cta'), 'form-no-wallet');
 
+  // Before a wallet the page says what a cube costs: an estimate in the
+  // family money shape, at the fee rate it names.
+  await expect(page.getByTestId('mint-cost-estimate-amount')).toHaveText(/^\d{1,3}(\u00a0\d{3})*\u00a0sat( \(.+\))?$/);
+  await expect(page.getByTestId('mint-cost-estimate-rate')).toHaveText(/^at\u00a0\d+(\.\d+)?\u00a0sat\/vB$/);
+  // The intro opens the page, above "Craft your cube"; in the form the button
+  // comes last: "Craft another cube", "Customize", the estimate, then the CTA.
+  const tops = async (ids: string[]) => Promise.all(ids.map(async (id) => (await page.getByTestId(id).boundingBox())?.y ?? NaN));
+  const [intro, story] = await tops(['page-intro', 'page-story']);
+  const heading = (await page.locator('#mint').boundingBox())?.y ?? NaN;
+  expect(intro < story && story < heading, `intro ${intro}, story ${story}, "Craft your cube" ${heading}`).toBe(true);
+  const order = ['craft-another-cube', 'configurator-advanced', 'mint-cost-estimate', 'mint-cta'];
+  const ys = await tops(order);
+  expect(ys.every((y, i) => i === 0 || y > ys[i - 1]), `top to bottom: ${order.map((id, i) => `${id} ${ys[i]}`).join(', ')}`).toBe(true);
+
   const unconnected = await headerButton(page, 'wallet-connect-btn');
 
   await page.getByTestId('wallet-connect-btn').click();
