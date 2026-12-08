@@ -17,7 +17,7 @@ Signal-first Angular 22 app.
 
 ## RULE: Never set `changeDetection`
 
-- OnPush is the default in Angular 22. The enum values changed: `OnPush = 0` (default), `Eager = 1` (the old `Default`, now `@deprecated`).
+- OnPush is the default in Angular 22: `OnPush = 0` is the default, `Eager = 1`, and `Default` is a deprecated alias of `Eager`.
 - Omit the key. Setting `ChangeDetectionStrategy.OnPush` is noise, like `standalone: true` or an empty `imports: []`.
 - The greedy behaviour, if ever needed, is `ChangeDetectionStrategy.Eager` with a comment saying why.
 
@@ -103,7 +103,7 @@ Then the SPA paths a direct load never exercises: on a details page press ArrowR
 
 **Known and unrelated:** cube #96140351 (`8bb3374c…i0`) carries five side ids with zero-padded indices (`i02888` and friends) that no inscription has. They 404 on ordinals.com's own preview too. On-chain, immutable, one cube. Do not touch the mechanism for them.
 
-**Files:** `src/app/services/cube-html.ts` (`getCubeHtml`, the cube body every consumer generates from; 11 importers), `src/app/layout/toggle-iframe.directive.ts`, `src/app/shared/utils/cube-srcdoc.ts` (+ `.vitest.ts`), `src/app/shared/utils/preview-dark-canvas.ts` (local previews), `src/shared/ordinals/parse-cube.ts` (the version gate), and `e2e/regtest/specs/unisat-cube-mint-roundtrip.e2e.spec.ts`, which asserts the minted body reaches the success preview's srcdoc byte-for-byte.
+**Files:** `src/app/services/cube-html.ts` (`getCubeHtml`, the cube body every consumer generates from), `src/app/layout/toggle-iframe.directive.ts`, `src/app/shared/utils/cube-srcdoc.ts` (+ `.vitest.ts`), `src/app/shared/utils/preview-dark-canvas.ts` (local previews), `src/shared/ordinals/parse-cube.ts` (the version gate), and `e2e/regtest/specs/unisat-cube-mint-roundtrip.e2e.spec.ts`, which asserts the minted body reaches the success preview's srcdoc byte-for-byte.
 
 ## RULE: The header paints with zero requests
 
@@ -113,14 +113,12 @@ Then the SPA paths a direct load never exercises: on a details page press ArrowR
 
 ## RULE: A green vitest suite says nothing about types
 
-- Run the suite with `npm run test:vitest`. Specs sit next to the code (`foo.spec.ts`, or the legacy `foo.component.spec.ts`).
+- Run the suite with `npm run test:vitest`. Specs sit next to the code as `foo.vitest.ts`; `npm test` (`ng test`) runs the few `*.spec.ts` files.
 - `npm run typecheck` runs `tsconfig.app.json`, `tsconfig.spec.json` and `tsconfig.e2e.json`. CI runs it after the test lanes.
 - vitest strips types rather than checking them, and `ng build` compiles the app project and not the tests, so a spec can disagree with the types it claims to use and stay green forever.
 - A test file matching neither `*.spec.ts`, `*.test.ts` nor `*.vitest.ts` is invisible to the checker; add its pattern to `tsconfig.spec.json`.
 - Never run `tsc -p tsconfig.json` and treat the output as real: it is the base config, has no test-runner types, and reports dozens of meaningless missing-`describe` errors.
 - A mock of an object must SPREAD the real one (`vi.importActual`) and override only what the test needs. A hand-listed copy silently omits every field added later.
-
-Ref: a hand-written `InscribeSnapshot` fell five fields behind its SDK type unnoticed; a hand-listed `environment` mock omitted two new fields and turned the production build red for four commits.
 
 ## Component conventions (Angular 22+)
 
@@ -135,7 +133,7 @@ Ref: a hand-written `InscribeSnapshot` fell five fields behind its SDK type unno
 ## Template and signal rules
 
 - Read signals directly in interpolations and bindings: `{{ x() }}`, `[disabled]="isBusy()"`.
-- Prefer top-level signal reads. Deeply nested `@if (x; as alias)` with the alias read in the interior view is the shape behind Angular #61662; use `rxResourceFixed` and do not fabricate nested `@if` gates on top of it (detail in `CLAUDE_HISTORICAL_BUGS.md`).
+- Prefer top-level signal reads. Deeply nested `@if (x; as alias)` with the alias read in the interior view is the shape behind Angular #61662; use `rxResourceFixed` and do not fabricate nested `@if` gates on top of it.
 - `@if (x; as alias)` scopes `alias` to that view. For multiple uses take a named `linkedSignal` or a top-level `@let`.
 - `computed()` reading a plain object property (`router.url`) needs `toSignal()` first.
 - Signals read inside `resource.stream` are NOT tracked; reactive reads belong in `params`.
@@ -182,10 +180,10 @@ Ref: verified in the browser, sort/page/Back/Back keep y=1556; opening a cube la
 | `src/app/start/` | mint form, drawer, past mints, minted-cubes grid |
 | `src/app/details/` | single cube page |
 | `src/app/faq/`, `src/app/presskit/` | static content |
-| `src/app/layout/` | banner, footer, header, cube-preview, inscription-list-item, loading-indicator |
+| `src/app/layout/` | banner, footer, header, alert, cube-preview, inscription-list-item, wallet-connect, `toggle-iframe.directive.ts` |
 | `src/app/services/` | thin HTTP wrappers |
 | `src/app/services/cubes-data/rarity.service.ts` | `rarity.json` from the cubes index (rank, score, cursed reasons); rules in the `ordinal-cubes-index` README, wording in `rarity-labels.ts` |
-| `src/app/services/cubes-data/cube-order.ts` | list order: newest first, or by rarity rank with unranked last. A plain signal, not a URL parameter, because a query-param navigation scrolls to the top |
+| `src/app/services/cubes-data/cube-order.ts` | list order (rarity rank by default with unranked last, or newest first) and its query-param codec: `toCubeSort`, `toCubePage`, `cubeListQueryParams` |
 | `src/app/start/side-image-check.ts`, `side-image-probe.service.ts` | the black-face check: every side loads as an `<img>` from `environment.sideImageProbeBase`, the renderer's own load path, and Mint stays off until all six decode. The cubes index probes the same way, so a cube that passes here is not cursed there |
 | `src/app/shared/utils/rx-resource-fixed.ts` | the resource wrapper |
 | `src/environments/` | per-environment config, including every id that must differ on regtest |

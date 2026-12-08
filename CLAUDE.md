@@ -24,7 +24,7 @@ Guidance for Claude Code in the `haushoppe/genesis` repo.
 
 - No root `npm install`. Each `apps/*` has its own `package.json`, `tsconfig.json`, build, test and lint, and no root-level tooling is shared.
 - The root `package.json` is a stub of shortcuts (`npm run start:backend`). No root devDeps, no root `node_modules`.
-- Shared code is vendored per project into `src/shared/` and `src/openapi-client/`. Drift between copies is accepted; the surface is tiny.
+- Shared code is vendored per project into `src/shared/` (genesis-frontend also carries `src/openapi-client/`). Drift between copies is accepted; the surface is tiny.
 
 ## RULE: native `fetch` only, never `axios`
 
@@ -46,7 +46,7 @@ cd apps/cubes-frontend   && npm ci
 cd apps/genesis-frontend && npm ci
 
 # Develop, each in its own terminal
-cd apps/backend          && npm start   # NestJS, PORT env var; 3344 in production
+cd apps/backend          && npm run start:dev   # NestJS watch mode, PORT env var; production runs main.js from the build artifact on 3344
 cd apps/cubes-frontend   && npm start   # ng serve on :4203
 cd apps/genesis-frontend && npm start   # ng serve on :4201
 
@@ -73,11 +73,10 @@ cd contracts && npm run hardhat:test
 - Angular 22 standalone components, zoneless, signal-first. No NgModules, no NgRx.
 - State: `signal()` / `computed()` / `linkedSignal()`, `rxResourceFixed()` for async data, localStorage-backed signals (`cube_` prefix) for mint history. Wallet connection via `ordpool-sdk`'s `WalletService`, any ordinals-aware wallet.
 - Routes (`ordinal.routes.ts`): `/` mint form + past mints; `/mint/:collectionSymbol` pre-selected collection; `/inscription/:inscriptionId`; `/faq`; `/presskit`.
-- Mint flow: connect wallet, enter six inscription ids, the wallet signs a commit then a reveal carrying the cube HTML, and the cube lands on the wallet's ordinals address. Built on `InscribeMintOrchestrator`. Both transactions carry `nLockTime=21`, so each mint also inscribes two CAT-21 cats.
+- Mint flow: connect wallet, enter six inscription ids, the wallet signs a commit then a reveal carrying the cube HTML, and the cube lands on the wallet's ordinals address. Built on `InscribeMintOrchestrator`. Both transactions carry `nLockTime=21`, so each mint also mints two CAT-21 cats.
 - Cube HTML: `<html><!--cubes.haushoppe.art--><head><title>TITLE</title></head><body><script>t='id1|...|id6|...'</script><script src=/content/CUBE_RENDERER_INSCRIPTION></script>`
 - Three renderer versions (v1, v2, v3), identified by inscription id in `src/shared/ordinals/parse-cube.ts`.
-- Validators: `inscription-id.validator.ts` (64 hex + `i` + digits), `btc-address.validator.ts` (Taproot `bc1p...`), `correct-code.validator.ts` (referral codes ending `_N`).
-- Inscription lookup by number (the user types `#12345`): `mintService.inscriptionNumberToId()` calls `https://ord.ordpool.space/inscription/{n}` with `Accept: application/json`.
+- Inscription lookup by number (the user types `#12345`): `InscriptionLookupService.lookupById()` (`src/app/services/inscription-lookup.service.ts`) calls `${cat21Config.ordApiUrl}/inscription/{n}` (mainnet: `https://ord.ordpool.space`) with `Accept: application/json`.
 
 <!-- long-rule: two measured traps whose numbers and failed approaches are the load-bearing part -->
 ## RULE: Two cubes-frontend behaviours are measured, do not re-derive them
@@ -86,7 +85,7 @@ cd contracts && npm run hardhat:test
 - **`deployUrl: "/"`** in `angular.json` makes every resource URL in `index.html` root-absolute. Cloudflare Pages turns the `modulepreload` hint into an HTTP `Link` header, and a relative target resolves against the request URL, so a nested route preloads a path the SPA fallback answers with HTML.
 - Both carry their proof, their failed alternatives and the measurement a replacement must pass in `apps/cubes-frontend/CLAUDE.md`. Read that before changing either.
 
-Why: both shipped as regressions once, green, and were fixed only after measurement.
+Why: a green suite does not cover either behaviour; only the measurement in `apps/cubes-frontend/CLAUDE.md` does.
 
 ## RULE: Cube bytes come from our own instance
 
@@ -103,10 +102,11 @@ Why: both shipped as regressions once, green, and were fixed only after measurem
 
 | Workflow | Trigger | Does |
 |---|---|---|
-| `build-backend.yml` | push to `apps/backend/**` | `npm ci && npm test && npm run build`, pushes `dist/` + `package.json` + `package-lock.json` to `haushoppe/backend-build@stage_prod`. Nothing pulls that branch: backend.haushoppe.art is switched off on purpose (service and deploy timer disabled, answers 502), so a green run reaches no server. |
+| `build-backend.yml` | push to `apps/backend/**` | `npm ci`, jscpd, `npm test`, `npm run build`, pushes `dist/` + `package.json` + `package-lock.json` to `haushoppe/backend-build@stage_prod`. Nothing pulls that branch: backend.haushoppe.art is switched off on purpose (service and deploy timer disabled, answers 502), so a green run reaches no server. |
 | `build-cubes-frontend.yml` | push to `apps/cubes-frontend/**` | `npm ci`, jscpd, lint, `npm test`, `test:vitest`, `typecheck`, `npm run build`, pushes `dist/` to `haushoppe/cubes-frontend-build@main`; Cloudflare Pages auto-deploys to cubes.haushoppe.art. Every step gates the deploy, so a red lint or a failing spec keeps the live bundle. |
 | `build-genesis-frontend.yml` | push to `apps/genesis-frontend/**` | Publishes `apps/genesis-frontend/placeholder/` to `haushoppe/genesis-frontend-build@main` as the whole branch; Cloudflare Pages serves it at genesis.haushoppe.art. No install, test or build. |
 | `e2e-cubes-regtest.yml` | push to `main` and PRs touching `apps/cubes-frontend/**`, markdown excluded | One matrix job per wallet, per funding scenario and per route check, each driving the real UI in headed Chromium against a real regtest stack. Runs beside the build and gates no deploy. |
+| `build-threejs-test.yml` | push to `z_extra/prototypes/threejs-test/**` | builds the Three.js prototype and pushes it to `haushoppe/cube-threejs-test-build@main` |
 | `check-locktime-framing.yml` | every push to `main` and every PR, no path filter | `scripts/check-locktime-framing.sh`, the family's banned-phrase guard against claiming `nLockTime=21` is protocol on a non-mint transaction. The phrase list lives in the script. |
 
 Workflows run Node 26 with `npm ci`.
@@ -124,5 +124,5 @@ Template: `ordpool/deploy-happyserver/haushoppe-backend.env.example`.
 ## Code style
 
 - Prettier with `"singleQuote": true`. EditorConfig: 2-space indent, LF, UTF-8.
-- ESLint per project (`apps/*/.eslintrc.json`), `eslint:recommended` + `@typescript-eslint/recommended`.
+- ESLint per project (`apps/backend/.eslintrc.json`, `apps/genesis-frontend/.eslintrc.json`, `apps/cubes-frontend/eslint.config.js` as flat config), `eslint:recommended` + `@typescript-eslint/recommended`.
 - Angular: standalone components, SCSS. cubes-frontend is signal-first with no NgRx; only the inactive genesis-frontend uses NgRx (`createFeature()` + facades).
