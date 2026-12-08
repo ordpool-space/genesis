@@ -1215,7 +1215,7 @@ export class StartComponent {
     // preset or types a rate; from then on their rate stands.
     effect(() => {
       const fees = this.recommendedFees();
-      if (!fees) return;
+      if (!fees || this.feeRateChosen) return;
       if (untracked(() => this.mintFormData().feeRate) !== this.autoFeeRate) return;
       this.autoFeeRate = fees.fastestFee;
       untracked(() => this.setFeePreset(fees.fastestFee));
@@ -1593,6 +1593,14 @@ export class StartComponent {
 
   /** The fee rate last set from the live recommendations; a form rate that differs is the person's. */
   private autoFeeRate = INITIAL_MINT_FORM.feeRate;
+  /** Set once the person types a rate or picks a tier, even one equal to the live default. */
+  protected feeRateChosen = false;
+
+  /** A tier of the fee bar, picked by the person. */
+  pickFeeRate(rate: number) {
+    this.feeRateChosen = true;
+    this.setFeePreset(rate);
+  }
 
   setFeePreset(rate: number) {
     // Two writes on purpose: mintFormData for form-value consistency
@@ -1611,6 +1619,7 @@ export class StartComponent {
     this.revealResendError.set(null);
     const rate = this.recommendedFees()?.fastestFee ?? INITIAL_MINT_FORM.feeRate;
     this.autoFeeRate = rate;
+    this.feeRateChosen = false;
     this.mintFormData.set({ ...INITIAL_MINT_FORM, feeRate: rate });
     this.orch.setFeeRate(rate);
     this.checkoutOpen.set(false);

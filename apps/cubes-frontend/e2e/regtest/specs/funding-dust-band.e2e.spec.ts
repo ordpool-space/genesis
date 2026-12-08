@@ -160,6 +160,10 @@ test('funding-dust-band: a coin just above the requirement says it over-pays, an
   await fillCubeSides(page, CUBE_SIDE_IDS);
 
   await openMintCheckout(page);
+  // The requirement above was measured at APP_FEE_RATE; the reader sets that
+  // rate, and a rate the reader sets stands against the live default.
+  await page.getByTestId('cube-fee-rate').fill(String(APP_FEE_RATE));
+  await expect(page.getByTestId('cube-fee-rate')).toHaveValue(String(APP_FEE_RATE));
   await openDetails(page, 'mint-advanced');
   // The coin list opens from "Change" beside the coin under Details.
   await page.locator('[data-testid="mint-change-coin"]').click();

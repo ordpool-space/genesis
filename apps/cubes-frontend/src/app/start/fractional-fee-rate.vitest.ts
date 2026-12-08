@@ -135,6 +135,7 @@ interface StartView {
   priceChecking(): boolean;
   previewUpToDate(): boolean;
   setFeePreset(rate: number): void;
+  pickFeeRate(rate: number): void;
   mintUserMessage(): string | null;
   mintState(): string;
   revealVerdict(): { revealWeight: number; limit: number; tooHeavy: boolean } | null;
@@ -602,6 +603,18 @@ describe('before the checkout: the live fee rate and the price estimate', () => 
     }, { timeout: 4_000, interval: 25 });
     TestBed.tick();
     expect(component.mintFormData().feeRate).toBe(11);
+  });
+
+  it('keeps a rate the reader picked before the live rates arrived, even the initial one', async () => {
+    stubNetwork();
+    const { component } = startComponent(10);
+    component.pickFeeRate(10);
+    await vi.waitFor(() => {
+      TestBed.tick();
+      if (!component.recommendedFees()) throw new Error('no live rates yet');
+    }, { timeout: 4_000, interval: 25 });
+    TestBed.tick();
+    expect(component.mintFormData().feeRate).toBe(10);
   });
 
   it('prices the cube before a coin is known, and the price follows the rate', async () => {

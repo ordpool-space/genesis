@@ -112,6 +112,8 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
   // family money shape, at the fee rate it names.
   await expect(page.getByTestId('mint-cost-estimate-amount')).toHaveText(/^\d{1,3}(\u00a0\d{3})*\u00a0sat( \(.+\))?$/);
   await expect(page.getByTestId('mint-cost-estimate-rate')).toHaveText(/^at\u00a0\d+(\.\d+)?\u00a0sat\/vB$/);
+  // One line of words with a space between its parts, as a person reads it.
+  await expect(page.getByTestId('mint-cost-estimate')).toHaveText(/^Estimated cost \d{1,3}(\u00a0\d{3})*\u00a0sat( \(.+\))? at\u00a0\d+(\.\d+)?\u00a0sat\/vB$/);
   // The intro opens the page, above "Craft your cube"; in the form the button
   // comes last: "Craft another cube", "Customize", the estimate, then the CTA.
   const tops = async (ids: string[]) => Promise.all(ids.map(async (id) => (await page.getByTestId(id).boundingBox())?.y ?? NaN));
