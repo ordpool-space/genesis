@@ -60,7 +60,7 @@ Why: a fixture pointing at mainnet is the bug, not the 404 it produces. See the 
 
 <!-- long-rule: the measured luminance profiles and the list of failed approaches ARE the rule; a replacement without them repeats a shipped regression -->
 
-Every on-chain cube iframe (gallery tiles, details, mint-success preview, "My cubes") renders through `ToggleIframeDirective` and `src/app/shared/utils/cube-srcdoc.ts`. Replace it only with (a) a measured reproduction of a problem with it and (b) a measured proof the replacement passes the test below. A green suite is not that proof: both earlier regressions shipped green.
+Every on-chain cube iframe (gallery tiles, details, mint-success preview, "My cubes") renders through `ToggleIframeDirective` and `src/app/shared/utils/cube-srcdoc.ts`. Replace it only with (a) a measured reproduction of a problem with it and (b) a measured proof the replacement passes the test below. A green suite is not that proof: it does not measure the paint.
 
 **The mechanism, all six parts load-bearing:**
 
@@ -75,13 +75,13 @@ Around it: a stale-fetch guard, an LRU cache keyed by source and id, and lazy lo
 
 **Measured proof** (2026-09-11, live site, 390 px viewport, Playwright; mean luminance 0 black to 255 white, plus a 16-row profile down a stage-only column at 6% width):
 
-- Cross-origin `src` + `about:blank` (regression `6f63eff`): **255** from the first sample after `load`, still 255 past one second, both colour schemes, every scroll-in. Cube painted at ~2.7 to 3 s. Twelve tiles: a strobe.
+- Cross-origin `src` + `about:blank` (`6f63eff`): **255** from the first sample after `load`, still 255 past one second, both colour schemes, every scroll-in. Cube painted at ~2.7 to 3 s. Twelve tiles: a strobe.
 - srcdoc + meta (`b8e640f`): **31**, never above 80 (that is the cube painting).
 - srcdoc + meta + stage CSS (final): 43 ms after scroll-in, before any `load`, the profile is already `0 0 0 3 12 21 32 41 | 1 6 12 17 22 27 32 32`; the placeholder alone reads `… 41 | 1 7 12 17 22 28 32 32`; the finished WebGL stage `… 41 | 4 10 17 22 26 29 31 33`. Sky identical, floor within five steps.
 
 **Tried, does NOT work, do not retry:**
 
-- `:root { color-scheme: dark }` on the app (`6d2d3fb`): Bootstrap already sets it. Reverted `90e2c46`.
+- `:root { color-scheme: dark }` on the app (`6d2d3fb`, `90e2c46`): Bootstrap already sets it, so it has no effect.
 - `color-scheme` or `background` on the `<iframe>` element: does not cross the document boundary.
 - `opacity: 0` until `load`: `load` fires long before the WebGL scene paints, so it reveals a white document.
 - A cross-origin `src` to `/preview/<id>` for speed or "real bytes" (`6f63eff`): the bytes are just as real when fetched, and the frame is white until the script runs.
