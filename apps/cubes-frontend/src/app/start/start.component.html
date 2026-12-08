@@ -132,8 +132,9 @@
           <p class="mb-0" data-testid="mint-cost-estimate">
             <!-- &ngsp; is Angular's kept space: a plain one between two
                  elements is dropped as whitespace-only. -->
-            <span class="text-muted">Estimated cost</span>&ngsp;<strong data-testid="mint-cost-estimate-amount">{{ estimate }}</strong>&ngsp;<span class="text-muted" data-testid="mint-cost-estimate-rate">at&nbsp;{{ mintFormData().feeRate }}&nbsp;sat/vB</span>
+            {{ costLineLabels.payEstimate }}&ngsp;<strong data-testid="mint-cost-estimate-amount">{{ estimate }}</strong>&ngsp;<span class="text-muted" data-testid="mint-cost-estimate-rate">at&nbsp;{{ mintFormData().feeRate }}&nbsp;sat/vB</span>
           </p>
+          <p class="form-small form-muted mb-0" data-testid="mint-cost-estimate-note">{{ costLineLabels.estimateNote }}</p>
         }
 
         <!-- Single-address custody caveat: a quiet info note beside the Mint
@@ -252,9 +253,14 @@
           </div>
         }
         <div class="input-group form-field" data-testid="mint-fee-field">
-          <input id="feeRate" data-testid="cube-fee-rate" type="number" step="any" class="form-control" [formField]="mintForm.feeRate" (input)="feeRateChosen = true" />
+          <input id="feeRate" data-testid="cube-fee-rate" type="text" inputmode="decimal" autocomplete="off" class="form-control"
+                 [value]="feeRateText()" (input)="onFeeRateInput($any($event.target).value)"
+                 [attr.aria-invalid]="feeRateError() !== null" [attr.aria-describedby]="feeRateError() ? 'feeRateError' : null" />
           <span class="input-group-text">sat/vB</span>
         </div>
+        @if (feeRateError(); as message) {
+          <p class="form-small form-error mb-0" id="feeRateError" role="alert" data-testid="cube-fee-rate-error">{{ message }}</p>
+        }
       </div>
 
       <!-- The cost line and, under it, Details. The price and the size of

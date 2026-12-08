@@ -2,7 +2,7 @@
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
  *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend), Alby 3.14.2 (.crx)
- * Faked:  /api/v1/fees/recommended -> recommendedFeesFixture (ordpool-sdk, captured), tiers
+ * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; the seeded account's placeholder LNDHub ->
  *         aborted by installAlbyOfflineRoutes (ordpool-sdk)
  * Proves: clicking through the mint form with Alby signing confirms a commit and reveal whose
@@ -41,7 +41,7 @@ import {
   launchWalletContext,
   installAlbyOfflineRoutes,
 } from 'ordpool-sdk/e2e';
-import { recommendedFeesFixture } from 'ordpool-sdk';
+import { preciseFeesFixture } from 'ordpool-sdk';
 
 /**
  * Full user-flow proof for Alby: cubes.haushoppe.art end-to-end on
@@ -164,7 +164,7 @@ test('mint a cube via Alby: fill form → sign in the REAL Alby popup → broadc
   // ConfirmSignPsbt at mint time) with the shared state-based handler.
   installAlbyAutoApprove(context);
 
-  await cubes.route('**/api/v1/fees/recommended', async (route) => {
+  await cubes.route('**/api/v1/fees/precise', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -173,7 +173,7 @@ test('mint a cube via Alby: fill form → sign in the REAL Alby popup → broadc
         // reds here instead of passing against a body we invented. The spread is
         // passed explicitly because the captured sample came from a quiet mempool
         // where every tier reads 1-2 sat/vB and cannot separate fastest from hour.
-        body: JSON.stringify(recommendedFeesFixture({ fastestFee: 5, halfHourFee: 3, hourFee: 1 })),
+        body: JSON.stringify(preciseFeesFixture({ fastestFee: 5, halfHourFee: 3, hourFee: 1 })),
     });
   });
 

@@ -2,7 +2,7 @@
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
  *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend), Leather 6.102.0 (.crx)
- * Faked:  /api/v1/fees/recommended -> recommendedFeesFixture (ordpool-sdk, captured), tiers
+ * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; Leather's vendor backends -> installLeatherOfflineRoutes
  *         (ordpool-sdk)
  * Proves: a separate-address wallet whose only coin carries a seeded inscription gets an
@@ -47,7 +47,7 @@ import {
   waitForOrdStockSync,
   getStockOrdContent,
 } from 'ordpool-sdk/e2e';
-import { recommendedFeesFixture, shortenIdentifier } from 'ordpool-sdk';
+import { preciseFeesFixture, shortenIdentifier } from 'ordpool-sdk';
 
 const EXT_PATH = path.resolve(__dirname, '../extensions/leather');
 const RESULTS_DIR = path.resolve(__dirname, '../../../test-results-regtest');
@@ -142,12 +142,12 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   const cubes = await context.newPage();
   await closeLeftoverExtensionPages(context, [cubes]);
 
-  await cubes.route('**/api/v1/fees/recommended', async (route) => {
+  await cubes.route('**/api/v1/fees/precise', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' },
-      body: JSON.stringify(recommendedFeesFixture({ fastestFee: 5, halfHourFee: 3, hourFee: 1 })),
+      body: JSON.stringify(preciseFeesFixture({ fastestFee: 5, halfHourFee: 3, hourFee: 1 })),
     });
   });
 

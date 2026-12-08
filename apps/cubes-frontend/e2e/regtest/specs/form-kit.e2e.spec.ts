@@ -24,7 +24,7 @@ import {
   launchOfflineBrowser,
   ordpoolPricesFixture,
 } from 'ordpool-sdk/e2e';
-import { COST_LINE_LABELS, FEE_TIER_LABELS, formatFiatAmount, LEDGER_LABELS } from 'ordpool-sdk';
+import { COST_LINE_LABELS, FEE_TIER_LABELS, feeRateInputError, formatFiatAmount, LEDGER_LABELS } from 'ordpool-sdk';
 import { connectDialogViolations, costLineReading, feeStripReading, ledgerFitReading, ledgerSum, formColumnViolations, ledgerSizeViolations, ledgerTextEdgeViolations, numberBreaks } from '../form-alignment';
 import {
   connectWatchOnly,
@@ -113,7 +113,8 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
   await expect(page.getByTestId('mint-cost-estimate-amount')).toHaveText(/^\d{1,3}(\u00a0\d{3})*\u00a0sat( \(.+\))?$/);
   await expect(page.getByTestId('mint-cost-estimate-rate')).toHaveText(/^at\u00a0\d+(\.\d+)?\u00a0sat\/vB$/);
   // One line of words with a space between its parts, as a person reads it.
-  await expect(page.getByTestId('mint-cost-estimate')).toHaveText(/^Estimated cost \d{1,3}(\u00a0\d{3})*\u00a0sat( \(.+\))? at\u00a0\d+(\.\d+)?\u00a0sat\/vB$/);
+  await expect(page.getByTestId('mint-cost-estimate')).toHaveText(new RegExp(`^${COST_LINE_LABELS.payEstimate} \\d{1,3}(\u00a0\\d{3})*\u00a0sat( \\(.+\\))? at\u00a0\\d+(\\.\\d+)?\u00a0sat/vB$`));
+  await expect(page.getByTestId('mint-cost-estimate-note')).toHaveText(COST_LINE_LABELS.estimateNote);
   // The intro opens the page, above "Craft your cube"; in the form the button
   // comes last: "Craft another cube", "Customize", the estimate, then the CTA.
   const tops = async (ids: string[]) => Promise.all(ids.map(async (id) => (await page.getByTestId(id).boundingBox())?.y ?? NaN));
@@ -175,6 +176,32 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
   await expect(page.getByTestId('mint-total-fiat')).toHaveText('');
   await expect(page.getByTestId('mint-ledger')).toHaveClass(/\bledger-no-fiat\b/);
   await stateShots(page, checkout, 'form-clean');
+  // The fee field is text, read the SDK's way, so it reads like the strip in
+  // every locale. It starts at the live High rate, the active tier.
+  const feeField = page.getByTestId('cube-fee-rate');
+  const fastTier = page.getByTestId('fee-tier-fast');
+  const fastRate = (await fastTier.locator('strong').textContent())?.trim() ?? '';
+  await expect(feeField).toHaveAttribute('type', 'text');
+  await expect(feeField).toHaveValue(fastRate);
+  await expect(fastTier).toHaveAttribute('aria-pressed', 'true');
+  // A rate under the relay floor: the SDK's message, the text as typed, Mint off.
+  await feeField.fill('0,05');
+  await expect(page.getByTestId('cube-fee-rate-error')).toHaveText(feeRateInputError(0.05) ?? '');
+  await expect(feeField).toHaveValue('0,05');
+  await expect(page.getByTestId('mint-btn')).toBeDisabled();
+  // The active tier clicked again restores the field, though the rate is unchanged.
+  await fastTier.click();
+  await expect(feeField).toHaveValue(fastRate);
+  await expect(page.getByTestId('cube-fee-rate-error')).toHaveCount(0);
+  await expect(page.getByTestId('mint-btn')).toBeEnabled();
+  // A comma rate is a rate: it stands as typed and Mint takes it.
+  await feeField.fill('1,5');
+  await expect(feeField).toHaveValue('1,5');
+  await expect(page.getByTestId('cube-fee-rate-error')).toHaveCount(0);
+  await expect(page.getByTestId('mint-btn')).toBeEnabled();
+  await fastTier.click();
+  await expect(feeField).toHaveValue(fastRate);
+  await expect(page.getByTestId('mint-btn')).toBeEnabled();
   // The fee strip names its tiers with the SDK's words, slowest first.
   await expect(page.getByTestId('mint-fee-bar').locator('.fee-bar-label')).toHaveText(FEE_TIER_LABELS.map((tier) => tier.label));
   // Its words and rates fit their segments at every width, 320 px included,

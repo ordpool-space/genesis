@@ -3,7 +3,7 @@
  * Real:   StartComponent class through Angular DI (no template), its own InscribeMintOrchestrator,
  *         Cat21Service, UtxoContentScanner and WalletService (ordpool-sdk, constructed as in
  *         app.config.ts), FundingExpertRequired rendered through TestBed
- * Faked:  fetch -> the esplora UTXO list (electrsConfirmedUtxoFixture, ordpool-sdk/testing), the fee estimate (recommendedFeesFixture, ordpool-sdk
+ * Faked:  fetch -> the esplora UTXO list (electrsConfirmedUtxoFixture, ordpool-sdk/testing), the fee estimate (preciseFeesFixture, ordpool-sdk
  *         /testing) and both ord `/output` answers (inscribedOutputFixture,
  *         notIndexedOutputFixture, ordpool-sdk); WalletService storage -> an in-memory map
  *         holding a persisted watch-only identity; environment -> the real one with loopback
@@ -76,7 +76,7 @@ import {
   UtxoContentScanner,
   WalletService,
 } from 'ordpool-sdk';
-import { electrsConfirmedUtxoFixture, recommendedFeesFixture } from 'ordpool-sdk/testing';
+import { electrsConfirmedUtxoFixture, preciseFeesFixture } from 'ordpool-sdk/testing';
 import { base64, hex } from '@scure/base';
 import { Transaction } from '@scure/btc-signer';
 
@@ -128,7 +128,7 @@ function stubNetwork(payment: string, output: OutputFixture): void {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url === `${environment.mempoolApiUrl}/api/address/${payment}/utxo`) return json([COIN]);
-    if (url === `${environment.mempoolApiUrl}/api/v1/fees/recommended`) return json(recommendedFeesFixture());
+    if (url === `${environment.mempoolApiUrl}/api/v1/fees/precise`) return json(preciseFeesFixture());
     if (url === `${environment.ordApiUrl}/output/${COIN_OUTPOINT}`) return json(output.ord);
     if (url === `${environment.cat21OrdApiUrl}/output/${COIN_OUTPOINT}`) return json(output.cat21Ord);
     throw new Error(`unexpected request in spec: ${url}`);

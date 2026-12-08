@@ -2,7 +2,7 @@
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
  *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend), Xverse 2.3.2 (.crx)
- * Faked:  /api/v1/fees/recommended -> recommendedFeesFixture (ordpool-sdk, captured), tiers
+ * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; Xverse's vendor backends -> installXverseOfflineRoutes
  *         (ordpool-sdk)
  * Proves: clicking through the mint form with Xverse signing confirms a commit and reveal
@@ -53,7 +53,7 @@ import {
   installContextErrorGuard,
   launchWalletContext,
 } from 'ordpool-sdk/e2e';
-import { recommendedFeesFixture } from 'ordpool-sdk';
+import { preciseFeesFixture } from 'ordpool-sdk';
 
 /**
  * Full user-flow proof for the Xverse wallet: the actual cubes-frontend
@@ -188,7 +188,7 @@ test('mint a cube via xverse: fill form → sign in wallet → broadcast → ord
 
   // Fixed fee tiers so the fee-tier button assertions below have
   // deterministic content to check.
-  await cubes.route('**/api/v1/fees/recommended', async (route) => {
+  await cubes.route('**/api/v1/fees/precise', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -197,7 +197,7 @@ test('mint a cube via xverse: fill form → sign in wallet → broadcast → ord
       // reds here instead of passing against a body we invented. The spread is
       // passed explicitly because the captured sample came from a quiet mempool
       // where every tier reads 1-2 sat/vB and cannot separate fastest from hour.
-      body: JSON.stringify(recommendedFeesFixture({ fastestFee: 5, halfHourFee: 3, hourFee: 1 })),
+      body: JSON.stringify(preciseFeesFixture({ fastestFee: 5, halfHourFee: 3, hourFee: 1 })),
     });
   });
 

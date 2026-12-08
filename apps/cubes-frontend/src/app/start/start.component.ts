@@ -46,10 +46,11 @@ import {
   formatSatAmount,
   formatSats,
   formatSatsWithUsd,
-  getDummyKeypair,
-  prepareInscribeFundingInput,
-  simulateInscribeFees,
-  toScureNetwork,
+  estimateInscribeBeforeConnect,
+  feeRateInputError,
+  FEE_RATE_INPUT_MAX_SAT_PER_VBYTE,
+  formatFeeRateInput,
+  parseFeeRateInput,
   getAddressNetwork,
   singleAddressCaveat,
   usesSingleAddress,
@@ -156,7 +157,7 @@ const mintFormSchema = schema<MintFormData>((path) => {
   // NaN can't reach here (a number input yields null, caught by required
   // above); max()/min() treat NaN as valid, so this guards the fat-fingered
   // huge rate, not NaN.
-  max(path.feeRate, 1000);
+  max(path.feeRate, FEE_RATE_INPUT_MAX_SAT_PER_VBYTE);
 });
 
 const INSCRIPTION_ID_FIELDS = SIDE_KEYS;
@@ -763,6 +764,7 @@ export class StartComponent {
     this.walletReady() &&
     this.mintState() === 'ready' &&
     this.mintForm().valid() &&
+    this.feeRateError() === null &&
     this.sidesRender() &&
     !this.priceChecking() &&
     this.effectiveFundingUtxo() !== null,
@@ -1004,31 +1006,12 @@ export class StartComponent {
   protected readonly connectPanelHeading = CONNECT_PANEL_HEADING;
 
   /**
-   * The coin the price estimate assumes before the checkout: one native-segwit
-   * (p2wpkh) payment coin, the payment address type of most wallets we
-   * support, keyed by the SDK's dummy keypair. It depends only on the network,
-   * so it is derived once.
-   */
-  private readonly estimateContext = computed(() => {
-    const network = this.deriveNetwork();
-    const dummy = getDummyKeypair(toScureNetwork(network));
-    const fundingInput = prepareInscribeFundingInput({
-      utxo: { txid: 'f'.repeat(64), vout: 0, value: 10_000_000, status: { confirmed: true } },
-      paymentPublicKey: dummy.dummyPublicKey,
-      paymentAddress: dummy.addressP2WPKH,
-      isSimulation: true,
-      network,
-    });
-    return { network, dummy, fundingInput };
-  });
-
-  /**
    * What minting this cube costs before the checkout is open: the SDK's
-   * `simulateInscribeFees` on the actual cube body at the current fee rate,
-   * tip included, against the assumed coin above, so it is an estimate. The
-   * checkout shows the exact amount from the wallet's real coins. Debounced
-   * 150 ms so typing in the fields does not re-run the simulation on every
-   * keystroke.
+   * `estimateInscribeBeforeConnect` on the actual cube body at the current fee
+   * rate, tip included, for the family's typical coin, so it is an estimate.
+   * The checkout shows the exact amount from the wallet's real coins.
+   * Debounced 150 ms so typing in the fields does not re-run the simulation on
+   * every keystroke.
    */
   protected readonly estimateSats = toSignal(
     toObservable(computed(() => ({
@@ -1040,18 +1023,13 @@ export class StartComponent {
       map(({ feeRate, body, warn }): number | null => {
         if (warn || !isRelayableFeeRate(feeRate)) return null;
         try {
-          const { network, dummy, fundingInput } = this.estimateContext();
-          return simulateInscribeFees({
+          return estimateInscribeBeforeConnect({
             feeRatePerVbyte: feeRate,
             body,
             contentType: 'text/html;charset=utf-8',
-            fundingInput,
-            senderChangeAddress: dummy.addressP2WPKH,
-            recipientAddress: dummy.addressP2TR,
-            ephemeralPubkeyXonly: dummy.xOnlyDummyPublicKey,
             tip: { address: HAUSHOPPE_TIP_ADDRESS, value: HAUSHOPPE_TIP_SATS },
-            network,
-          }).fundingRequirementSats;
+            network: this.deriveNetwork(),
+          }).totalSats;
         } catch (err) {
           console.warn('[cubes] price estimate simulation failed', err);
           return null;
@@ -1209,6 +1187,20 @@ export class StartComponent {
       });
 
     this.orch.setFeeRate(INITIAL_MINT_FORM.feeRate);
+
+    // The fee field shows the active rate whenever the rate itself changes (a
+    // tier, the live default, a reset). It reads the field's text untracked and
+    // leaves text that already means this rate alone, so a keystroke is never
+    // rewritten and an invalid entry keeps its message.
+    let syncedRate = INITIAL_MINT_FORM.feeRate;
+    effect(() => {
+      const rate = this.mintFormData().feeRate;
+      if (rate === syncedRate) return;
+      syncedRate = rate;
+      untracked(() => {
+        if (parseFeeRateInput(this.feeRateText()) !== rate) this.feeRateText.set(formatFeeRateInput(rate));
+      });
+    });
 
     // The fee rate follows the mempool's live "High" rate (the SDK's
     // fastestFee, as cat21.space preselects it) until the person picks a
@@ -1401,7 +1393,7 @@ export class StartComponent {
         network: this.deriveNetwork(),
         allowedTipAddresses: [HAUSHOPPE_TIP_ADDRESS],
         maxTipValueSats: 100_000,
-        maxFeeRatePerVbyte: 1000,
+        maxFeeRatePerVbyte: FEE_RATE_INPUT_MAX_SAT_PER_VBYTE,
         // Skip the SDK's self-send check when the wallet uses ONE
         // address for both payment + ordinals (Unisat/Wizz/OKX). For
         // those wallets `wallet.paymentAddress === wallet.ordinalsAddress`
@@ -1599,7 +1591,29 @@ export class StartComponent {
   /** A tier of the fee bar, picked by the person. */
   pickFeeRate(rate: number) {
     this.feeRateChosen = true;
+    // The field is set here as well: a click on the tier already active after
+    // an invalid entry does not change the rate, so the sync below stays quiet.
+    this.feeRateText.set(formatFeeRateInput(rate));
     this.setFeePreset(rate);
+  }
+
+  /**
+   * The fee field's text, as typed. A text field, not `type="number"`, so the
+   * rate reads the same as the fee bar beside it in every browser locale; the
+   * SDK's parseFeeRateInput reads a comma or a dot.
+   */
+  protected readonly feeRateText = signal(formatFeeRateInput(INITIAL_MINT_FORM.feeRate));
+  /** The SDK's message for what the field holds, null for a rate Mint can use. */
+  protected readonly feeRateError = computed(() => feeRateInputError(parseFeeRateInput(this.feeRateText())));
+
+  /** A keystroke in the fee field: the text stands as typed, a usable rate reaches the form. */
+  onFeeRateInput(raw: string) {
+    this.feeRateChosen = true;
+    this.feeRateText.set(raw);
+    const rate = parseFeeRateInput(raw);
+    if (rate !== null && feeRateInputError(rate) === null) {
+      this.mintFormData.update((v) => ({ ...v, feeRate: rate }));
+    }
   }
 
   setFeePreset(rate: number) {

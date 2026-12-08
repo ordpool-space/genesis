@@ -2,7 +2,7 @@
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
  *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend), OKX 4.1.0 (.crx)
- * Faked:  /api/v1/fees/recommended -> recommendedFeesFixture (ordpool-sdk, captured), tiers
+ * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; OKX's welcome tab -> installOkxOfflineRoutes
  *         (ordpool-sdk)
  * Proves: clicking through the mint form with OKX signing confirms a commit and reveal whose
@@ -50,7 +50,7 @@ import {
   installContextErrorGuard,
   launchWalletContext,
 } from 'ordpool-sdk/e2e';
-import { recommendedFeesFixture } from 'ordpool-sdk';
+import { preciseFeesFixture } from 'ordpool-sdk';
 
 /**
  * Full user-flow proof for OKX: cubes.haushoppe.art end-to-end on
@@ -141,7 +141,7 @@ test('mint a cube via OKX: fill form → sign in wallet → broadcast → ord in
   /** OKX may serve an approval from a page that is already open: only the app's page is excluded. */
   const appPageOnly = () => new Set<Page>([cubes]);
 
-  await cubes.route('**/api/v1/fees/recommended', async (route) => {
+  await cubes.route('**/api/v1/fees/precise', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -150,7 +150,7 @@ test('mint a cube via OKX: fill form → sign in wallet → broadcast → ord in
         // reds here instead of passing against a body we invented. The spread is
         // passed explicitly because the captured sample came from a quiet mempool
         // where every tier reads 1-2 sat/vB and cannot separate fastest from hour.
-        body: JSON.stringify(recommendedFeesFixture({ fastestFee: 5, halfHourFee: 3, hourFee: 1 })),
+        body: JSON.stringify(preciseFeesFixture({ fastestFee: 5, halfHourFee: 3, hourFee: 1 })),
     });
   });
 

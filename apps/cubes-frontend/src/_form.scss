@@ -69,6 +69,11 @@
   color: var(--bs-secondary-color);
 }
 
+// Why a field's value cannot be used (the SDK's words), under the field.
+.form-error {
+  color: var(--bs-danger-text-emphasis);
+}
+
 .form-label {
   font-size: var(--form-text-body);
 }

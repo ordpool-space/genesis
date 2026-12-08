@@ -3,7 +3,7 @@
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
  *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend), cat21-wallet (.crx
  *         built from source)
- * Faked:  /api/v1/fees/recommended -> recommendedFeesFixture (ordpool-sdk, captured), tiers
+ * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; the wallet's vendor backends -> installLeatherOfflineRoutes
  *         (ordpool-sdk); its ord.cat21.space reads -> forwarded to the regtest cat21-ord by
  *         installCat21WalletOrdRoutes (ordpool-sdk)
@@ -52,7 +52,7 @@ import {
   installLeatherOfflineRoutes,
   installCat21WalletOrdRoutes,
 } from 'ordpool-sdk/e2e';
-import { recommendedFeesFixture } from 'ordpool-sdk';
+import { preciseFeesFixture } from 'ordpool-sdk';
 
 /**
  * Full user-flow proof for the CAT-21 wallet: cubes.haushoppe.art
@@ -161,10 +161,10 @@ test('mint a cube via CAT-21 wallet: fill form → sign in wallet → broadcast 
   const errorGuard = installContextErrorGuard(context);
   const cubes = await context.newPage();
 
-  // Stub /api/v1/fees/recommended: regtest has no ordpool-backend,
+  // Stub /api/v1/fees/precise: regtest has no ordpool-backend,
   // so this endpoint would 404 without the stub. Deterministic
   // fixed values for the fee-tier button assertions.
-  await cubes.route('**/api/v1/fees/recommended', async (route) => {
+  await cubes.route('**/api/v1/fees/precise', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -173,7 +173,7 @@ test('mint a cube via CAT-21 wallet: fill form → sign in wallet → broadcast 
         // reds here instead of passing against a body we invented. The spread is
         // passed explicitly because the captured sample came from a quiet mempool
         // where every tier reads 1-2 sat/vB and cannot separate fastest from hour.
-        body: JSON.stringify(recommendedFeesFixture({ fastestFee: 5, halfHourFee: 3, hourFee: 1 })),
+        body: JSON.stringify(preciseFeesFixture({ fastestFee: 5, halfHourFee: 3, hourFee: 1 })),
     });
   });
 

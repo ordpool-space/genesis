@@ -57,12 +57,13 @@ import {
   KnownOrdinalWalletType,
   LAST_CONNECTED_WALLET,
   Network,
+  roundFeeRate,
   toScureNetwork,
   TxnOutput,
   UtxoContentScanner,
   WalletService,
 } from 'ordpool-sdk';
-import { electrsConfirmedUtxoFixture, recommendedFeesFixture } from 'ordpool-sdk/testing';
+import { electrsConfirmedUtxoFixture, preciseFeesFixture } from 'ordpool-sdk/testing';
 import { hex } from '@scure/base';
 
 import { environment } from '../../environments/environment';
@@ -96,7 +97,7 @@ function stubNetwork(): void {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url === `${environment.mempoolApiUrl}/api/address/${IDENTITY.payment}/utxo`) return json([COIN]);
-    if (url === `${environment.mempoolApiUrl}/api/v1/fees/recommended`) return json(recommendedFeesFixture());
+    if (url === `${environment.mempoolApiUrl}/api/v1/fees/precise`) return json(preciseFeesFixture());
     if (url === `${environment.ordApiUrl}/output/${COIN_OUTPOINT}`) return json(output.ord);
     if (url === `${environment.cat21OrdApiUrl}/output/${COIN_OUTPOINT}`) return json(output.cat21Ord);
     throw new Error(`unexpected request in spec: ${url}`);
@@ -149,6 +150,9 @@ interface StartView {
   recommendedFees(): { fastestFee: number } | null;
   estimateSats(): number | null;
   estimateLabel(): string;
+  feeRateText(): string;
+  feeRateError(): string | null;
+  onFeeRateInput(raw: string): void;
 }
 
 function startComponent(feeRate: number, btcUsd?: number): { component: StartView; pastMints: PastMintsService } {
@@ -586,12 +590,14 @@ describe('before the checkout: the live fee rate and the price estimate', () => 
   it('takes the live High rate in place of the initial one', async () => {
     stubNetwork();
     const { component } = startComponent(10);
-    const live = recommendedFeesFixture().fastestFee;
-    expect(live).not.toBe(10);
     await vi.waitFor(() => {
       TestBed.tick();
-      if (component.mintFormData().feeRate !== live) throw new Error(`fee rate is ${component.mintFormData().feeRate}`);
+      const live = component.recommendedFees()?.fastestFee;
+      if (live === undefined || component.mintFormData().feeRate !== live) throw new Error(`fee rate is ${component.mintFormData().feeRate}`);
     }, { timeout: 4_000, interval: 25 });
+    // The live rate, as the SDK rounds the captured answer, not the initial 10.
+    expect(component.mintFormData().feeRate).toBe(roundFeeRate(preciseFeesFixture().fastestFee));
+    expect(component.mintFormData().feeRate).not.toBe(10);
   });
 
   it('keeps a rate the reader set', async () => {
@@ -640,5 +646,47 @@ describe('before the checkout: the live fee rate and the price estimate', () => 
       if (sats === null || sats === atEleven) throw new Error('estimate has not followed the rate');
     }, { timeout: 4_000, interval: 25 });
     expect(component.estimateSats()).toBeGreaterThan(atEleven);
+  });
+});
+
+/**
+ * The fee field is text read by the SDK's parseFeeRateInput: what the reader
+ * types stands as typed, a rate the SDK refuses keeps its message and Mint off,
+ * and a usable rate, comma or dot, reaches the form.
+ */
+describe('the fee field', () => {
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('keeps a refused rate as typed, with the SDK message, and Mint off', async () => {
+    stubNetwork();
+    const { component } = startComponent(11);
+    await mintReady(component);
+    component.onFeeRateInput('0,05');
+    TestBed.tick();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    TestBed.tick();
+    expect(component.feeRateText()).toBe('0,05');
+    expect(component.feeRateError()).toBe('Enter at least 0.1 sat/vB; lower rates do not relay.');
+    expect(component.mintFormData().feeRate).toBe(11);
+    expect(component.canMint()).toBe(false);
+  });
+
+  it('takes a comma rate and leaves the text as typed', async () => {
+    stubNetwork();
+    const { component } = startComponent(11);
+    component.onFeeRateInput('2,5');
+    TestBed.tick();
+    expect(component.mintFormData().feeRate).toBe(2.5);
+    expect(component.feeRateText()).toBe('2,5');
+    expect(component.feeRateError()).toBeNull();
   });
 });

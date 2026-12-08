@@ -4,7 +4,7 @@
  *         Cat21Service, UtxoContentScanner and WalletService (ordpool-sdk, constructed as in
  *         app.config.ts)
  * Faked:  fetch -> the esplora UTXO list (electrsConfirmedUtxoFixture, ordpool-sdk/testing), the
- *         fee estimate (recommendedFeesFixture, ordpool-sdk/testing) and the two ord `/output`
+ *         fee estimate (preciseFeesFixture, ordpool-sdk/testing) and the two ord `/output`
  *         answers per coin (inscribedOutputFixture, cleanOutputFixture, ordpool-sdk);
  *         WalletService storage -> an in-memory map holding a persisted watch-only identity;
  *         environment -> the real one with loopback hosts, a regtest network and tip, and no
@@ -74,7 +74,7 @@ import {
   UtxoScanState,
   WalletService,
 } from 'ordpool-sdk';
-import { electrsConfirmedUtxoFixture, recommendedFeesFixture } from 'ordpool-sdk/testing';
+import { electrsConfirmedUtxoFixture, preciseFeesFixture } from 'ordpool-sdk/testing';
 import { base64, hex } from '@scure/base';
 import { Transaction } from '@scure/btc-signer';
 
@@ -143,7 +143,7 @@ function stubNetwork(
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url === `${environment.mempoolApiUrl}/api/address/${payment}/utxo`) return json(wallet.coins);
-    if (url === `${environment.mempoolApiUrl}/api/v1/fees/recommended`) return json(recommendedFeesFixture());
+    if (url === `${environment.mempoolApiUrl}/api/v1/fees/precise`) return json(preciseFeesFixture());
     await holdScan;
     // cat21-ord's inscription endpoint, which the scanner asks for each cat's
     // number. Its `number` is the cat number, because cat21-ord indexes cats only.

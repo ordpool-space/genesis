@@ -62,7 +62,7 @@ import {
   UtxoContentScanner,
   WalletService,
 } from 'ordpool-sdk';
-import { electrsConfirmedUtxoFixture, recommendedFeesFixture } from 'ordpool-sdk/testing';
+import { electrsConfirmedUtxoFixture, preciseFeesFixture } from 'ordpool-sdk/testing';
 import { hex } from '@scure/base';
 
 import { environment } from '../../environments/environment';
@@ -124,7 +124,7 @@ function stubNetwork(): Broadcasts {
       return broadcasts.answer();
     }
     if (url === `${environment.mempoolApiUrl}/api/address/${IDENTITY.payment}/utxo`) return json([COIN]);
-    if (url === `${environment.mempoolApiUrl}/api/v1/fees/recommended`) return json(recommendedFeesFixture());
+    if (url === `${environment.mempoolApiUrl}/api/v1/fees/precise`) return json(preciseFeesFixture());
     if (url === `${environment.ordApiUrl}/output/${COIN_OUTPOINT}`) return json(output.ord);
     if (url === `${environment.cat21OrdApiUrl}/output/${COIN_OUTPOINT}`) return json(output.cat21Ord);
     throw new Error(`unexpected request in spec: ${url}`);
