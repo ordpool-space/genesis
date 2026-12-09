@@ -513,7 +513,9 @@ describe('the funding notice describes the coin that will be spent', () => {
       expect(component.fundingAssetNotice()).toBe(true);
       // catOutputFixture's cats ride the first sat of its range. The notice
       // and the picker row read two sources and show the same link.
-      const unnumbered = { text: `Cat ${shortenIdentifier(CAT_SMALL)}`, title: CAT_SMALL, href: 'https://cat21.space/sat/1002000000001', parts: { label: 'Cat', id: CAT_SMALL, short: shortenIdentifier(CAT_SMALL) } };
+      const catSat = catOutputFixture(CAT_SMALL).cat21Ord.sat_ranges?.[0]?.[0];
+      if (catSat === undefined) throw new Error('catOutputFixture carries no sat range');
+      const unnumbered = { text: `Cat ${shortenIdentifier(CAT_SMALL)}`, title: CAT_SMALL, href: `https://cat21.space/sat/${catSat}`, parts: { label: 'Cat', id: CAT_SMALL, short: shortenIdentifier(CAT_SMALL) } };
       expect(component.noticeView()?.assetLines).toEqual([unnumbered]);
       expect(pickerRowFor(component, SMALL)).toEqual([unnumbered]);
     });

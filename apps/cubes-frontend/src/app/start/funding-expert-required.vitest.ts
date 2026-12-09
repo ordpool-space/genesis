@@ -113,6 +113,8 @@ const COIN: TxnOutput = electrsConfirmedUtxoFixture({ txid: 'c'.repeat(64), vout
 const COIN_OUTPOINT = `${COIN.txid}:${COIN.vout}`;
 
 const VALID_SIDE = `${'a'.repeat(64)}i0`;
+/** The inscription the coin under test carries, passed to the fixture by name. */
+const COIN_INSCRIPTION = `${'b'.repeat(64)}i0`;
 
 /** A Response the SDK's fetch helpers read: status plus a JSON body. */
 function json(body: unknown): Response {
@@ -282,7 +284,7 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
     let component: StartView;
 
     beforeEach(async () => {
-      stubNetwork(ONE_ADDRESS.payment, inscribedOutputFixture());
+      stubNetwork(ONE_ADDRESS.payment, inscribedOutputFixture(COIN_INSCRIPTION));
       component = startComponent(ONE_ADDRESS);
       await settledRecommendation(component);
     });
@@ -290,7 +292,7 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
     it('the SDK blocks with cause named-assets', () => {
       expect(component.fundingRecommendation().status).toBe('expert-required');
       expect(component.fundingExpertCause()).toBe('named-assets');
-      expect(component.fundingRecommendation().recommended?.assets?.inscriptionIds).toEqual([`${'a'.repeat(64)}i0`]);
+      expect(component.fundingRecommendation().recommended?.assets?.inscriptionIds).toEqual([COIN_INSCRIPTION]);
     });
 
     it('Mint is disabled and no coin is picked or marked as picked', () => {
@@ -303,10 +305,10 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
     it('the warning names the coin\'s assets and the shared address, and offers Choose a coin', () => {
       const rendered = expectWarning(component, 'named-assets');
       // The assets of the coin the SDK recommends, by their full id.
-      expect(component.expertNoticeView()?.assetLines.map((l) => l.title)).toEqual([`${'a'.repeat(64)}i0`]);
+      expect(component.expertNoticeView()?.assetLines.map((l) => l.title)).toEqual([COIN_INSCRIPTION]);
       // The id stands in its own element, the identifier face, as the SDK shortens it.
       expect([...rendered.el.querySelectorAll('[data-role="asset-id"]')].map((el) => el.textContent))
-        .toEqual([shortenIdentifier(`${'a'.repeat(64)}i0`)]);
+        .toEqual([shortenIdentifier(COIN_INSCRIPTION)]);
       expect(component.expertNoticeView()?.layoutLine).toBeDefined();
     });
   });
@@ -353,7 +355,7 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
     let component: StartView;
 
     beforeEach(async () => {
-      stubNetwork(SEPARATE.payment, inscribedOutputFixture());
+      stubNetwork(SEPARATE.payment, inscribedOutputFixture(COIN_INSCRIPTION));
       component = startComponent(SEPARATE);
       const unusedTransport: InscribeBroadcastTransport = {
         testPackage: async () => { throw new Error('unexpected testPackage'); },
@@ -419,7 +421,7 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
     let component: StartView;
 
     beforeEach(async () => {
-      stubNetwork(SEPARATE.payment, inscribedOutputFixture());
+      stubNetwork(SEPARATE.payment, inscribedOutputFixture(COIN_INSCRIPTION));
       component = startComponent(SEPARATE);
       await settledRecommendation(component);
     });
@@ -428,7 +430,7 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
       expect(component.fundingRecommendation().status).toBe('asset-notice');
       expect(component.fundingAssetNotice()).toBe(true);
       expect(component.fundingExpertCause()).toBeNull();
-      expect(component.fundingRecommendation().recommended?.assets?.inscriptionIds).toEqual([`${'a'.repeat(64)}i0`]);
+      expect(component.fundingRecommendation().recommended?.assets?.inscriptionIds).toEqual([COIN_INSCRIPTION]);
     });
 
     it('Mint is enabled with the named-asset coin as the funding coin', () => {
