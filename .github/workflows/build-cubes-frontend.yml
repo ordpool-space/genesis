@@ -49,7 +49,7 @@ jobs:
       run: npm run lint
 
     # ng test (tsconfig.spec.json → *.spec.ts) and the vitest suite
-    # (vitest.config.ts → *.vitest.ts) cover disjoint file sets, so CI runs
+    # (vitest.config.mts → *.vitest.ts) cover disjoint file sets, so CI runs
     # BOTH. Without the second line the nine *.vitest.ts specs never execute
     # in CI.
     - run: npm test --if-present
