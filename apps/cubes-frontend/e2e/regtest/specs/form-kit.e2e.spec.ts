@@ -98,8 +98,12 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
   // Fails the test on any console.error or uncaught exception from a page of this context.
   const errorGuard = installContextErrorGuard(context);
   const page: Page = await context.newPage();
-  // The app asks the stack's ordpool-backend for the BTC rate on load.
-  const pricesAnswer = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/prices');
+  // The app asks the stack's ordpool-backend for the BTC rate on load. The body
+  // is read the moment the response arrives, because Playwright cannot read it
+  // after the page has navigated on.
+  const pricesAnswer = page
+    .waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/prices')
+    .then(async (r) => ({ status: r.status(), body: (await r.json()) as { USD?: number } }));
 
   await page.goto(CUBES_URL, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('[data-testid="page-title"]')).toBeVisible();
@@ -179,8 +183,8 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
   // app shows sats only, with no fiat half on the cost line and no fiat
   // column in Details, and logs no error (the context's error guard).
   const prices = await pricesAnswer;
-  expect(prices.status()).toBe(200);
-  expect((await prices.json()).USD, 'the regtest backend answers the cold-start sentinel').toBe(-1);
+  expect(prices.status).toBe(200);
+  expect(prices.body.USD, 'the regtest backend answers the cold-start sentinel').toBe(-1);
   await expect(page.getByTestId('mint-total-fiat')).toHaveText('');
   await expect(page.getByTestId('mint-ledger')).toHaveClass(/\bledger-no-fiat\b/);
   await stateShots(page, checkout, 'form-clean');
