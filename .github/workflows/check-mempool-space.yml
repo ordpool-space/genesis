@@ -1,0 +1,23 @@
+name: Check third-party explorer host
+
+# Fails the build when a tracked file names the third-party explorer host
+# (the pattern is in scripts/check-mempool-space.sh) outside
+# scripts/mempool-space-allowlist.txt. See the workspace HQ rules on never
+# calling that host from shipping code. The script is a verbatim copy of the
+# HQ script; its self-test runs first.
+#
+# Runs on every push and every PR, not on a path filter: the host can land in
+# any file this repo owns.
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run explorer-host guard
+        run: scripts/check-mempool-space.sh --self-test && scripts/check-mempool-space.sh

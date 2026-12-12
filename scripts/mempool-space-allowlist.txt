@@ -1,0 +1,3 @@
+# One entry per line: <path>|<the exact line, trimmed>|<reason>
+# Format and rules: scripts/check-mempool-space.sh (verbatim copy of the ordpool HQ script).
+apps/cubes-frontend/src/app/app.config.ts|// HARD RULE bans direct mempool.space calls; nothing here hits it.|comment citing the family ban, no URL

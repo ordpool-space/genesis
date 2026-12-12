@@ -108,6 +108,7 @@ Why: a green suite does not cover either behaviour; only the measurement in `app
 | `e2e-cubes-regtest.yml` | push to `main` and PRs touching `apps/cubes-frontend/**`, markdown excluded | One matrix job per wallet, per funding scenario and per route check, each driving the real UI in headed Chromium against a real regtest stack. Runs beside the build and gates no deploy. |
 | `build-threejs-test.yml` | push to `z_extra/prototypes/threejs-test/**` | builds the Three.js prototype and pushes it to `haushoppe/cube-threejs-test-build@main` |
 | `check-locktime-framing.yml` | every push to `main` and every PR, no path filter | `scripts/check-locktime-framing.sh`, the family's banned-phrase guard against claiming `nLockTime=21` is protocol on a non-mint transaction. The phrase list lives in the script. |
+| `check-mempool-space.yml` | every push and every PR, no path filter | `scripts/check-mempool-space.sh --self-test`, then the script itself: a tracked file may name the third-party explorer host only on an exact line in `scripts/mempool-space-allowlist.txt` (`<path>\|<line>\|<reason>`). The script is a verbatim copy of the HQ one; a change goes to the HQ copy first. |
 
 Workflows run Node 26 with `npm ci`.
 
