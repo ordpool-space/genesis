@@ -12,7 +12,8 @@
  *         closes the export modal), the fee-rate guard, the funding gate on the effective
  *         coin the SDK resolves (a stale pick gives way to the recommendation, or to none on
  *         expert-required), a non-rendering side naming its face, the fees-error degradation, the
- *         craft-another-cube hand-over and the one-address custody caveat
+ *         craft-another-cube hand-over, the one-address custody caveat, and the fee tiles and
+ *         marker following the field
  */
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
@@ -364,6 +365,56 @@ describe('StartComponent: watch-only mint wiring', () => {
     expect(c.recommendedFees()).toBeNull();
     // And the cost total still renders: it does not depend on the fee tiers.
     expect(c.totalSpendSats()).toBe(3000);
+  });
+
+  it('the fee tiles and the marker follow the field, as the SDK decides them', () => {
+    // Seam test, load-bearing: matchFeeTiers and feeTierMarkerPosition are the
+    // SDK's, this pins that the page feeds them the FIELD's value (typed text
+    // included) and the live recommendations, not a value of its own.
+    // api.ordpool.space/api/v1/fees/recommended, 2026-12-12T09:32:21Z (the SDK's
+    // fee-tier-marker.spec.ts capture): two pairs of tiers on the same rate.
+    cat21.recommendedFees$.next({ fastestFee: 3, halfHourFee: 3, hourFee: 1, economyFee: 1, minimumFee: 1 });
+    const c = component as unknown as {
+      onFeeRateInput(raw: string): void;
+      pickFeeRate(rate: number): void;
+      selectedFeeTiers(): string[];
+      feeMarkerPosition(): number | null;
+    };
+
+    // A typed rate equal to a pair selects both tiles; the marker sits between them.
+    c.onFeeRateInput('1');
+    expect(c.selectedFeeTiers()).toEqual(['economyFee', 'hourFee']);
+    expect(c.feeMarkerPosition()).toBe(0.25);
+
+    // A click on a tile selects it and its twin.
+    c.pickFeeRate(3);
+    expect(c.selectedFeeTiers()).toEqual(['halfHourFee', 'fastestFee']);
+    expect(c.feeMarkerPosition()).toBe(0.75);
+
+    // A rate between the tiles selects none; the marker shows where it lies.
+    c.onFeeRateInput('2');
+    expect(c.selectedFeeTiers()).toEqual([]);
+    expect(c.feeMarkerPosition()).toBe(0.5);
+
+    // A comma rate reads like a dot rate.
+    c.onFeeRateInput('1,0');
+    expect(c.selectedFeeTiers()).toEqual(['economyFee', 'hourFee']);
+
+    // Text under the relay floor still places the marker, at the left edge.
+    c.onFeeRateInput('0,05');
+    expect(c.selectedFeeTiers()).toEqual([]);
+    expect(c.feeMarkerPosition()).toBe(0);
+  });
+
+  it('without recommendations no tile is selected and the marker is hidden', () => {
+    const c = component as unknown as {
+      onFeeRateInput(raw: string): void;
+      selectedFeeTiers(): string[];
+      feeMarkerPosition(): number | null;
+    };
+    c.onFeeRateInput('3');
+    expect(c.selectedFeeTiers()).toEqual([]);
+    expect(c.feeMarkerPosition()).toBeNull();
   });
 
   it('craftAnotherCube keeps the six sides in place until the next suggestion lands (no empty interlude)', () => {

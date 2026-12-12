@@ -28,6 +28,8 @@ import {
   COST_LINE_LABELS,
   FEE_TIER_LABELS,
   FeeTierLabel,
+  feeTierMarkerPosition,
+  matchFeeTiers,
   LEDGER_LABELS,
   Network,
   SimulateInscribeFeesResult,
@@ -1586,6 +1588,19 @@ export class StartComponent {
   protected readonly feeRateText = signal(formatFeeRateInput(INITIAL_MINT_FORM.feeRate));
   /** The SDK's message for what the field holds, null for a rate Mint can use. */
   protected readonly feeRateError = computed(() => feeRateInputError(parseFeeRateInput(this.feeRateText())));
+  /**
+   * The tiles the field's value selects, as the SDK decides it (HQ
+   * FORM-CONCEPT.md, "Fee rate"): a tile whose shown rate equals the field's
+   * value, two equal tiles together, none for a rate that matches no tile or
+   * while the recommendations are missing.
+   */
+  protected readonly selectedFeeTiers = computed(() => matchFeeTiers(parseFeeRateInput(this.feeRateText()), this.recommendedFees()));
+  /**
+   * Where the marker under the tiles shows the field's value, 0 (left) to 1
+   * (right), between the tiles too; null hides it (SDK
+   * `feeTierMarkerPosition`).
+   */
+  protected readonly feeMarkerPosition = computed(() => feeTierMarkerPosition(parseFeeRateInput(this.feeRateText()), this.recommendedFees()));
 
   /** A keystroke in the fee field: the text stands as typed, a usable rate reaches the form. */
   onFeeRateInput(raw: string) {

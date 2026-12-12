@@ -85,12 +85,14 @@ const BROADCAST_URL = `${environment.mempoolApiUrl}/api/tx`;
 const COMMIT_TXID = 'd'.repeat(64);
 const REVEAL_TXID = 'e'.repeat(64);
 const REVEAL_HEX = '02000000000101abcdef';
+const COMMIT_HEX = '02000000000101fedcba';
 
 function revealPendingError(): InscribeRevealPendingError {
   return new InscribeRevealPendingError({
     commitTxId: COMMIT_TXID,
     revealTxId: REVEAL_TXID,
     commitAddress: 'bcrt1pcommitaddress',
+    commitHex: COMMIT_HEX,
     revealHex: REVEAL_HEX,
     ephemeral: { privKey: new Uint8Array(32).fill(7), pubkeyXonly: new Uint8Array(32).fill(8) },
     reason: 'reveal not validated',

@@ -24,7 +24,7 @@ import {
   launchOfflineBrowser,
   ordpoolPricesFixture,
 } from 'ordpool-sdk/e2e';
-import { COST_LINE_LABELS, FEE_TIER_LABELS, feeRateInputError, formatFiatAmount, LEDGER_LABELS } from 'ordpool-sdk';
+import { COST_LINE_LABELS, FEE_TIER_LABELS, feeRateInputError, feeTierMarkerPosition, formatFiatAmount, LEDGER_LABELS, matchFeeTiers, parseFeeRateInput } from 'ordpool-sdk';
 import { connectDialogViolations, costLineReading, feeStripReading, ledgerFitReading, ledgerSum, formColumnViolations, ledgerSizeViolations, ledgerTextEdgeViolations, numberBreaks } from '../form-alignment';
 import {
   connectWatchOnly,
@@ -196,8 +196,33 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
   await expect(feeField).toHaveAttribute('type', 'text');
   await expect(feeField).toHaveValue(fastRate);
   await expect(fastTier).toHaveAttribute('aria-pressed', 'true');
+  // Tiles and marker follow the field's value as the SDK places it: the
+  // pressed tiles are matchFeeTiers' keys, and the marker's middle sits at
+  // feeTierMarkerPosition along the gradient, within a hundredth.
+  const tierTestIds = { economyFee: 'fee-tier-eco', hourFee: 'fee-tier-hour', halfHourFee: 'fee-tier-half', fastestFee: 'fee-tier-fast' } as const;
+  const shownTiers = { minimumFee: 0 } as Record<keyof typeof tierTestIds | 'minimumFee', number>;
+  for (const { key } of FEE_TIER_LABELS) {
+    shownTiers[key] = Number((await page.getByTestId(tierTestIds[key]).locator('strong').textContent())?.trim());
+  }
+  const expectTilesAndMarker = async (text: string) => {
+    const rate = parseFeeRateInput(text);
+    const pressed = matchFeeTiers(rate, shownTiers);
+    for (const { key } of FEE_TIER_LABELS) {
+      await expect(page.getByTestId(tierTestIds[key]), `${key} at "${text}"`).toHaveAttribute('aria-pressed', String(pressed.includes(key)));
+    }
+    const at = feeTierMarkerPosition(rate, shownTiers);
+    expect(at, `the SDK places "${text}" on the strip`).not.toBeNull();
+    await expect.poll(async () => {
+      const track = await page.getByTestId('mint-fee-track').boundingBox();
+      const marker = await page.getByTestId('mint-fee-marker').boundingBox();
+      if (!track || !marker) return Number.NaN;
+      return Math.abs((marker.x + marker.width / 2 - track.x) / track.width - (at ?? Number.NaN));
+    }, { message: `the marker at "${text}"` }).toBeLessThan(0.01);
+  };
+  await expectTilesAndMarker(fastRate);
   // A rate under the relay floor: the SDK's message, the text as typed, Mint off.
   await feeField.fill('0,05');
+  await expectTilesAndMarker('0,05');
   await expect(page.getByTestId('cube-fee-rate-error')).toHaveText(feeRateInputError(0.05) ?? '');
   await expect(feeField).toHaveValue('0,05');
   await expect(page.getByTestId('mint-btn')).toBeDisabled();
@@ -209,6 +234,7 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
   // A comma rate is a rate: it stands as typed and Mint takes it.
   await feeField.fill('1,5');
   await expect(feeField).toHaveValue('1,5');
+  await expectTilesAndMarker('1,5');
   await expect(page.getByTestId('cube-fee-rate-error')).toHaveCount(0);
   await expect(page.getByTestId('mint-btn')).toBeEnabled();
   await fastTier.click();

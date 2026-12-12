@@ -238,7 +238,9 @@
 
       <!-- Fee rate: the family selector (FORM-CONCEPT "Fee rate"). The
            mempool's recommended rates as one clickable bar, and one field for
-           a custom rate. A click on the bar fills the field. -->
+           a custom rate. A click on the bar fills the field; the tile whose
+           rate equals the field's value is selected, and the marker on the
+           gradient under the bar shows where that value lies. -->
       <div class="form-section" data-testid="mint-fee">
         <label for="feeRate" class="form-label" data-testid="mint-fee-label">Fee rate</label>
         @if (recommendedFees(); as fees) {
@@ -246,12 +248,18 @@
             @for (tier of feeTiers; track tier.testId) {
               <button type="button" class="fee-bar-segment"
                       [attr.data-testid]="tier.testId"
-                      [class.active]="mintFormData().feeRate === fees[tier.key]"
-                      [attr.aria-pressed]="mintFormData().feeRate === fees[tier.key]"
+                      [class.active]="selectedFeeTiers().includes(tier.key)"
+                      [attr.aria-pressed]="selectedFeeTiers().includes(tier.key)"
                       (click)="pickFeeRate(fees[tier.key])">
                 <span class="fee-bar-label">{{ tier.label }} </span><strong>{{ fees[tier.key] }}</strong>
               </button>
             }
+            <div class="fee-bar-track" aria-hidden="true" data-testid="mint-fee-track">
+              @let markerAt = feeMarkerPosition();
+              @if (markerAt !== null) {
+                <span class="fee-bar-marker" data-testid="mint-fee-marker" [style.--marker-at]="markerAt"></span>
+              }
+            </div>
           </div>
         }
         <div class="input-group form-field" data-testid="mint-fee-field">

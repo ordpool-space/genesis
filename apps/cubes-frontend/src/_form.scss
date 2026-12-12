@@ -137,7 +137,8 @@
   line-height: 1.2;
   text-align: center;
 
-  &:last-child {
+  // The last tile; the gradient strip after it is a div, not a tile.
+  &:last-of-type {
     border-right: 0;
   }
 
@@ -154,6 +155,30 @@
       color: var(--bs-body-bg);
     }
   }
+}
+
+// The gradient along the foot of the fee bar, slow (dark) to fast (light),
+// one row across all four tiles. The marker shows the field's rate on it:
+// `--marker-at` is the SDK's position, 0 at the left edge to 1 at the right,
+// where the middle of tile i sits at (i + 0.5) / 4. The marker's own width
+// comes off the run, so at 0 and 1 it stays whole inside the bar.
+.fee-bar-track {
+  grid-column: 1 / -1;
+  position: relative;
+  height: 0.5rem;
+  border-top: var(--bs-border-width) solid var(--bs-border-color);
+  background: linear-gradient(to right, var(--bs-secondary-bg), var(--bs-body-color));
+}
+
+.fee-bar-marker {
+  --marker-width: 0.25rem;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--marker-at) * (100% - var(--marker-width)));
+  width: var(--marker-width);
+  background: var(--bs-primary);
+  box-shadow: 0 0 0 1px var(--bs-body-bg);
 }
 
 // The cost line: the price on the left edge, the size after it, muted.
