@@ -49,7 +49,7 @@
     "bootstrap-icons": "^1.13.2",
     "buffer": "^6.0.3",
     "canvas-confetti": "^1.6.0",
-    "ordpool-sdk": "github:ordpool-space/ordpool-sdk#2aceabf041af5454e00a6121c34a7eadde1077ba",
+    "ordpool-sdk": "github:ordpool-space/ordpool-sdk#0711ea7a88b5e2200cb26329ee04971671ec7e51",
     "process": "^0.11.10",
     "reflect-metadata": "^0.1.13",
     "rxjs": "~7.8.0",
@@ -57,10 +57,10 @@
     "tslib": "^2.9.1"
   },
   "devDependencies": {
-    "@angular/build": "22.3.0",
     "@angular-eslint/eslint-plugin": "^22.8.0",
     "@angular-eslint/eslint-plugin-template": "^22.8.0",
     "@angular-eslint/template-parser": "^22.8.0",
+    "@angular/build": "22.3.0",
     "@angular/cli": "22.3.0",
     "@angular/compiler-cli": "22.3.0",
     "@playwright/test": "^1.65.1",
