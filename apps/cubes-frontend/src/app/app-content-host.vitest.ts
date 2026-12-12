@@ -43,6 +43,8 @@ describe('the hosts a cube renders from', () => {
         expect(env.sideImageProbeBase + '/').toMatch(OURS);
         expect(env.ordApiUrl + '/').toMatch(OURS);
         expect(env.mempoolApiUrl + '/').toMatch(OURS);
+        // The second ord instance of the content scan, cat21-ord, runs at ord.cat21.space.
+        expect(env.cat21OrdApiUrl + '/').toMatch(/^https:\/\/ord\.cat21\.space\//);
       });
     });
   }
