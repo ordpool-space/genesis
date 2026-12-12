@@ -90,7 +90,7 @@ Around it: a stale-fetch guard, an LRU cache keyed by source and id, and lazy lo
 
 **The test a replacement must pass:** Playwright on the built app, `emulateMedia({ colorScheme: 'light' })`, viewport 390x844, an `iframe[apptoggleiframe]` below the fold, `scrollIntoView`, element-screenshot every 100 to 400 ms for ~5 s, compute mean luminance plus the column profile. Pass: no sample near 255, and the profile right after scroll-in matches the settled stage in the sky rows and is within a few steps in the floor rows. Repeat after scroll-out and a second scroll-in. Then run the same measurement against production.
 
-Then the SPA paths a direct load never exercises: on a details page press ArrowRight or click "Next Cube" and screenshot after a few seconds (measured with the fresh-element swap: iframe region mean luminance 41 and 36 right after the swap, never white); on the gallery scroll tiles out and back in; confirm exactly one iframe per tile remains after the swaps.
+Then the SPA paths a direct load never exercises: on a details page press ArrowRight or click "Next cube" and screenshot after a few seconds (measured with the fresh-element swap: iframe region mean luminance 41 and 36 right after the swap, never white); on the gallery scroll tiles out and back in; confirm exactly one iframe per tile remains after the swaps.
 
 **Pitfalls that produced wrong conclusions here:**
 

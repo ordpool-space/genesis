@@ -252,7 +252,7 @@ test('cube-navigation: ArrowRight navigates to the next cube', async () => {
 
   // A cube's neighbours run newest first by mint order, so the next cube is
   // the one minted before it.
-  const next = page.getByRole('link', { name: '» Next Cube' });
+  const next = page.getByRole('link', { name: '» Next cube' });
   await expect(next).toHaveAttribute('href', `/inscription/${cubeIds[MIDDLE - 1]}`);
 
   await page.keyboard.press('ArrowRight');
@@ -269,7 +269,7 @@ test('cube-navigation: ArrowLeft navigates to the previous cube', async () => {
   await expect(heading(page)).toHaveText(cubeName(MIDDLE));
 
   // Previous is the newer neighbour, the one minted after.
-  const previous = page.getByRole('link', { name: '« Previous Cube' });
+  const previous = page.getByRole('link', { name: '« Previous cube' });
   await expect(previous).toHaveAttribute('href', `/inscription/${cubeIds[MIDDLE + 1]}`);
 
   await page.keyboard.press('ArrowLeft');
@@ -298,6 +298,11 @@ test('cube-navigation: ArrowRight advances the cube list to the next page', asyn
   const firstPage = [0, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map(href);
   await expect.poll(tileHrefs).toEqual(firstPage);
   await expect(page.locator('ngb-pagination .page-item.active')).toContainText('1');
+  // The current page is black on Bitcoin orange, like every orange control on
+  // cubes; white on that orange stays below the 4.5:1 contrast minimum.
+  const currentPage = page.locator('ngb-pagination .page-item.active .page-link');
+  await expect(currentPage).toHaveCSS('background-color', 'rgb(255, 153, 0)');
+  await expect(currentPage).toHaveCSS('color', 'rgb(0, 0, 0)');
 
   await page.keyboard.press('ArrowRight');
 

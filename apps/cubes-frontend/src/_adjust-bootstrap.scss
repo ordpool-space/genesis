@@ -52,3 +52,6 @@ $h2-font-size: $my-h1-font-size-base * 2 !default;
 
 $pagination-border-width: 0;
 $pagination-disabled-bg: $dark;
+// Black on Bitcoin orange for the current page, as on every orange control here
+// (white on #FF9900 is 2.14:1, black is 9.81:1).
+$pagination-active-color: $black;
