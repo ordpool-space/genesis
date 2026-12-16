@@ -36,7 +36,7 @@ jobs:
         working-directory: apps/genesis-frontend
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
     # `angular-cli-ghpages` force-pushes the directory as the whole branch, so
     # the app's previous bundles stop being served rather than lingering beside

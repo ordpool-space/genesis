@@ -153,9 +153,9 @@ jobs:
         working-directory: apps/cubes-frontend
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 26
           cache: 'npm'
@@ -239,10 +239,10 @@ jobs:
       # $GITHUB_WORKSPACE paths: the job default working-directory is
       # apps/cubes-frontend, but the clones land at the workspace root.
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Export GitHub Actions runtime for the gha cache backend
-        uses: crazy-max/ghaction-github-runtime@v3
+        uses: crazy-max/ghaction-github-runtime@3cb05d89e1f492524af3d41a1c98c83bc3025124 # v3.1.0
 
       - name: Stabilise the build contexts for layer caching
         run: |
@@ -269,7 +269,7 @@ jobs:
       - name: Cache Xverse extension
         if: matrix.wallet == 'xverse'
         id: xverse-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: apps/cubes-frontend/e2e/regtest/extensions/xverse
           # Version tag lives in playwright-bootstrap.sh; keep in
@@ -307,14 +307,14 @@ jobs:
 
       - name: Setup pnpm for cat21-wallet build
         if: matrix.wallet == 'cat21wallet'
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 10
           run_install: false
 
       - name: Cache cat21-wallet pnpm store
         if: matrix.wallet == 'cat21wallet'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.local/share/pnpm/store
           key: cubes-cat21wallet-pnpm-${{ hashFiles('_cat21-wallet-src/pnpm-lock.yaml') }}
@@ -324,7 +324,7 @@ jobs:
       - name: Cache cat21-wallet extension dist
         if: matrix.wallet == 'cat21wallet'
         id: cat21wallet-dist-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: _cat21-wallet-src/apps/extension/dist
           # One build per pinned wallet revision.
@@ -343,7 +343,7 @@ jobs:
       # action looks for it twice over.
       - name: Use cat21-wallet's own Node for its build
         if: matrix.wallet == 'cat21wallet' && steps.cat21wallet-dist-cache.outputs.cache-hit != 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: _cat21-wallet-src/.nvmrc
 
@@ -359,7 +359,7 @@ jobs:
 
       - name: Back to this job's Node
         if: matrix.wallet == 'cat21wallet' && steps.cat21wallet-dist-cache.outputs.cache-hit != 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 26
 
@@ -375,7 +375,7 @@ jobs:
         # path reachable at all.
         if: matrix.wallet == 'leather' || matrix.wallet == 'funding-notice'
         id: leather-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: apps/cubes-frontend/e2e/regtest/extensions/leather
           # Version tag lives in playwright-bootstrap.sh; keep in sync
@@ -391,7 +391,7 @@ jobs:
       - name: Cache Unisat extension
         if: matrix.wallet == 'unisat'
         id: unisat-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: apps/cubes-frontend/e2e/regtest/extensions/unisat
           # Version tag lives in playwright-bootstrap.sh; keep in sync.
@@ -406,7 +406,7 @@ jobs:
       - name: Cache Wizz extension
         if: matrix.wallet == 'wizz'
         id: wizz-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: apps/cubes-frontend/e2e/regtest/extensions/wizz
           # Version tag lives in playwright-bootstrap.sh; keep in sync.
@@ -421,7 +421,7 @@ jobs:
       - name: Cache OKX extension
         if: matrix.wallet == 'okx'
         id: okx-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: apps/cubes-frontend/e2e/regtest/extensions/okx
           # Version tag lives in playwright-bootstrap.sh; keep in sync.
@@ -436,7 +436,7 @@ jobs:
       - name: Cache Alby extension
         if: matrix.wallet == 'alby'
         id: alby-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: apps/cubes-frontend/e2e/regtest/extensions/alby
           # Version tag lives in playwright-bootstrap.sh; keep in sync.
@@ -524,7 +524,7 @@ jobs:
 
       - name: Upload the net logs
         if: success() || failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.wallet }}-net-log
           path: net-log/
@@ -535,7 +535,7 @@ jobs:
       # uploads on failure never shows the passing look.
       - name: Upload the state screenshots
         if: success() || failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.wallet }}-state-screenshots
           path: apps/cubes-frontend/e2e/regtest/.state-screenshots/
@@ -563,7 +563,7 @@ jobs:
         # usually only need to live long enough for the next
         # iteration.
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.wallet }}-playwright-results
           path: |
