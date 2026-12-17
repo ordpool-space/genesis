@@ -56,6 +56,7 @@ import {
   runeOutputFixture,
   Cat21Service,
   catOutputFixture,
+  cat21OrdKeyOfCat,
   cleanOutputFixture,
   ExpertRequiredCause,
   getDummyKeypair,
@@ -65,9 +66,9 @@ import {
   KnownOrdinalWalletType,
   LAST_CONNECTED_WALLET,
   Network,
+  parseCatId,
   OutputFixture,
   RARE_SAT_MAX_RANGES,
-  shortenIdentifier,
   toScureNetwork,
   TxnOutput,
   UtxoContentScanner,
@@ -470,8 +471,8 @@ describe('the funding notice describes the coin that will be spent', () => {
    * fact that a cat is on the coin.
    */
   describe('cats are named by their number in the picker and the notice', () => {
-    const CAT_SMALL = `${'3'.repeat(64)}i0`;
-    const CAT_BIG = `${'4'.repeat(64)}i0`;
+    const CAT_SMALL = parseCatId('3'.repeat(64));
+    const CAT_BIG = parseCatId('4'.repeat(64));
     const pickerRowFor = (component: StartView, coin: TxnOutput) => {
       const row = component.pickerRows().find((r) => r.utxo.txid === coin.txid && r.utxo.vout === coin.vout);
       if (!row) throw new Error(`no picker row for ${coin.txid}`);
@@ -484,7 +485,7 @@ describe('the funding notice describes the coin that will be spent', () => {
       stubNetwork(SEPARATE.payment, {
         small: catOutputFixture(CAT_SMALL),
         big: catOutputFixture(CAT_BIG),
-      }, undefined, { [CAT_SMALL]: 4242, [CAT_BIG]: 0 });
+      }, undefined, { [cat21OrdKeyOfCat(CAT_SMALL)]: 4242, [cat21OrdKeyOfCat(CAT_BIG)]: 0 });
       const component = startComponent(SEPARATE);
       await settled(component);
 
@@ -493,18 +494,18 @@ describe('the funding notice describes the coin that will be spent', () => {
       expect(component.fundingAssetNotice()).toBe(true);
       expect(component.effectiveFundingUtxo()).toMatchObject({ txid: SMALL.txid, vout: SMALL.vout });
       // A cat number is a name: the line has no identifier part.
-      const catFour = { text: 'Cat\u00a0#4242', title: CAT_SMALL, href: 'https://cat21.space/cat/4242', parts: { label: 'Cat\u00a0#4242', id: null, short: null } };
+      const catFour = { text: 'Cat\u00a0#4242', title: null, href: 'https://cat21.space/cat/4242', parts: { kind: 'cat', label: 'Cat\u00a0#4242', id: null, short: null } };
       expect(component.noticeView()?.assetLines).toEqual([catFour]);
       expect(pickerRowFor(component, SMALL)).toEqual([catFour]);
       // Cat #0 is a number too.
-      expect(pickerRowFor(component, BIG)).toEqual([{ text: 'Cat\u00a0#0', title: CAT_BIG, href: 'https://cat21.space/cat/0', parts: { label: 'Cat\u00a0#0', id: null, short: null } }]);
+      expect(pickerRowFor(component, BIG)).toEqual([{ text: 'Cat\u00a0#0', title: null, href: 'https://cat21.space/cat/0', parts: { kind: 'cat', label: 'Cat\u00a0#0', id: null, short: null } }]);
     });
 
     it('without it, the cat is still listed, the way it reads without a number', async () => {
       stubNetwork(SEPARATE.payment, {
         small: catOutputFixture(CAT_SMALL),
         big: catOutputFixture(CAT_BIG),
-      }, undefined, { [CAT_SMALL]: 'fail', [CAT_BIG]: 'fail' });
+      }, undefined, { [cat21OrdKeyOfCat(CAT_SMALL)]: 'fail', [cat21OrdKeyOfCat(CAT_BIG)]: 'fail' });
       const component = startComponent(SEPARATE);
       await settled(component);
 
@@ -515,7 +516,7 @@ describe('the funding notice describes the coin that will be spent', () => {
       // and the picker row read two sources and show the same link.
       const catSat = catOutputFixture(CAT_SMALL).cat21Ord.sat_ranges?.[0]?.[0];
       if (catSat === undefined) throw new Error('catOutputFixture carries no sat range');
-      const unnumbered = { text: `Cat ${shortenIdentifier(CAT_SMALL)}`, title: CAT_SMALL, href: `https://cat21.space/sat/${catSat}`, parts: { label: 'Cat', id: CAT_SMALL, short: shortenIdentifier(CAT_SMALL) } };
+      const unnumbered = { text: 'A cat, number unknown', title: `A cat, number unknown, on sat\u00a0${catSat}`, href: `https://cat21.space/sat/${catSat}`, parts: { kind: 'cat', label: 'A cat, number unknown', id: null, short: null } };
       expect(component.noticeView()?.assetLines).toEqual([unnumbered]);
       expect(pickerRowFor(component, SMALL)).toEqual([unnumbered]);
     });
