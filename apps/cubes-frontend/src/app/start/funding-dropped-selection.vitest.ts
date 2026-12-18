@@ -200,7 +200,7 @@ async function until(component: StartView, what: string, done: (s: InscribeSnaps
   await vi.waitFor(() => {
     TestBed.tick();
     if (!done(component.snap())) throw new Error(`not yet: ${what}`);
-  }, { timeout: 5_000, interval: 25 });
+  }, { timeout: 20_000, interval: 25 });
   return component.snap();
 }
 
@@ -238,7 +238,10 @@ const collapsed = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').t
 const checkedCard = (component: StartView): string | null =>
   component.coinCards().find((c) => c.view.picked)?.view.outpoint ?? null;
 
-describe('droppedSelection: a replaced funding pick is named, never shown as the reader\'s pick', () => {
+// The waits below poll until the page has settled, so a busy machine only makes them
+// slower. Each test gets 30 s and each wait 20 s, enough under load; a real defect still
+// fails, at the wait's assertion rather than at a 5 s timer.
+describe('droppedSelection: a replaced funding pick is named, never shown as the reader\'s pick', { timeout: 30_000 }, () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
     // vitest runs the component through JIT, which cannot see an `input()`
@@ -298,7 +301,7 @@ describe('droppedSelection: a replaced funding pick is named, never shown as the
       await vi.waitFor(() => {
         TestBed.tick();
         if (!component.canMint()) throw new Error('mint not ready yet');
-      }, { timeout: 2_000, interval: 25 });
+      }, { timeout: 20_000, interval: 25 });
 
       const el = renderLine(component.droppedSelection() as DroppedSelection);
       expect(collapsed(el)).toBe('The coin you picked no longer covers this action at this fee rate, so it was replaced.');

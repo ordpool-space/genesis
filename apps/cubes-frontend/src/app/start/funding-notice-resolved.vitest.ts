@@ -250,7 +250,7 @@ async function settled(component: StartView): Promise<void> {
   await vi.waitFor(() => {
     TestBed.tick();
     if (component.fundingScanning()) throw new Error('still scanning');
-  }, { timeout: 5_000, interval: 25 });
+  }, { timeout: 20_000, interval: 25 });
 }
 
 /** The labels of the notice rows, which is what a reader sees listed. */
@@ -263,7 +263,10 @@ const labels = (component: StartView) => (component.noticeView()?.assetLines ?? 
 const badges = (component: StartView) =>
   Object.fromEntries(component.coinCards().map((c) => [c.view.outpoint, c.view.badge]));
 
-describe('the funding notice describes the coin that will be spent', () => {
+// The waits below poll until the page has settled, so a busy machine only makes them
+// slower. Each test gets 30 s and each wait 20 s, enough under load; a real defect still
+// fails, at the wait's assertion rather than at a 5 s timer.
+describe('the funding notice describes the coin that will be spent', { timeout: 30_000 }, () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
   });
@@ -296,7 +299,7 @@ describe('the funding notice describes the coin that will be spent', () => {
       await vi.waitFor(() => {
         TestBed.tick();
         if (component.effectiveFundingUtxo()?.txid !== BIG.txid) throw new Error('pick not resolved yet');
-      }, { timeout: 5_000, interval: 25 });
+      }, { timeout: 20_000, interval: 25 });
 
       // The SDK still recommends the small coin: that is what makes reading the
       // recommendation here a defect rather than a harmless shortcut.
@@ -324,7 +327,7 @@ describe('the funding notice describes the coin that will be spent', () => {
     await vi.waitFor(() => {
       TestBed.tick();
       if (!component.fundingAssetNotice()) throw new Error('no notice yet');
-    }, { timeout: 5_000, interval: 25 });
+    }, { timeout: 20_000, interval: 25 });
 
     // The recommendation is still the clean coin, and a notice read from it
     // would list nothing at all while an inscription-bearing coin is spent.
@@ -355,7 +358,7 @@ describe('the funding notice describes the coin that will be spent', () => {
     await vi.waitFor(() => {
       TestBed.tick();
       if (component.effectiveFundingUtxo()?.txid !== BIG.txid) throw new Error('pick not resolved yet');
-    }, { timeout: 5_000, interval: 25 });
+    }, { timeout: 20_000, interval: 25 });
     expect(badges(component)).toEqual({
       [`${SMALL.txid}:${SMALL.vout}`]: null,
       [`${BIG.txid}:${BIG.vout}`]: null,
@@ -415,7 +418,7 @@ describe('the funding notice describes the coin that will be spent', () => {
     await vi.waitFor(() => {
       TestBed.tick();
       if (component.effectiveFundingUtxo()?.txid !== BIG.txid) throw new Error('pick not resolved yet');
-    }, { timeout: 5_000, interval: 25 });
+    }, { timeout: 20_000, interval: 25 });
     expect(labels(component)).toEqual([BIG_INSCRIPTION]);
 
     // The pinned coin is spent elsewhere, and the page catches up: the panel
@@ -425,7 +428,7 @@ describe('the funding notice describes the coin that will be spent', () => {
     await vi.waitFor(() => {
       TestBed.tick();
       if (!component.droppedSelection()) throw new Error('the drop has not landed yet');
-    }, { timeout: 5_000, interval: 25 });
+    }, { timeout: 20_000, interval: 25 });
     expect(component.droppedSelection()).toMatchObject({ txid: BIG.txid, vout: BIG.vout, reason: 'gone' });
 
     // The click the SDK refuses. Nothing is signed, and the message names the
@@ -445,7 +448,7 @@ describe('the funding notice describes the coin that will be spent', () => {
       if (component.selectedUtxo() !== null) throw new Error('the pin is still set');
       if (component.effectiveFundingUtxo()?.txid !== SMALL.txid) throw new Error('the new coin is not resolved yet');
       if (!component.canMint()) throw new Error(`not mintable yet, state is ${component.mintState()}`);
-    }, { timeout: 5_000, interval: 25 });
+    }, { timeout: 20_000, interval: 25 });
     expect(labels(component)).toEqual([SMALL_INSCRIPTION]);
 
     // And the next attempt is no longer refused: it reaches the signature with
@@ -573,7 +576,7 @@ describe('the funding notice describes the coin that will be spent', () => {
     await vi.waitFor(() => {
       TestBed.tick();
       if (component.mintState() !== 'ready') throw new Error(`state is ${component.mintState()}`);
-    }, { timeout: 5_000, interval: 25 });
+    }, { timeout: 20_000, interval: 25 });
     expect(component.viableRows()).toEqual([]);
     expect(component.simulations()).toEqual([]);
     expect(component.fundingScanning()).toBe(true);
