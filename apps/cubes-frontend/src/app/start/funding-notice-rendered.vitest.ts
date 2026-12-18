@@ -15,7 +15,10 @@
  *         carries an inscription, a cat, a rune or a rare sat, a warning naming that asset sits
  *         above the Mint button; on a wallet with a separate payment address the button stays
  *         enabled, on a wallet that keeps everything at one address it is disabled and the
- *         warning still names the asset; a clean coin that covers is spent silently.
+ *         warning still names the asset; two rare sats on one coin are two linked lines; a coin
+ *         whose content was only partly checked (an inscription found, the rune answer missing)
+ *         blocks on its own, and picked explicitly gets the "could not be checked" notice naming
+ *         the inscription and the unknown rest; a clean coin that covers is spent silently.
  *         LOAD-BEARING: the sibling specs read the component's view model (noticeView,
  *         expertNoticeView), so deleting the notice block or the <app-funding-expert-required>
  *         element from start.component.html leaves them green. This spec is the one that turns
@@ -390,6 +393,68 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
     expect(lineText(notice.querySelector('[data-testid="mint-asset-notice-heading"]') ?? notice))
       .toBe('This payment uses a coin whose contents could not be checked');
     expect(before(notice, button)).toBe(true);
+  });
+
+  it('a coin holding two block starts names each rare sat on its own linked line, above Mint', async () => {
+    // Two ranges of 20 000 sats, opening on the first sats of blocks 1 and 2
+    // (each block's first sat is uncommon); 40 000 in all, the coin's value.
+    const base = cleanOutputFixture();
+    const ranges: [number, number][] = [[5_000_000_000, 5_000_020_000], [10_000_000_000, 10_000_020_000]];
+    stubNetwork(SEPARATE.payment, { ord: { ...base.ord, sat_ranges: ranges }, cat21Ord: { ...base.cat21Ord, sat_ranges: ranges } });
+    const el = await renderedCheckout(SEPARATE);
+
+    const notice = el.querySelector('[data-testid="mint-asset-notice"]');
+    const button = mintButton(el);
+    expect(notice).not.toBeNull();
+    expect(button).not.toBeNull();
+    if (!notice || !button) return;
+    const items = [...notice.querySelectorAll('[data-testid="mint-asset-notice-item"]')];
+    expect(items.map(lineText)).toEqual(['Uncommon sat from block 1', 'Uncommon sat from block 2']);
+    expect(items.map((i) => i.getAttribute('href')?.replace(/^.*(\/sat\/)/, '$1'))).toEqual(['/sat/5000000000', '/sat/10000000000']);
+    expect(before(notice, button)).toBe(true);
+    expect(button.disabled).toBe(false);
+  });
+
+  describe('a coin with a found inscription whose full ord could not say about runes (runes: null)', () => {
+    /** The captured inscription answer with the rune index's answer missing: content only partly known. */
+    function partlyChecked(): OutputFixture {
+      const f = inscribedOutputFixture(INSCRIPTION);
+      return { ord: { ...f.ord, runes: null } as unknown as OutputFixture['ord'], cat21Ord: f.cat21Ord };
+    }
+    const INCOMPLETE = 'Other content on this coin could not be checked';
+
+    it('is not spent on its own: Mint is disabled and its card names the inscription and what stays unknown', async () => {
+      stubNetwork(SEPARATE.payment, partlyChecked());
+      const el = await renderedCheckout(SEPARATE);
+
+      expect(mintButton(el)?.disabled).toBe(true);
+      expect(el.querySelector('[data-testid="mint-asset-notice"]')).toBeNull();
+      const card = el.querySelector('[data-testid="mint-expert-details"]');
+      expect(card?.querySelector(`[title="${INSCRIPTION}"]`)).not.toBeNull();
+      expect(lineText(card ?? el)).toContain(INCOMPLETE);
+    });
+
+    it('picked explicitly: the notice says it could not be checked, names the inscription and the unknown rest, above Mint', async () => {
+      stubNetwork(SEPARATE.payment, partlyChecked());
+      const el = await renderedCheckout(SEPARATE);
+      el.querySelector<HTMLInputElement>('[data-testid="mint-expert-pick-0"]')?.click();
+      const notice = await vi.waitFor(() => {
+        TestBed.tick();
+        const found = el.querySelector('[data-testid="mint-asset-notice"]');
+        if (!found) throw new Error('no notice after the pick');
+        return found;
+      }, { timeout: 10_000, interval: 50 });
+
+      const button = mintButton(el);
+      expect(button).not.toBeNull();
+      if (!button) return;
+      expect(lineText(notice.querySelector('[data-testid="mint-asset-notice-heading"]') ?? notice))
+        .toBe('This payment uses a coin whose contents could not be checked');
+      expect([...notice.querySelectorAll('li')].map((li) => [lineText(li), li.querySelector('[title]')?.getAttribute('title') ?? null]))
+        .toEqual([[`Inscription ${INSCRIPTION.slice(0, 8)}…${INSCRIPTION.slice(-8)}`, INSCRIPTION], [INCOMPLETE, null]]);
+      expect(before(notice, button)).toBe(true);
+      expect(button.disabled).toBe(false);
+    });
   });
 
   it('a clean coin that covers is spent without a notice, and Mint is enabled', async () => {

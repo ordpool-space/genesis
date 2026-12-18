@@ -50,6 +50,8 @@ const views: { name: string; bucket: UtxoScanBucket; view: CoinCardView }[] = [
         assets: {
           inscriptionIds: [INSCRIPTION], catIds: [], cats: [], catSat: null,
           rareSat: { sat: '2500000000', block: 5, rarity: 'uncommon' },
+          rareSats: [{ sat: '2500000000', offset: 0, block: 5, kind: 'uncommon' }],
+          incomplete: false,
           // Three runes: divisibility 2, divisibility 0, and one whose balance
           // could not be read, which says so instead of dropping the amount.
           runeNames: ['UNCOMMON•GOODS', 'ZERO•DIV•RUNE', 'NO•BALANCE•RUNE'],
