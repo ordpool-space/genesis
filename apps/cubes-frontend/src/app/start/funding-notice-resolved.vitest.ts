@@ -363,9 +363,10 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
       [`${SMALL.txid}:${SMALL.vout}`]: null,
       [`${BIG.txid}:${BIG.vout}`]: null,
     });
+    // The list runs largest value first, so BIG (300 000) leads SMALL (40 000).
     expect(component.coinCards().map((c) => [c.view.outpoint, c.view.picked])).toEqual([
-      [`${SMALL.txid}:${SMALL.vout}`, false],
       [`${BIG.txid}:${BIG.vout}`, true],
+      [`${SMALL.txid}:${SMALL.vout}`, false],
     ]);
   });
 

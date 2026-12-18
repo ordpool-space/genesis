@@ -120,20 +120,26 @@ function json(body: unknown): Response {
 }
 
 /**
- * The network as the SDK sees it: one coin at the payment address, the fee
- * estimate, both ord `/output` answers for the coin and cat21-ord's cat number.
- * Anything else fails loudly rather than hanging.
+ * The network as the SDK sees it: the wallet's coins at the payment address
+ * (by default the one `COIN`), the fee estimate, both ord `/output` answers for
+ * each coin and cat21-ord's cat number. `content` is one answer for `COIN`, or
+ * one per outpoint. Anything else fails loudly rather than hanging.
  */
-function stubNetwork(payment: string, content: OutputFixture): void {
+function stubNetwork(payment: string, content: OutputFixture | Record<string, OutputFixture>, coins: TxnOutput[] = [COIN]): void {
+  const byOutpoint: Record<string, OutputFixture> = 'ord' in content && 'cat21Ord' in content
+    ? { [outpoint(COIN)]: content as OutputFixture }
+    : content as Record<string, OutputFixture>;
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
-    if (url === `${environment.mempoolApiUrl}/api/address/${payment}/utxo`) return json([COIN]);
+    if (url === `${environment.mempoolApiUrl}/api/address/${payment}/utxo`) return json(coins);
     if (url === `${environment.mempoolApiUrl}/api/v1/fees/precise`) return json(preciseFeesFixture());
     if (url === `${environment.cat21OrdApiUrl}/inscription/${cat21OrdKeyOfCat(CAT)}`) {
       return json({ id: cat21OrdKeyOfCat(CAT), number: CAT_NUMBER });
     }
-    if (url === `${environment.ordApiUrl}/output/${outpoint(COIN)}`) return json(content.ord);
-    if (url === `${environment.cat21OrdApiUrl}/output/${outpoint(COIN)}`) return json(content.cat21Ord);
+    for (const [op, answer] of Object.entries(byOutpoint)) {
+      if (url === `${environment.ordApiUrl}/output/${op}`) return json(answer.ord);
+      if (url === `${environment.cat21OrdApiUrl}/output/${op}`) return json(answer.cat21Ord);
+    }
     throw new Error(`unexpected request in spec: ${url}`);
   }));
 }
@@ -455,6 +461,29 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       expect(before(notice, button)).toBe(true);
       expect(button.disabled).toBe(false);
     });
+  });
+
+  it('the coin list runs largest value first, and the best fit is marked on its own row, not moved up', async () => {
+    // Three coins that all carry an inscription, handed over by the wallet in
+    // neither value order; on a one-address wallet the mint blocks and the list
+    // is open. ord's best fit is the smallest covering coin, 40 000 sat.
+    const small = electrsConfirmedUtxoFixture({ txid: 'd'.repeat(64), vout: 0, value: 40_000 });
+    const big = electrsConfirmedUtxoFixture({ txid: 'e'.repeat(64), vout: 1, value: 300_000 });
+    const mid = electrsConfirmedUtxoFixture({ txid: 'f'.repeat(64), vout: 2, value: 100_000 });
+    stubNetwork(ONE_ADDRESS.payment, {
+      [outpoint(small)]: inscribedOutputFixture(`${'4'.repeat(64)}i0`),
+      [outpoint(big)]: inscribedOutputFixture(`${'5'.repeat(64)}i0`),
+      [outpoint(mid)]: inscribedOutputFixture(`${'6'.repeat(64)}i0`),
+    }, [small, big, mid]);
+    const el = await renderedCheckout(ONE_ADDRESS);
+
+    const values = [0, 1, 2].map((i) => lineText(el.querySelector(`[data-testid="mint-row-value-${i}"]`) ?? el));
+    expect(values).toEqual(['300 000 sat', '100 000 sat', '40 000 sat']);
+    const badges = [0, 1, 2].map((i) => {
+      const badge = el.querySelector(`[data-testid="mint-row-badge-${i}"]`);
+      return badge ? lineText(badge) : null;
+    });
+    expect(badges).toEqual([null, null, 'Best fit, not picked']);
   });
 
   it('a clean coin that covers is spent without a notice, and Mint is enabled', async () => {

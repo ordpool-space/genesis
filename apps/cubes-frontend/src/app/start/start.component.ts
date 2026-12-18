@@ -850,12 +850,15 @@ export class StartComponent {
   }
 
   /**
-   * Every candidate coin, fundable or not, in the order the SDK reports them.
-   * `viableRows` stays the pickable set; this is what the picker LISTS.
+   * Every candidate coin, fundable or not, largest value first, as every site
+   * of the family lists coins. The recommendation is marked on its own row
+   * wherever that row falls, never moved to the top (FAMILY_UX.md, the coin
+   * list). `viableRows` stays the pickable set; this is what
+   * the picker LISTS.
    */
   protected readonly pickerRows = computed<PickerRow[]>(() => {
     const scanMap = this.scanStates();
-    return this.simulations().map((r): PickerRow => {
+    return [...this.simulations()].sort((a, b) => b.utxo.value - a.utxo.value).map((r): PickerRow => {
       const scan = scanForUtxo(scanMap, r.utxo);
       return {
         utxo: r.utxo,
