@@ -109,6 +109,7 @@ describe('StartComponent: watch-only mint wiring', () => {
     new InscribeMintOrchestrator({
       getUtxos: async () => [],
       scan: { classify: async () => 'clean' },
+      catUtxoContent: { inspectCatUtxo: async (op: string) => { throw new Error(`no coin of this spec is spent for its own sake, yet ${op} was read`); } },
       transport: unusedTransport,
       network: Network.Regtest,
     }).subscribe((s) => { captured ??= s; });

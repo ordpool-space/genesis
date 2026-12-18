@@ -312,6 +312,25 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
     });
   });
 
+  it('spends no coin for its own sake: the content names no sat, padding, parent or satpoint, so no confirmation is asked', async () => {
+    // The SDK asks to confirm what an inscribe moves off a sat-source,
+    // padding, parent or satpoint coin. Cubes inscribes on the funding coin
+    // with the body and the tip only, which is why it renders no confirmation
+    // checkbox. Should it ever pass one of those coins, this turns red and the
+    // checkbox has to be built first.
+    stubNetwork(SEPARATE.payment, { small: inscribedOutputFixture(SMALL_INSCRIPTION), big: cleanOutputFixture() });
+    const component = startComponent(SEPARATE);
+    await settled(component);
+
+    const snap = component.orch.getSnapshot();
+    expect(snap.content).not.toBeNull();
+    expect(Object.keys(snap.content ?? {}).sort()).toEqual(['source', 'tip']);
+    expect(snap.batch).toBeNull();
+    expect(snap.parents).toBeNull();
+    expect(snap.assetConsentRequests).toEqual([]);
+    expect(snap.actionInputRefusal).toBeNull();
+  });
+
   it('raises the notice for an asset coin picked while a clean coin covers', async () => {
     stubNetwork(SEPARATE.payment, {
       small: cleanOutputFixture(),

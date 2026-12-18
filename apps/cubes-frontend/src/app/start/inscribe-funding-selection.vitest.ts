@@ -64,6 +64,8 @@ describe('inscribe funding selection: mixed pool auto-picks the headroom coin', 
     const orch = new InscribeMintOrchestrator({
       getUtxos: async () => utxos,
       scan: { classify: async () => 'clean' }, // both coins clean → no expert-mode
+      // Read only for a coin the inscribe spends for its own sake; none here.
+      catUtxoContent: { inspectCatUtxo: async (op: string) => { throw new Error(`no coin of this spec is spent for its own sake, yet ${op} was read`); } },
       transport: unusedTransport,
       network: Network.Regtest,
     });

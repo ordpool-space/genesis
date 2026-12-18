@@ -367,6 +367,8 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
       const orch = new InscribeMintOrchestrator({
         getUtxos: async () => [COIN],
         scan: { classify: async () => 'has-assets' },
+        // Read only for a coin the inscribe spends for its own sake; none here.
+        catUtxoContent: { inspectCatUtxo: async (op: string) => { throw new Error(`no coin of this spec is spent for its own sake, yet ${op} was read`); } },
         transport: unusedTransport,
         network: Network.Regtest,
         fundingTopology: 'derive',

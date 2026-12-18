@@ -279,6 +279,11 @@ export class StartComponent {
   private readonly orch = new InscribeMintOrchestrator({
     getUtxos: (address) => firstValueFrom(this.cat21.getUtxos(address)),
     scan: this.scanner,
+    // Where each inscription and cat sits on a coin the inscribe spends for its
+    // own sake (sat source, satpoint, padding). The scanner implements that
+    // read too. Cubes passes none of those coins (setContent carries only the
+    // body and the tip), so nothing here asks for a confirmation.
+    catUtxoContent: this.scanner,
     // Commit and reveal go out as one package, dry-run first (SDK rule).
     transport: this.transport,
     network: this.deriveNetwork(),

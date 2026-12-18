@@ -7,8 +7,9 @@
  * Faked:  nothing
  * Proves: a one-address wallet whose only coin holds a rare palindrome sat keeps Mint disabled,
  *         and the warning above it and the coin list both name that sat as a rare sat, linked to
- *         its sat page. The sat is found on the coin by this spec, from the palindrome
- *         definition, not by the SDK it checks.
+ *         its sat page. The sat comes from the SDK's e2e seed (seedPalindromeCoin), which finds
+ *         it on the coin from the palindrome definition (isFewDigitPalindrome), not through
+ *         the content scan this spec checks.
  */
 import { test, expect, Browser, Page } from '@playwright/test';
 import { randomBytes } from '@noble/hashes/utils';
@@ -20,12 +21,12 @@ import {
   openDetails,
   openMintCheckout,
   RENDERABLE_SIDE_IDS,
-  seedPalindromeCoin,
   stateShots,
 } from '../regtest-helpers';
 import {
   makeWatchOnlyTestAccount,
   mineBlocks,
+  seedPalindromeCoin,
   rpc,
   waitForElectrsSync,
   installContextErrorGuard,
