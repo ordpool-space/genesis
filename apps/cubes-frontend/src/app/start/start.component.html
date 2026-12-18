@@ -458,6 +458,7 @@
              assets as its card shows them, where they go, the wallet's layout. -->
         <div class="alert alert-warning form-notice" role="alert" data-testid="mint-asset-notice">
           <strong data-testid="mint-asset-notice-heading">{{ notice.heading }}</strong>
+          @if (notice.assetLines.length > 0) {
           <ul class="form-notice-list" data-testid="mint-asset-notice-list">
             @for (line of notice.assetLines; track line.text) {
               <li>
@@ -469,6 +470,7 @@
               </li>
             }
           </ul>
+          }
           <!-- Where an asset goes depends on its offset in the coin: the sat
                at offset 0 rides the commit into the reveal output, the new
                cube, others land in change or in the fee. -->

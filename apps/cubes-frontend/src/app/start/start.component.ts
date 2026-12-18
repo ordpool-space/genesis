@@ -34,7 +34,6 @@ import {
   Network,
   SimulateInscribeFeesResult,
   TxnOutput,
-  UtxoAssetDetail,
   UtxoContentScanner,
   UtxoScanBucket,
   UtxoScanState,
@@ -598,17 +597,6 @@ export class StartComponent {
   /** The SDK's verdict for that coin, off the snapshot. `null` before the first recompute. */
   private readonly resolvedFundingStatus = computed(() => this.snap().resolvedFundingStatus);
 
-  /**
-   * What the coin that WILL be spent carries, named, as the SDK annotated the
-   * coin it resolved. Never from `recommended`, which is the coin the SDK
-   * WOULD choose and stays put when the reader picks another one, and never a
-   * second lookup against the scanner, which answers about an outpoint rather
-   * than about the spend.
-   */
-  private readonly resolvedPickAssets = computed<UtxoAssetDetail | undefined>(
-    () => this.snap().resolvedFundingUtxo?.assets,
-  );
-
   /** This wallet keeps its ordinals on the same address as its spending money. */
   private readonly oneAddressWallet = computed(() => {
     const wallet = this.connectedWallet();
@@ -630,7 +618,7 @@ export class StartComponent {
    */
   private readonly fundingPanel = computed<
     | { kind: 'ready' }
-    | { kind: 'notice'; assets: UtxoAssetDetail | undefined }
+    | { kind: 'notice' }
     | { kind: 'warning'; cause: ExpertRequiredCause }
     | { kind: 'insufficient' }
     | { kind: 'scanning' }
@@ -639,7 +627,7 @@ export class StartComponent {
     switch (status) {
       case 'ready': return { kind: 'ready' };
       case 'asset-notice':
-        return { kind: 'notice', assets: this.resolvedPickAssets() };
+        return { kind: 'notice' };
       // The SDK always names a recommended coin here, so the cause is always
       // set; a null would mean the content is unknown, the reading that
       // promises the least.
@@ -658,23 +646,32 @@ export class StartComponent {
   });
 
   /**
-   * The coin being spent carries NAMED assets and the mint proceeds behind a
-   * notice listing them. Never true for an unnamed-asset or unknown-content
-   * coin: a notice that cannot say what is on the coin informs nobody.
+   * The coin being spent is not known to be clean and the mint proceeds
+   * behind a notice: named assets on a separate-payment-address wallet, or a
+   * coin the reader picked explicitly whose assets could not be named or whose
+   * content could not be checked. The notice then says which of those it is.
    */
   protected readonly fundingAssetNotice = computed(() => this.fundingPanel().kind === 'notice');
 
   /**
-   * The notice box for that coin, every string the SDK's (`fundingNoticeView`):
-   * the heading, one line per asset as its card shows them (a rune with the
-   * amount this coin holds), the sentence on where the assets go, and the
-   * line on the wallet's address layout. Null when there is no notice.
+   * The notice box for that coin, every string the SDK's (`fundingNoticeView`)
+   * for the coin's own scan bucket: the heading (named assets, assets that
+   * could not be named, or content that could not be checked), one line per
+   * asset as its card shows them (a rune with the amount this coin holds), the
+   * sentence on where the assets go, and the line on the wallet's address
+   * layout. Null when there is no notice.
+   *
+   * Read from the coin the SDK resolved, the one that WILL be spent. Never
+   * from `recommended`, which is the coin the SDK WOULD choose and stays put
+   * when the reader picks another one, and never a second lookup against the
+   * scanner, which answers about an outpoint rather than about the spend.
    */
   protected readonly noticeView = computed<FundingNoticeView | null>(() => {
     const panel = this.fundingPanel();
-    if (panel.kind !== 'notice' || !panel.assets) return null;
+    const coin = this.snap().resolvedFundingUtxo;
+    if (panel.kind !== 'notice' || !coin) return null;
     return fundingNoticeView(
-      { bucket: 'assets', assets: panel.assets },
+      { bucket: coin.bucket, assets: coin.assets },
       {
         runeEtchingTxid: this.runeEtchingTxid,
         topology: this.oneAddressWallet() ? 'one-address-for-everything' : 'separate-payment-address',

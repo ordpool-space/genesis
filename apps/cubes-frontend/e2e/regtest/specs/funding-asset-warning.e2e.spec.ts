@@ -207,34 +207,39 @@ for (const asset of ASSETS) {
   // the app's scan reads too, so the assertion names THIS cat rather than "a
   // cat", without taking the expected value from the code under test. A fresh
   // chain's first cat is #0, which also keeps the falsy-number trap in view.
+  // Both places a reader meets the coin name it the same way: its card in the
+  // coin list, and the warning box above the disabled button. A warning that
+  // only says "assets" while the list names them would still be no warning.
   const picker = page.locator('[data-testid="mint-expert-details"]');
-  if (asset === 'cat') {
-    const { number } = await getOrdInscription(dirty.assetId);
-    await expect(picker).toContainText(`Cat #${number}`);
-    await expect(picker.locator(`a[href$="/cat/${number}"]`)).toHaveCount(1);
-  } else if (asset === 'rune') {
-    // The rune and how much of it this coin holds, as ord renders the pile.
-    // The amount is read from the stock ord's own /output answer, not from
-    // the code under test.
-    await expect(picker).toContainText(runeLine);
-  } else if (asset === 'rareSat') {
-    // The SDK's line names rarity and block; the sat number that identifies
-    // it is in the title and in the link to its sat page.
-    await expect(picker).toContainText(/sat from block\u00a0\d+/);
-    await expect(picker.locator(`a[href$="/sat/${dirty.assetId}"]`)).toHaveCount(1);
-    await expect(picker.locator(`[title*="sat\u00a0${dirty.assetId}\u00a0from"]`)).toHaveCount(1);
-  } else {
-    // An inscription id is shortened the family's way (the SDK's
-    // shortenIdentifier), the full id in title.
-    await expect(picker).toContainText(`Inscription ${shortenIdentifier(dirty.assetId)}`);
-    await expect(picker.locator(`[title="${dirty.assetId}"]`)).toHaveCount(1);
-    // The id is what a person compares character by character, so it stands
-    // in the monospace face; "Inscription" before it stays in the text face.
-    const line = picker.locator(`[title="${dirty.assetId}"]`);
-    const id = line.locator('[data-role="asset-id"]');
-    await expect(id).toHaveText(shortenIdentifier(dirty.assetId));
-    expect(await faceOf(id), 'the inscription id on its coin card').toMatch(/monospace$/);
-    expect(await faceOf(line), 'the words of the asset line').not.toMatch(/monospace$/);
+  for (const [where, box] of [['coin list', picker], ['warning', warning]] as const) {
+    if (asset === 'cat') {
+      const { number } = await getOrdInscription(dirty.assetId);
+      await expect(box).toContainText(`Cat #${number}`);
+      await expect(box.locator(`a[href$="/cat/${number}"]`)).toHaveCount(1);
+    } else if (asset === 'rune') {
+      // The rune and how much of it this coin holds, as ord renders the pile.
+      // The amount is read from the stock ord's own /output answer, not from
+      // the code under test.
+      await expect(box).toContainText(runeLine);
+    } else if (asset === 'rareSat') {
+      // The SDK's line names rarity and block; the sat number that identifies
+      // it is in the title and in the link to its sat page.
+      await expect(box).toContainText(/sat from block\u00a0\d+/);
+      await expect(box.locator(`a[href$="/sat/${dirty.assetId}"]`)).toHaveCount(1);
+      await expect(box.locator(`[title*="sat\u00a0${dirty.assetId}\u00a0from"]`)).toHaveCount(1);
+    } else {
+      // An inscription id is shortened the family's way (the SDK's
+      // shortenIdentifier), the full id in title.
+      await expect(box).toContainText(`Inscription ${shortenIdentifier(dirty.assetId)}`);
+      await expect(box.locator(`[title="${dirty.assetId}"]`)).toHaveCount(1);
+      // The id is what a person compares character by character, so it stands
+      // in the monospace face; "Inscription" before it stays in the text face.
+      const line = box.locator(`[title="${dirty.assetId}"]`);
+      const id = line.locator('[data-role="asset-id"]');
+      await expect(id).toHaveText(shortenIdentifier(dirty.assetId));
+      expect(await faceOf(id), `the inscription id in the ${where}`).toMatch(/monospace$/);
+      expect(await faceOf(line), `the words of the asset line in the ${where}`).not.toMatch(/monospace$/);
+    }
   }
 
   // THE FEE LINE. Per-coin cost is a consequence of picking that coin exactly
