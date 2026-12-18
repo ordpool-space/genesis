@@ -234,6 +234,7 @@ export class WalletConnectComponent {
         esploraApiUrl: `${environment.mempoolApiUrl}/api`,
         ordApiUrl: this.sdkConfig.ordApiUrl,             // full ord: inscriptions, runes, rare sats
         cat21OrdApiUrl: this.sdkConfig.cat21OrdApiUrl,   // cat21-ord: cats
+        contentScan: this.sdkConfig.contentScan,         // the same network and palindrome setting as the scanner
       }),
     })
       .pipe(takeUntilDestroyed(this.destroyRef))

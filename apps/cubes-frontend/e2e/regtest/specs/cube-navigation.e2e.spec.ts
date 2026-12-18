@@ -117,6 +117,9 @@ async function mintCube(
       cat21ApiUrl: urls.electrs,
       ordApiUrl: urls.ordStock,
       cat21OrdApiUrl: urls.ord,
+      // The setup mints from ordinary funding coins; with the palindrome check
+      // off their content is only what the setup puts on them.
+      contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
     }),
     transport: esploraInscribeTransport([urls.electrs]),
     network: Network.Regtest,

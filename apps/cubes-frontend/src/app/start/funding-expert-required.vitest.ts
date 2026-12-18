@@ -180,6 +180,8 @@ function startComponent(identity: { ordinals: string; payment: string }): StartV
     cat21ApiUrl: 'http://127.0.0.1:3011',
     ordApiUrl: environment.ordApiUrl,
     cat21OrdApiUrl: environment.cat21OrdApiUrl,
+    // Regtest with the rare palindrome check off: a coin's content is what the spec puts on it.
+    contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
   };
   TestBed.configureTestingModule({
     providers: [

@@ -18,7 +18,10 @@
  *         warning still names the asset; two rare sats on one coin are two linked lines; a coin
  *         whose content was only partly checked (an inscription found, the rune answer missing)
  *         blocks on its own, and picked explicitly gets the "could not be checked" notice naming
- *         the inscription and the unknown rest; a clean coin that covers is spent silently.
+ *         the inscription and the unknown rest; with the rare palindrome check on, a coin
+ *         holding a palindrome sat names each form, linked to the sat, in the notice and the
+ *         list; a coin with assets is badged "Best fit", a clean one "Recommended"; a clean
+ *         coin that covers is spent silently.
  *         LOAD-BEARING: the sibling specs read the component's view model (noticeView,
  *         expertNoticeView), so deleting the notice block or the <app-funding-expert-required>
  *         element from start.component.html leaves them green. This spec is the one that turns
@@ -36,7 +39,7 @@ import { of } from 'rxjs';
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Loopback hosts and a regtest chain: the default environment's tip address is
 // the '???' placeholder, which makes deriveNetwork() throw, and its hosts are
@@ -176,12 +179,18 @@ interface StartDriver {
  * watch-only wallet, the six sides filled, the checkout opened and the content
  * scan settled.
  */
-async function renderedCheckout(identity: { ordinals: string; payment: string }): Promise<HTMLElement> {
+async function renderedCheckout(
+  identity: { ordinals: string; payment: string },
+  rarePalindromes: 'on' | 'off' = 'off',
+): Promise<HTMLElement> {
   const config: Cat21SdkConfig = {
     mempoolApiUrl: environment.mempoolApiUrl,
     cat21ApiUrl: 'http://127.0.0.1:3011',
     ordApiUrl: environment.ordApiUrl,
     cat21OrdApiUrl: environment.cat21OrdApiUrl,
+    // Regtest with the rare palindrome check off unless a test turns it on:
+    // a coin's content is then only what the spec puts on it.
+    contentScan: { network: Network.Regtest, rarePalindromes },
   };
   TestBed.configureTestingModule({
     providers: [
@@ -305,6 +314,17 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
   beforeAll(async () => {
     registerSignalInputs();
     await resolveTemplates();
+    // jsdom lays nothing out and has no scrollIntoView; the page calls it when
+    // the coin list opens. Recorded here so a test can check the list is what
+    // gets scrolled to.
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: Element) { scrolledTo.push(this); },
+    });
+  });
+
+  afterAll(() => {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 
   beforeEach(() => {
@@ -484,6 +504,76 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       return badge ? lineText(badge) : null;
     });
     expect(badges).toEqual([null, null, 'Best fit, not picked']);
+  });
+
+  /** Elements the page scrolled into view, in order. */
+  const scrolledTo: Element[] = [];
+
+  /** Opens the coin list from the notice or the cost line, whichever the state offers. */
+  async function openCoinList(el: HTMLElement): Promise<void> {
+    const opener = el.querySelector<HTMLButtonElement>('[data-testid="mint-asset-notice-choose"]')
+      ?? el.querySelector<HTMLButtonElement>('[data-testid="mint-change-coin"]');
+    expect(opener).not.toBeNull();
+    opener?.click();
+    await vi.waitFor(() => {
+      TestBed.tick();
+      if (!el.querySelector('[data-testid="mint-row-value-0"]')) throw new Error('coin list not open');
+      if (scrolledTo.at(-1)?.getAttribute('data-testid') !== 'mint-expert-details') throw new Error('not scrolled to the list yet');
+    }, { timeout: 10_000, interval: 50 });
+  }
+
+  describe('the recommendation badge', () => {
+    it('a coin with assets the SDK resolves to (asset-notice) reads "Best fit", never "Recommended"', async () => {
+      stubNetwork(SEPARATE.payment, inscribedOutputFixture(INSCRIPTION));
+      const el = await renderedCheckout(SEPARATE);
+      await openCoinList(el);
+
+      const badge = el.querySelector('[data-testid="mint-row-badge-0"]');
+      expect(badge ? lineText(badge) : null).toBe('Best fit');
+      expect(lineText(el)).not.toContain('Recommended');
+    });
+
+    it('a clean coin the SDK picks on its own (auto) reads "Recommended"', async () => {
+      stubNetwork(SEPARATE.payment, cleanOutputFixture());
+      const el = await renderedCheckout(SEPARATE);
+      await openCoinList(el);
+
+      const badge = el.querySelector('[data-testid="mint-row-badge-0"]');
+      expect(badge ? lineText(badge) : null).toBe('Recommended');
+    });
+  });
+
+  it('with the rare palindrome check on, a coin holding a palindrome sat names it, linked, in the list and the notice above Mint', async () => {
+    // 40 000 sats of block 1, from 5 000 100 000: the only palindrome in it with
+    // at most three distinct digits is 5 000 110 005 (digits 5, 0, 1), and block
+    // 1 is a palindromic height, so it is a paliblock too. No block start lies
+    // in the range.
+    const base = cleanOutputFixture();
+    const ranges: [number, number][] = [[5_000_100_000, 5_000_140_000]];
+    stubNetwork(SEPARATE.payment, { ord: { ...base.ord, sat_ranges: ranges }, cat21Ord: { ...base.cat21Ord, sat_ranges: ranges } });
+    const el = await renderedCheckout(SEPARATE, 'on');
+
+    const notice = el.querySelector('[data-testid="mint-asset-notice"]');
+    const button = mintButton(el);
+    expect(notice).not.toBeNull();
+    expect(button).not.toBeNull();
+    if (!notice || !button) return;
+    // The SDK's lines, one per palindrome form, each linked to the sat's page.
+    const lines = [
+      ['Rare sat: Paliblock palindrome 5000110005', '/sat/5000110005'],
+      ['Rare sat: 3D palindrome 5000110005', '/sat/5000110005'],
+    ];
+    const read = (root: Element) => [...root.querySelectorAll('a[href*="/sat/"]')]
+      .map((a) => [lineText(a), a.getAttribute('href')?.replace(/^.*(\/sat\/)/, '$1')]);
+    expect(read(notice)).toEqual(lines);
+    expect(before(notice, button)).toBe(true);
+    // A separate payment address: the notice informs, Mint goes ahead.
+    expect(button.disabled).toBe(false);
+
+    await openCoinList(el);
+    const card = el.querySelector('[data-testid="mint-expert-details"]');
+    expect(card).not.toBeNull();
+    if (card) expect(read(card)).toEqual(lines);
   });
 
   it('a clean coin that covers is spent without a notice, and Mint is enabled', async () => {

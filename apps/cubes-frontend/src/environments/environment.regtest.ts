@@ -48,6 +48,10 @@ export const environment = {
   // sat reads as an "uncommon" rare sat, which would (correctly) force expert-mode.
   ordApiUrl: ordStock,
   cat21OrdApiUrl: cat21Ord,
+  // Whether rare palindrome sats count as rare sats on this chain
+  // (contentScanOf in app.config.ts). Set per lane through
+  // CUBES_RARE_PALINDROMES when the stack file is written.
+  rarePalindromes: regtestStack.rarePalindromes,
   haushoppeTipAddress: 'bcrt1pgnmqsy3m04999vwvczfuuualuptlcwnlqx7yrf7y2xwzyswdxpvq92zqwq',
   haushoppeTipSats: 1000,
   // Inscribed by e2e/regtest/inscribe-fixtures.sh from the committed fixtures,
