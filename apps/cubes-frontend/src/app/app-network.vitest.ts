@@ -4,6 +4,7 @@ import { contentScanOf, networkOf } from './app.config';
 import { environment } from '../environments/environment';
 import { environment as regtestEnvironment } from '../environments/environment.regtest';
 import { environment as prodEnvironment } from '../environments/environment.prod';
+import { environment as centralEnvironment } from '../environments/environment.central';
 
 describe('networkOf', () => {
   it('reads regtest from the declared field', () => {
@@ -50,4 +51,22 @@ describe('contentScanOf', () => {
     // The regtest stack file this machine wrote says 'off' unless CUBES_RARE_PALINDROMES=on.
     expect(contentScanOf(regtestEnvironment as { network: 'regtest'; rarePalindromes: 'on' | 'off' }).network).toBe(Network.Regtest);
   });
+});
+
+describe('every shipped environment', () => {
+  // Each build configuration's environment, by the file angular.json swaps in.
+  const shipped = {
+    'environment.ts': environment,
+    'environment.prod.ts': prodEnvironment,
+    'environment.regtest.ts': regtestEnvironment,
+    'environment.central.ts': centralEnvironment,
+  } as Record<string, { network?: unknown; rarePalindromes?: unknown }>;
+
+  for (const [file, env] of Object.entries(shipped)) {
+    it(`${file} declares its chain and a content-scan setting for it`, () => {
+      // networkOf reads anything else as mainnet, so a missing field would pass silently there.
+      expect(['mainnet', 'regtest']).toContain(env.network);
+      expect(() => contentScanOf(env as { network: 'mainnet' | 'regtest'; rarePalindromes?: 'on' | 'off' })).not.toThrow();
+    });
+  }
 });

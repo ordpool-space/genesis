@@ -109,6 +109,11 @@ jobs:
           # The third funding state: a coin that CAN fund and over-pays, because
           # its change is too small to keep. Watch-only, no extension needed.
           - funding-dust-band
+          # Not a wallet: the one lane built with the rare palindrome check ON
+          # (CUBES_RARE_PALINDROMES=on, set on the run step below). Every other
+          # lane keeps it off, because on regtest's short sat numbers an ordinary
+          # funding coin often holds a palindrome. Watch-only, no extension.
+          - funding-palindrome
           # Not a wallet: holds the cubes-index fetches so a suggestion's
           # arrival can be PLACED after the form is filled, and asserts typed
           # sides survive it. No extension, no wallet connect.
@@ -511,6 +516,8 @@ jobs:
         # xvfb-run supplies a virtual one.
         env:
           ORDPOOL_E2E_NET_LOG_DIR: ${{ github.workspace }}/net-log
+          # Read by scripts/write-regtest-stack.mjs when the dev server starts.
+          CUBES_RARE_PALINDROMES: ${{ matrix.wallet == 'funding-palindrome' && 'on' || 'off' }}
         run: |
           xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
             npm run e2e:regtest -- --grep "${{ matrix.wallet }}"

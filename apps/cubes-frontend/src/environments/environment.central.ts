@@ -15,6 +15,13 @@ const host = typeof location !== 'undefined' ? location.hostname : 'localhost';
 
 export const environment = {
   production: false,
+  // The central stack is a regtest chain (its tip address is bcrt1). Wrong
+  // here is silent for addresses and loud for the content scan, which refuses
+  // an ord answer from another network.
+  network: 'regtest' as 'mainnet' | 'regtest',
+  // Rare palindrome sats on this chain (contentScanOf in app.config.ts): off,
+  // so a coin's content is what was put on it.
+  rarePalindromes: 'off' as 'on' | 'off',
   // cat21-indexer backend (= backend2.cat21.space).
   api: `http://${host}:3333`,
   // Same-origin; proxied to ordpool-backend :8999 -> electrs (avoids :3000).
