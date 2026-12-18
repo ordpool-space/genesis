@@ -109,6 +109,11 @@ jobs:
           # The third funding state: a coin that CAN fund and over-pays, because
           # its change is too small to keep. Watch-only, no extension needed.
           - funding-dust-band
+          # Xverse with its separate payment address: a cat coin and an inscription
+          # coin on the ORDINALS address are never offered in the coin list and
+          # never spent by a mint clicked through to the broadcast (asset-safety
+          # matrix row 12). Needs the xverse .crx, so it reuses those steps below.
+          - ordinals-coins
           # Not a wallet: the one lane built with the rare palindrome check ON
           # (CUBES_RARE_PALINDROMES=on, set on the run step below). Every other
           # lane keeps it off, because on regtest's short sat numbers an ordinary
@@ -272,7 +277,7 @@ jobs:
       # download + unzip (~5 s + GitHub API call). Subsequent
       # runs: cache hit, no PAT scope needed.
       - name: Cache Xverse extension
-        if: matrix.wallet == 'xverse'
+        if: matrix.wallet == 'xverse' || matrix.wallet == 'ordinals-coins'
         id: xverse-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -287,7 +292,7 @@ jobs:
         # exits in <1s). So a VERSION bump in the script self-heals even if
         # the cache key below wasn't bumped — a stale key costs a re-fetch,
         # never a wrong build.
-        if: matrix.wallet == 'xverse'
+        if: matrix.wallet == 'xverse' || matrix.wallet == 'ordinals-coins'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash e2e/regtest/playwright-bootstrap.sh xverse
