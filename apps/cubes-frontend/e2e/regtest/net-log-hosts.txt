@@ -107,4 +107,7 @@ example.invalid
 api.ordpool.space
 ord.cat21.space
 ord.ordpool.space
+# Leather's staging API, which cat21-wallet calls while its own backend has not
+# replaced api.leather.io; this line goes with the cat21-wallet pin that
+# carries that backend.
 staging.api.leather.io
