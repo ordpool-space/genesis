@@ -10,16 +10,24 @@ name: Build Cubes Frontend
 # Deploys only what the regtest e2e matrix proved: it starts when
 # "cubes-frontend regtest e2e (wallet matrix)" finishes for a push to main, and only if that
 # run succeeded. It builds exactly the sha that run tested. A `needs:` cannot
-# reach across workflows, so the gate is the workflow_run trigger plus the
-# job condition below. The e2e workflow carries the path filter; a change
-# that does not run it (a Markdown-only commit, or this file alone) does not
-# deploy, and a manual workflow_dispatch builds the head of main.
+# reach across workflows, so the gate is the workflow_run trigger, the job
+# condition and the first step below. Only the head of main is deployed,
+# and only once an e2e run (push or dispatch) succeeded for exactly that
+# sha: re-running an old green e2e run does not roll the site back, and a
+# manual workflow_dispatch of this build is no way around the e2e. The e2e
+# workflow carries the path filter, so a commit it skips (Markdown only, or
+# this file alone) deploys after an e2e dispatch on main.
 on:
   workflow_dispatch:
   workflow_run:
     workflows: [ 'cubes-frontend regtest e2e (wallet matrix)' ]
     types: [ completed ]
     branches: [ main ]
+
+# Reads the repository and the e2e runs; the deploy pushes with its own token.
+permissions:
+  contents: read
+  actions: read
 
 # Harden installs against transient registry blips like ECONNRESET: retry more
 # times over a longer backoff window than npm's default of 2. npm and pnpm both
@@ -32,13 +40,14 @@ env:
 
 jobs:
   build:
-    # A push to main in this repository with a green e2e run. A pull request
-    # from a fork can carry a branch called main, so the event and the
-    # repository are checked as well as the branch.
+    # A green e2e run on main in this repository, started by a push or a
+    # dispatch, or a dispatch of this build on main. A pull request from a
+    # fork can carry a branch called main, so the event and the repository
+    # are checked as well as the branch.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' &&
+       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
@@ -51,6 +60,27 @@ jobs:
       with:
         # The sha the e2e run tested; empty on workflow_dispatch, which checks out main.
         ref: ${{ github.event.workflow_run.head_sha }}
+
+    - name: Only the head of main, tested green by the e2e matrix
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        sha="$(git rev-parse HEAD)"
+        git fetch --quiet --depth=1 origin main
+        main="$(git rev-parse FETCH_HEAD)"
+        if [ "$sha" != "$main" ]; then
+          echo "::error::$sha is not the head of main ($main), not deployed"
+          exit 1
+        fi
+        green="$(gh api "repos/$REPO/actions/workflows/e2e-cubes-regtest.yml/runs?head_sha=$sha&branch=main&status=success&per_page=100" \
+          --jq "[.workflow_runs[] | select(.event == \"push\" or .event == \"workflow_dispatch\") | select(.head_repository.full_name == \"$REPO\")] | length")"
+        if [ "$green" -lt 1 ]; then
+          echo "::error::no successful e2e run on main for $sha, not deployed. Dispatch e2e-cubes-regtest.yml on main first."
+          exit 1
+        fi
+        echo "deploying $sha, the head of main, with $green successful e2e run(s)"
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
       with:
         node-version: 26
