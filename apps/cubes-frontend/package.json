@@ -49,7 +49,7 @@
     "bootstrap-icons": "^1.13.2",
     "buffer": "^6.0.3",
     "canvas-confetti": "^1.6.0",
-    "ordpool-sdk": "github:ordpool-space/ordpool-sdk#11f830e668d37e4b0003b30ed71bf46ddc052a66",
+    "ordpool-sdk": "github:ordpool-space/ordpool-sdk#1b69a3c7cf305f73f346bccb829db78e0d734b86",
     "process": "^0.11.10",
     "reflect-metadata": "^0.1.13",
     "rxjs": "~7.8.0",
