@@ -4,19 +4,22 @@
  *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend); no wallet extension, a
  *         per-run watch-only xpub account
  * Faked:  nothing
- * Proves: a one-address wallet whose only coin carries an inscription, cat, rune or rare sat
- *         keeps the mint button disabled, shows the named-assets warning and a coin picker
- *         naming the seeded asset, and enables only after an explicit pick; after picking the
- *         inscription coin, the coin's other block-start sats are each named once (the notice
- *         for what comes home, one box for what leaves, which the CTA waits for), an
- *         information line names the inscription on the landing sat (and the rare sat it is,
- *         read from stock ord) and the notice never names it
+ * Proves: a one-address wallet whose only coin carries an inscription off the coin's first
+ *         sat, or a rune, keeps the mint button disabled, shows the named-assets warning and a
+ *         coin picker naming the seeded asset, and enables only after an explicit pick; after
+ *         picking the inscription coin, the coin's other block-start sats are each named once
+ *         (the notice for what comes home, one box for what leaves, which the CTA waits for),
+ *         and the notice names the inscription that comes home as change in the SDK's words;
+ *         a coin whose cat, rare sat or inscription sits on its first sat with nothing else on
+ *         it (read from stock ord) is used without a pick, with the SDK's information line and
+ *         Mint enabled; an inscription on the coin's last sat goes to the miner as fee, and
+ *         after the pick Mint waits for the one box whose statement says so
  */
 import { test, expect, Browser, Locator, Page } from '@playwright/test';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { randomBytes } from '@noble/hashes/utils';
-import { formatRunePile, shortenIdentifier } from 'ordpool-sdk';
+import { formatRunePile, keepNumbersOnOneLine, shortenIdentifier } from 'ordpool-sdk';
 
 import {
   blockStartSatsOf,
@@ -36,6 +39,7 @@ import {
   getStockOrdOutput,
   makeWatchOnlyTestAccount,
   seedDirtyCoin,
+  seedInscribedCoin,
   seedRuneCoin,
   type DirtyCoinAsset,
   mineBlocks,
@@ -76,6 +80,35 @@ const DIRTY_SATS = 300_000;
  */
 const ASSETS: DirtyCoinAsset[] = ['inscription', 'cat', 'rune', 'rareSat'];
 
+/**
+ * Where the blocked case's inscription sits: the coin's middle sat, off the
+ * first sat the cube lands on, so the coin is not used without a pick. The
+ * commit fills its outputs from the coin's first sat on and the fee takes its
+ * last sats, so the middle lies in the change and comes home.
+ */
+const INSCRIPTION_AT = DIRTY_SATS / 2;
+
+/**
+ * The SDK's information line for the landing sat when it carries `asset`
+ * (`landing`: the rare sat that first sat is, from stock ord, or null). The
+ * words are pinned here, not read from the code under test.
+ */
+async function landingLine(asset: 'inscription' | 'cat' | 'rareSat', assetId: string, landing: string | null): Promise<string> {
+  if (asset === 'rareSat') {
+    if (!landing) throw new Error(`stock ord reports no block-start sat on the first sat of the rare-sat coin (${assetId})`);
+    return `The new inscription is inscribed on ${landing}. The rare sat is not lost: it stays yours and now carries the new inscription.`;
+  }
+  if (asset === 'cat') {
+    const { number } = await getOrdInscription(assetId);
+    if (landing) throw new Error(`the cat coin's first sat is also ${landing}; this spec pins no sentence for a cat on a rare sat`);
+    return `The new inscription is inscribed on the sat of Cat #${number}. Cat #${number} is not lost: it stays yours and now also carries the new inscription.`;
+  }
+  const carried = `a sat that already carries Inscription ${shortenIdentifier(assetId)}`;
+  return landing
+    ? `The new inscription is inscribed on ${carried}, which is also ${landing}. Both stay yours.`
+    : `The new inscription is inscribed on ${carried}. Both stay yours.`;
+}
+
 
 let browser: Browser;
 
@@ -99,12 +132,19 @@ test.afterAll(async () => {
 const faceOf = (el: Locator): Promise<string> => el.evaluate((node) => getComputedStyle(node).fontFamily);
 
 for (const asset of ASSETS) {
-  test(`funding-warning: a one-address wallet whose only coin carries ${asset} is BLOCKED and told why`, async () => {
+  test(`funding-warning: a one-address wallet whose only coin carries ${asset} is BLOCKED and told why, unless all of it stays on the landing sat`, async () => {
   const account = makeWatchOnlyTestAccount({ seed: randomBytes(32) });
   const address = account.addressAt(0);
 
   // The ONLY coin. No clean coin anywhere, which is what forces the decision.
-  const dirty = await seedDirtyCoin({ asset, address, valueSats: DIRTY_SATS });
+  // The inscription sits mid-coin (INSCRIPTION_AT), so it is no landing-sat
+  // asset; the case with it on the first sat is its own test below.
+  const dirty = asset === 'inscription'
+    ? await (async () => {
+      const c = await seedInscribedCoin({ address, valueSats: DIRTY_SATS, inscriptionAt: INSCRIPTION_AT });
+      return { txid: c.txid, vout: c.vout, value: c.value, assetId: c.inscriptionId };
+    })()
+    : await seedDirtyCoin({ asset, address, valueSats: DIRTY_SATS });
 
   // For the rune: the line a reader must see, built from what the stock ord
   // itself reports for this coin (the rune's balance on it, divisibility 2 as
@@ -133,6 +173,23 @@ for (const asset of ASSETS) {
   await openDetails(page, 'configurator-advanced');
   await fillCubeSides(page, CUBE_SIDE_IDS);
   await openMintCheckout(page);
+
+  // A cat or rare sat on the coin's first sat, the one the cube lands on and
+  // keeps at this wallet's own address: with nothing else on the coin (stock
+  // ord's sat ranges list no other block-start sat) the SDK uses it without a
+  // pick, the information line is the whole story, and Mint is enabled.
+  const sats = await blockStartSatsOf(`${dirty.txid}:${dirty.vout}`);
+  // A seeded cat or rare sat sits on the coin's first sat, a rune on no sat.
+  if ((asset === 'cat' || asset === 'rareSat') && sats.others.length === 0) {
+    await expect(page.locator('[data-testid="mint-landing-info-line"]')).toHaveText([await landingLine(asset, dirty.assetId, sats.landing)]);
+    await expect(page.locator('[data-testid="mint-expert-required"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="mint-asset-notice"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="mint-consents"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="mint-btn"]')).toBeEnabled();
+    errorGuard.assertClean();
+    await context.close();
+    return;
+  }
 
   // The warning, not the notice: this wallet cannot separate the two lanes.
   const warning = page.locator('[data-testid="mint-expert-required"]');
@@ -276,7 +333,6 @@ for (const asset of ASSETS) {
     // once: in the notice when they return home as change, in one box's
     // statement when the build sends them out of the wallet. The box is the
     // last decision; once it is ticked the CTA is usable.
-    const sats = await blockStartSatsOf(`${dirty.txid}:${dirty.vout}`);
     const named: ('notice' | 'box')[] = [];
     for (const o of sats.others) named.push(await whereNamed(page, o.sentence));
     const home = named.filter((w) => w === 'notice').length;
@@ -291,29 +347,28 @@ for (const asset of ASSETS) {
     const paidFrom = page.locator('[data-testid="mint-found-funds-source"]');
     await expect(paidFrom).toHaveText(/^[0-9a-f]{8}…[0-9a-f]{8}:\d+$/);
     await expect(paidFrom).toHaveAttribute('title', /^[0-9a-f]{64}:\d+$/);
-    // The inscription sits on the sat the cube is inscribed on, so it stays the
-    // reader's own: the SDK's information line names it, together with the rare
-    // sat that first sat is, if it is one (read from stock ord's sat ranges).
-    // The notice above the button lists only what comes home as change, and
-    // never the inscription.
-    const carried = `a sat that already carries Inscription ${shortenIdentifier(dirty.assetId)}`;
-    await expect(page.locator('[data-testid="mint-landing-info-line"]')).toHaveText([
-      sats.landing
-        ? `The new inscription is inscribed on ${carried}, which is also ${sats.landing}. Both stay yours.`
-        : `The new inscription is inscribed on ${carried}. Both stay yours.`,
-    ]);
+    // The inscription sits mid-coin, inside the change, so it comes home: the
+    // notice names it with the block-start sats that come home too, and says
+    // in the SDK's words that they stay the reader's. The first sat, the one
+    // the cube lands on, is an information line when it is a rare sat and not
+    // mentioned when it is common.
     const notice = page.locator('[data-testid="mint-asset-notice"]');
-    if (home > 0) {
-      await expect(notice.locator('[data-testid="mint-asset-notice-item"]')).toHaveCount(home);
-      await expect(notice).not.toContainText(shortenIdentifier(dirty.assetId));
+    await expect(notice.locator('[data-testid="mint-asset-notice-item"]')).toHaveCount(1 + home);
+    await expect(notice).toContainText(`Inscription ${shortenIdentifier(dirty.assetId)}`);
+    await expect(notice.getByTestId('mint-asset-notice-destination')).toHaveText('They leave the coin and come back to you, so they stay yours.');
+    const infoLines = page.locator('[data-testid="mint-landing-info-line"]');
+    if (sats.landing) {
+      await expect(infoLines).toHaveText([
+        `The new inscription is inscribed on ${sats.landing}. The rare sat is not lost: it stays yours and now carries the new inscription.`,
+      ]);
     } else {
-      await expect(notice).toHaveCount(0);
+      await expect(infoLines).toHaveCount(0);
     }
     fs.mkdirSync(STATE_SHOTS, { recursive: true });
     await page.locator('[data-testid="mint-checkout"]').screenshot({
       path: path.resolve(STATE_SHOTS, 'funding-expert-picked.png'),
     });
-    await stateShots(page, page.locator('[data-testid="mint-landing-info"]'), 'funding-expert-picked');
+    await stateShots(page, notice, 'funding-expert-picked');
   }
 
   // The rune coin picked deliberately: the notice names the rune with the
@@ -388,6 +443,91 @@ for (const asset of ASSETS) {
   await context.close();
   });
 }
+
+/** A fresh one-address watch-only wallet whose only coin is `seed`'s, with the mint checkout open. */
+async function checkoutWithOnlyCoin(seed: (address: string) => Promise<{ txid: string; vout: number; inscriptionId: string }>) {
+  const account = makeWatchOnlyTestAccount({ seed: randomBytes(32) });
+  const coin = await seed(account.addressAt(0));
+  await waitForElectrsSync(mineBlocks(1));
+  const context = await browser.newContext();
+  // Fails the test on any console.error or uncaught exception from a page of this context.
+  const errorGuard = installContextErrorGuard(context);
+  const page: Page = await context.newPage();
+  await page.goto(CUBES_URL, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('[data-testid="page-title"]')).toBeVisible();
+  await connectWatchOnly(page, account.accountExtendedPublicKey);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('[data-testid="page-title"]')).toBeVisible();
+  await openDetails(page, 'configurator-advanced');
+  await fillCubeSides(page, CUBE_SIDE_IDS);
+  await openMintCheckout(page);
+  return { coin, context, errorGuard, page, sats: await blockStartSatsOf(`${coin.txid}:${coin.vout}`) };
+}
+
+/**
+ * One address for everything, and the inscription on the coin's first sat,
+ * the one the cube lands on and keeps at the wallet's own address (HQ
+ * CLAUDE.md gate table, the information row): with nothing else on the coin
+ * the SDK uses it without a pick and says so in one information line. With
+ * another block-start sat on the coin (stock ord's sat ranges) it stays
+ * blocked, as every coin with something elsewhere on it does.
+ */
+test('funding-warning: a one-address wallet whose only coin carries an inscription on its first sat uses it, with the information line', async () => {
+  const { coin, context, errorGuard, page, sats } = await checkoutWithOnlyCoin(
+    (address) => seedInscribedCoin({ address, valueSats: DIRTY_SATS }),
+  );
+  if (sats.others.length === 0) {
+    await expect(page.locator('[data-testid="mint-landing-info-line"]')).toHaveText([await landingLine('inscription', coin.inscriptionId, sats.landing)]);
+    await expect(page.locator('[data-testid="mint-expert-required"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="mint-asset-notice"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="mint-consents"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="mint-btn"]')).toBeEnabled();
+    await stateShots(page, page.locator('[data-testid="mint-landing-info"]'), 'funding-one-address-landing');
+  } else {
+    await expect(page.locator('[data-testid="mint-expert-required"]')).toBeVisible();
+    await expect(page.locator('[data-testid="mint-btn"]')).toBeDisabled();
+  }
+  errorGuard.assertClean();
+  await context.close();
+});
+
+/**
+ * An inscription on the coin's last sat: the commit's fee takes the coin's
+ * last sats, so it goes to the miner. After the explicit pick the SDK names it
+ * in one box's statement, in its words with every number kept on one line
+ * (keepNumbersOnOneLine), and Mint waits for that box.
+ */
+test('funding-warning: an inscription the fee takes needs its box after the pick, and Mint waits for it', async () => {
+  const { coin, context, errorGuard, page, sats } = await checkoutWithOnlyCoin(
+    (address) => seedInscribedCoin({ address, valueSats: DIRTY_SATS, inscriptionAt: DIRTY_SATS - 1 }),
+  );
+  await expect(page.locator('[data-testid="mint-expert-required"]')).toBeVisible();
+  await expect(page.locator('[data-testid="mint-btn"]')).toBeDisabled();
+  await page.locator('[data-testid="mint-expert-details"] label.coin-card')
+    .filter({ has: page.locator('.coin-card-asset') }).first()
+    .locator('input[type="radio"]').check();
+
+  const consents = page.locator('[data-testid="mint-consents"]');
+  await expect(consents).toBeVisible();
+  const statements = await page.locator('[data-testid="mint-consent-statement"]').allTextContents();
+  expect(statements).toContain(keepNumbersOnOneLine(`I know that Inscription ${coin.inscriptionId} goes to the miner as fee and is lost.`));
+  // The coin's other block-start sats are each named once, in the notice or the same box.
+  for (const o of sats.others) await whereNamed(page, o.sentence);
+  if (statements.length === 1) {
+    await expect(page.getByTestId('mint-consent-intro')).toHaveText(
+      `The coin paying for this inscription carries Inscription ${shortenIdentifier(coin.inscriptionId)}, `
+      + 'which leaves your wallet with this transaction. Confirm it below to use this coin.',
+    );
+  }
+  await expect(page.locator('input[type="checkbox"][data-testid^="mint-consent-input-"]')).toHaveCount(1);
+  await expect(page.locator('[data-testid="mint-btn"]')).toBeDisabled();
+  await stateShots(page, consents, 'funding-box-to-miner');
+
+  await page.getByTestId('mint-consent-input-0').check();
+  await expect(page.locator('[data-testid="mint-btn"]')).toBeEnabled();
+  errorGuard.assertClean();
+  await context.close();
+});
 
 /**
  * A rune name is joined by "•" and has no break opportunity, so a long one is

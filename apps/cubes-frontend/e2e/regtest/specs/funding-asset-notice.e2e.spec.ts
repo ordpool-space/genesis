@@ -264,10 +264,11 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   await expect(notice).toContainText('This payment uses a coin that carries assets');
   await expect(cubes.locator('[data-testid="mint-checkout"]')).not.toContainText('It carries no inscription, rune, cat or rare sat');
 
-  // Where the assets go depends on their offset in the coin, so the notice
-  // names all three destinations, never one of them as a fact.
+  // The SDK follows every asset on the coin through the build: what leaves the
+  // wallet is a box's statement and the landing sat an information line, so
+  // what the notice still names comes back as change, and it says so.
   await expect(notice.locator('[data-testid="mint-asset-notice-destination"]')).toHaveText(
-    'They leave the coin and go to whoever this transaction pays, back to you as change, or to the miners.',
+    'They leave the coin and come back to you, so they stay yours.',
   );
   // Its one action leads to the coin list.
   await expect(notice.getByRole('button', { name: 'Choose another coin' })).toBeVisible();

@@ -459,6 +459,10 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(lineText(notice.querySelector('[data-testid="mint-asset-notice-heading"]') ?? notice))
           .toBe('This payment uses a coin that carries assets');
         c.names([...notice.querySelectorAll('[data-testid="mint-asset-notice-item"]')]);
+        // The SDK followed every asset on the coin through the build, so what
+        // the notice still names comes back to the wallet, in the SDK's words.
+        expect(lineText(notice.querySelector('[data-testid="mint-asset-notice-destination"]') ?? notice))
+          .toBe('They leave the coin and come back to you, so they stay yours.');
         expect(before(notice, button)).toBe(true);
         expect(button.disabled).toBe(false);
         expect(el.querySelector('[data-testid="mint-expert-required"]')).toBeNull();
@@ -584,19 +588,18 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
     expect(button.disabled).toBe(false);
   });
 
-  for (const [layout, wallet] of [['separate payment address', SEPARATE], ['one address, after the pick', ONE_ADDRESS]] as const) {
+  for (const [layout, wallet] of [['separate payment address', SEPARATE], ['one address, without a pick', ONE_ADDRESS]] as const) {
     it(`${layout}, a rare sat only on the coin's first sat: an info line in the SDK's words, no notice, Mint enabled`, async () => {
       // The captured coin opens on the first sat of block 2016, a difficulty adjustment, and carries nothing else.
       stubNetwork(wallet.payment, rareSatOutputFixture());
       const el = await renderedCheckout(wallet);
-      if (wallet === ONE_ADDRESS) {
-        // One address for everything: the SDK asks for the pick before it reads the landing sat.
-        el.querySelector<HTMLInputElement>('[data-testid="mint-expert-pick-0"]')?.click();
-        await vi.waitFor(() => {
-          TestBed.tick();
-          if (!el.querySelector('[data-testid="mint-landing-info"]')) throw new Error('no landing info after the pick');
-        }, { timeout: 10_000, interval: 50 });
-      }
+      // One address for everything too: the rare sat stays on the landing sat
+      // at the wallet's own address, so the SDK uses the coin without a pick.
+      await vi.waitFor(() => {
+        TestBed.tick();
+        if (!el.querySelector('[data-testid="mint-landing-info"]')) throw new Error('no landing info yet');
+      }, { timeout: 10_000, interval: 50 });
+      expect(el.querySelector('[data-testid="mint-expert-pick-0"]:checked')).toBeNull();
 
       const lines = [...el.querySelectorAll('[data-testid="mint-landing-info-line"]')].map(lineText);
       expect(lines).toEqual(['The new inscription is inscribed on the rare sat from block 2016. The rare sat is not lost: '
@@ -816,10 +819,18 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
     ];
 
     for (const c of infoCases) {
-      it(`one address, ${c.name}: an info line in the SDK's words, no checkbox, Mint enabled`, async () => {
+      it(`one address, ${c.name}: an info line in the SDK's words, no checkbox, no pick, Mint enabled`, async () => {
         stubCapturedCoin(ONE_ADDRESS.payment, c.answers());
         const el = await renderedCheckout(ONE_ADDRESS, 'off', 1);
-        await pickOnlyCoin(el, 'mint-landing-info');
+        await vi.waitFor(() => {
+          TestBed.tick();
+          if (!el.querySelector('[data-testid="mint-landing-info"]')) throw new Error('no landing info yet');
+        }, { timeout: 10_000, interval: 50 });
+        // Every asset on the coin stays on the landing sat, in output 0, at the
+        // wallet's own address: the coin is used without a pick, and neither
+        // the warning nor a notice shows.
+        expect(el.querySelector('[data-testid="mint-expert-required"]')).toBeNull();
+        expect(el.querySelector('[data-testid="mint-asset-notice"]')).toBeNull();
 
         const info = el.querySelector('[data-testid="mint-landing-info"]');
         const button = mintButton(el);
@@ -921,7 +932,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       expect(lineText(introLine)).toBe(`The coin paying for this inscription carries Inscription ${INSCRIPTION.slice(0, 8)}…${INSCRIPTION.slice(-8)}, `
         + 'but on which of its sats could not be checked. Confirm it below to use this coin.');
       const statements = [...el.querySelectorAll('[data-testid="mint-consent-statement"]')].map(lineText);
-      expect(statements).toEqual(rendered?.component.consentRequests()[0]?.statements);
+      expect(statements).toEqual(rendered?.component.consentRequests()[0]?.statements.map((t) => t.replace(/\s+/g, ' ')));
       expect(statements).toHaveLength(1);
       expect(statements[0]).toMatch(new RegExp(`^I know that this coin carries Inscription ${INSCRIPTION}, but not on which of its sats, `
         + 'so the new inscription may go onto it, and it goes to '));
@@ -964,7 +975,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           'I know that the contents of this coin could not be checked, and whatever is on it goes to an address '
           + `that is not yours (${environment.haushoppeTipAddress}) and the miner as fee, where it is lost.`,
         ]);
-        expect(statements).toEqual(rendered?.component.consentRequests()[0]?.statements);
+        expect(statements).toEqual(rendered?.component.consentRequests()[0]?.statements.map((t) => t.replace(/\s+/g, ' ')));
         // The label belongs to the box: a click on the words ticks it.
         expect(box.closest('.form-check')?.querySelector(`label[for="${box.id}"]`)).not.toBeNull();
         // The intro is the one refusal sentence shown; no second one competes with it.
