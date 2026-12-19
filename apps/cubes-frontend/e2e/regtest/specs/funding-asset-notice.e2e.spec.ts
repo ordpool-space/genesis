@@ -5,8 +5,10 @@
  * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; Leather's vendor backends -> installLeatherOfflineRoutes
  *         (ordpool-sdk)
- * Proves: a separate-address wallet whose only coin carries a seeded inscription gets an
- *         enabled CTA and a notice naming that inscription, both inside one viewport, and
+ * Proves: a separate-address wallet whose only coin carries a seeded inscription on its
+ *         first sat gets an enabled CTA and the notice for the coin's uncommon first sat,
+ *         both inside one viewport, an information line saying the inscription stays the
+ *         wallet's own under the cube (the notice does not name it), and
  *         the Mint click after the notice confirms a commit whose only input is that coin
  *         and a reveal ord indexes as the cube's HTML; any console.error or uncaught
  *         exception on an app page fails it
@@ -132,8 +134,8 @@ test.afterAll(async () => {
  *
  * What makes this worth a lane rather than a unit test: "enabled" and "the
  * notice is visible" are the same claim only if a reader can see both at once.
- * This asserts the CTA is enabled AND the notice naming the specific seeded
- * inscription is on screen, and photographs them together.
+ * This asserts the CTA is enabled AND the notice for this coin is on screen,
+ * and photographs them together.
  */
 test('funding-notice: a separate-address wallet is told what the coin carries and mints with it', async () => {
   // Fails the test on any console.error or uncaught exception from an app page
@@ -250,11 +252,14 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   );
   // Its one action leads to the coin list.
   await expect(notice.getByRole('button', { name: 'Choose another coin' })).toBeVisible();
-  // Names the SPECIFIC asset. "A notice appeared" would pass against a notice
-  // describing a different coin.
-  // Shortened in the middle, the full inscription id in title.
-  await expect(notice).toContainText(`Inscription ${shortenIdentifier(dirty.assetId)}`);
-  await expect(notice.locator(`[title="${dirty.assetId}"]`)).toHaveCount(1);
+  // Names the SPECIFIC inscription, in the SDK's words. The seeded inscription
+  // sits on the coin's first sat, the sat the cube is inscribed on, so it
+  // stays with the reader under the cube: an information line says so, and the
+  // notice, which lists what may leave, does not name it.
+  await expect(cubes.locator('[data-testid="mint-landing-info-line"]')).toHaveText([
+    `The new inscription is inscribed on a sat that already carries Inscription ${shortenIdentifier(dirty.assetId)}. Both stay yours.`,
+  ]);
+  await expect(notice).not.toContainText(shortenIdentifier(dirty.assetId));
 
   // Both in ONE viewport, because enabled is not permission to bury the notice.
   // If they cannot be seen together that is a finding about the layout.

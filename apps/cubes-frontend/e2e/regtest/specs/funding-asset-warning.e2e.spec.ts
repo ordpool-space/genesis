@@ -272,10 +272,14 @@ for (const asset of ASSETS) {
     const paidFrom = page.locator('[data-testid="mint-found-funds-source"]');
     await expect(paidFrom).toHaveText(/^[0-9a-f]{8}…[0-9a-f]{8}:\d+$/);
     await expect(paidFrom).toHaveAttribute('title', /^[0-9a-f]{64}:\d+$/);
-    // The notice names the inscription as its card does, the id in the monospace face.
-    const noticeId = page.locator('[data-testid="mint-asset-notice-item"] [data-role="asset-id"]');
-    await expect(noticeId).toHaveText(shortenIdentifier(dirty.assetId));
-    expect(await faceOf(noticeId), 'the inscription id in the notice').toMatch(/monospace$/);
+    // The inscription sits on the sat the cube is inscribed on, so it stays the
+    // reader's own: the SDK's information line names it, and the notice above
+    // the button, which lists what may leave, does not.
+    await expect(page.locator('[data-testid="mint-landing-info-line"]')).toHaveText([
+      `The new inscription is inscribed on a sat that already carries Inscription ${shortenIdentifier(dirty.assetId)}. Both stay yours.`,
+    ]);
+    await expect(page.locator('[data-testid="mint-asset-notice"]')).toBeVisible();
+    await expect(page.locator('[data-testid="mint-asset-notice"]')).not.toContainText(shortenIdentifier(dirty.assetId));
     fs.mkdirSync(STATE_SHOTS, { recursive: true });
     await page.locator('[data-testid="mint-checkout"]').screenshot({
       path: path.resolve(STATE_SHOTS, 'funding-expert-picked.png'),
