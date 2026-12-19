@@ -6,7 +6,9 @@
  * Faked:  nothing
  * Proves: a one-address wallet whose only coin carries an inscription, cat, rune or rare sat
  *         keeps the mint button disabled, shows the named-assets warning and a coin picker
- *         naming the seeded asset, and enables only after an explicit pick
+ *         naming the seeded asset, and enables only after an explicit pick; after picking the
+ *         inscription coin, an information line names the inscription on the landing sat (and
+ *         the rare sat it is, read from stock ord) and the notice never names it
  */
 import { test, expect, Browser, Locator, Page } from '@playwright/test';
 import * as path from 'node:path';
@@ -15,6 +17,7 @@ import { randomBytes } from '@noble/hashes/utils';
 import { formatRunePile, shortenIdentifier } from 'ordpool-sdk';
 
 import {
+  blockStartSatsOf,
   connectWatchOnly,
   CUBES_URL,
   fillCubeSides,
@@ -273,18 +276,29 @@ for (const asset of ASSETS) {
     await expect(paidFrom).toHaveText(/^[0-9a-f]{8}…[0-9a-f]{8}:\d+$/);
     await expect(paidFrom).toHaveAttribute('title', /^[0-9a-f]{64}:\d+$/);
     // The inscription sits on the sat the cube is inscribed on, so it stays the
-    // reader's own: the SDK's information line names it, and the notice above
-    // the button, which lists what may leave, does not.
+    // reader's own: the SDK's information line names it, together with the rare
+    // sat that first sat is, if it is one (read from stock ord's sat ranges).
+    // The notice above the button lists only what may leave: the coin's other
+    // block-start sats, and never the inscription.
+    const sats = await blockStartSatsOf(`${dirty.txid}:${dirty.vout}`);
+    const carried = `a sat that already carries Inscription ${shortenIdentifier(dirty.assetId)}`;
     await expect(page.locator('[data-testid="mint-landing-info-line"]')).toHaveText([
-      `The new inscription is inscribed on a sat that already carries Inscription ${shortenIdentifier(dirty.assetId)}. Both stay yours.`,
+      sats.landing
+        ? `The new inscription is inscribed on ${carried}, which is also ${sats.landing}. Both stay yours.`
+        : `The new inscription is inscribed on ${carried}. Both stay yours.`,
     ]);
-    await expect(page.locator('[data-testid="mint-asset-notice"]')).toBeVisible();
-    await expect(page.locator('[data-testid="mint-asset-notice"]')).not.toContainText(shortenIdentifier(dirty.assetId));
+    const notice = page.locator('[data-testid="mint-asset-notice"]');
+    if (sats.leaving.length > 0) {
+      await expect(notice.locator('[data-testid="mint-asset-notice-item"]')).toHaveCount(sats.leaving.length);
+      await expect(notice).not.toContainText(shortenIdentifier(dirty.assetId));
+    } else {
+      await expect(notice).toHaveCount(0);
+    }
     fs.mkdirSync(STATE_SHOTS, { recursive: true });
     await page.locator('[data-testid="mint-checkout"]').screenshot({
       path: path.resolve(STATE_SHOTS, 'funding-expert-picked.png'),
     });
-    await stateShots(page, page.locator('[data-testid="mint-asset-notice"]'), 'funding-expert-picked');
+    await stateShots(page, page.locator('[data-testid="mint-landing-info"]'), 'funding-expert-picked');
   }
 
   // The rune coin picked deliberately: the notice names the rune with the
@@ -298,8 +312,13 @@ for (const asset of ASSETS) {
     await expect(notice).toContainText(runeLine);
   }
 
-  if (asset === 'inscription') {
-    const contrast = await page.evaluate(() => {
+  // After the inscription pick the coin list is measured; after the rune pick
+  // the notice too, which names the rune there on every chain.
+  if (asset === 'inscription' || asset === 'rune') {
+    const targets: [string, string][] = [['assetLine', '[data-testid="mint-expert-details"] .coin-card-asset']];
+    // Measured after the pick: the notice's title, in the box's amber.
+    if (asset === 'rune') targets.push(['noticeTitle', '[data-testid="mint-asset-notice"] strong']);
+    const contrast = await page.evaluate((targets) => {
       // A measurement is code and can be wrong in the same shape as the thing
       // it measures. This one reads colours as OPAQUE: given rgba() it would
       // ignore the alpha and compute a confident ratio for a colour nobody
@@ -325,9 +344,7 @@ for (const asset of ASSETS) {
         return 'rgb(255,255,255)';
       };
       const out: Record<string, unknown> = {};
-      for (const [k, sel] of [['assetLine', '[data-testid="mint-expert-details"] .coin-card-asset'],
-                              // Measured after the pick: the notice's title, in the box's amber.
-                              ['noticeTitle', '[data-testid="mint-asset-notice"] strong']] as const) {
+      for (const [k, sel] of targets) {
         const el = document.querySelector(sel);
         if (!el) { out[k] = 'ABSENT'; continue; }
         const cs = getComputedStyle(el);
@@ -338,7 +355,7 @@ for (const asset of ASSETS) {
                    ratio: Number(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)).toFixed(2)) };
       }
       return out;
-    });
+    }, targets);
     // WCAG AA: 4.5:1 for normal text. Asserted, not logged, because the
     // failure mode is a pairing rather than a value: every colour involved is
     // individually valid and only the combination fails, so it survives being

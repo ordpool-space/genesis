@@ -52,7 +52,7 @@ import {
   installLeatherOfflineRoutes,
   installCat21WalletOrdRoutes,
 } from 'ordpool-sdk/e2e';
-import { preciseFeesFixture } from 'ordpool-sdk';
+import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 /**
  * Full user-flow proof for the CAT-21 wallet: cubes.haushoppe.art

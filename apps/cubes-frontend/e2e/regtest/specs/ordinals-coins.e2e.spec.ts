@@ -62,7 +62,7 @@ import {
   installContextErrorGuard,
   launchWalletContext,
 } from 'ordpool-sdk/e2e';
-import { preciseFeesFixture } from 'ordpool-sdk';
+import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 const EXT_PATH = path.resolve(__dirname, '../extensions/xverse');
 const RESULTS_DIR = path.resolve(__dirname, '../../../test-results-regtest');

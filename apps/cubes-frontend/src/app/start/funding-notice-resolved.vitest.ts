@@ -51,17 +51,12 @@ vi.mock('../../environments/environment', async () => {
 });
 
 import {
-  BUILT_COIN_FIRST_SAT,
-  builtCoinAnswers,
   Cat21SdkConfig,
-  CapturedCoinAnswers,
   CatId,
   CoinCardView,
   FundingNoticeView,
-  runeOutputFixture,
   Cat21Service,
   cat21OrdKeyOfCat,
-  cleanOutputFixture,
   ExpertRequiredCause,
   getDummyKeypair,
   InscribeMintOrchestrator,
@@ -70,15 +65,22 @@ import {
   LAST_CONNECTED_WALLET,
   Network,
   parseCatId,
-  OutputFixture,
   RARE_SAT_MAX_RANGES,
-  routesForCoinAnswers,
   toScureNetwork,
   TxnOutput,
   UtxoContentScanner,
   UtxoScanState,
   WalletService,
 } from 'ordpool-sdk';
+import {
+  builtCoinAnswers,
+  CapturedCoinAnswers,
+  runeOutputFixture,
+  cleanOutputFixture,
+  OutputFixture,
+  routesForCoinAnswers,
+  runeAnswerFixture,
+} from 'ordpool-sdk/testing';
 import { electrsConfirmedUtxoFixture, preciseFeesFixture } from 'ordpool-sdk/testing';
 import { base64, hex } from '@scure/base';
 import { Transaction } from '@scure/btc-signer';
@@ -180,6 +182,10 @@ function stubNetwork(
     if (url === `${environment.cat21OrdApiUrl}/output/${outpoint(SMALL)}`) return json(content.small.cat21Ord);
     if (url === `${environment.ordApiUrl}/output/${outpoint(BIG)}`) return json(content.big.ord);
     if (url === `${environment.cat21OrdApiUrl}/output/${outpoint(BIG)}`) return json(content.big.cat21Ord);
+    // ord's `/rune/<name>` answer (captured, ordpool-sdk), for the etching a rune line links to.
+    if (url.startsWith(`${environment.ordApiUrl}/rune/`)) {
+      return json(runeAnswerFixture(decodeURIComponent(url.slice(`${environment.ordApiUrl}/rune/`.length))));
+    }
     throw new Error(`unexpected request in spec: ${url}`);
   }));
   return wallet;
@@ -578,10 +584,9 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
       expect(snap.recommendedUsable).toBe(false);
       expect(snap.fundingRecommendation.recommended).not.toBeNull();
       expect(component.coinCards().map((c) => c.view.badge)).toEqual([null, null]);
-      // The picker row still names the cat, linked by the sat the scan reports
-      // for it: the coin's first sat.
-      const catSat = BUILT_COIN_FIRST_SAT;
-      const unnumbered = { text: 'A cat, number unknown', title: `A cat, number unknown, on sat\u00a0${catSat}`, href: `https://cat21.space/sat/${catSat}`, parts: { kind: 'cat', label: 'A cat, number unknown', id: null, short: null } };
+      // The picker row still names the cat. Without its record the SDK knows
+      // no sat for it, so the row carries no sat, no title and no link.
+      const unnumbered = { text: 'A cat, number unknown', title: null, href: null, parts: { kind: 'cat', label: 'A cat, number unknown', id: null, short: null } };
       expect(pickerRowFor(component, SMALL)).toEqual([unnumbered]);
     });
   });

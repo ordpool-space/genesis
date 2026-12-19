@@ -52,7 +52,7 @@ import {
   launchWalletContext,
   regtestServiceUrls,
 } from 'ordpool-sdk/e2e';
-import { preciseFeesFixture } from 'ordpool-sdk';
+import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 /**
  * Full user-flow proof for Unisat: cubes.haushoppe.art end-to-end on

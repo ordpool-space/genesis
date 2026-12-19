@@ -51,11 +51,8 @@ vi.mock('../../environments/environment', async () => {
 });
 
 import {
-  builtCoinAnswers,
-  CapturedCoinAnswers,
   Cat21SdkConfig,
   Cat21Service,
-  cleanOutputFixture,
   CoinCardView,
   droppedPickLine,
   DroppedSelection,
@@ -66,15 +63,20 @@ import {
   KnownOrdinalWalletType,
   LAST_CONNECTED_WALLET,
   Network,
-  notIndexedOutputFixture,
-  OutputFixture,
-  routesForCoinAnswers,
   shortenIdentifier,
   toScureNetwork,
   TxnOutput,
   UtxoContentScanner,
   WalletService,
 } from 'ordpool-sdk';
+import {
+  builtCoinAnswers,
+  CapturedCoinAnswers,
+  cleanOutputFixture,
+  notIndexedOutputFixture,
+  OutputFixture,
+  routesForCoinAnswers,
+} from 'ordpool-sdk/testing';
 import { electrsConfirmedUtxoFixture, preciseFeesFixture } from 'ordpool-sdk/testing';
 import { hex } from '@scure/base';
 

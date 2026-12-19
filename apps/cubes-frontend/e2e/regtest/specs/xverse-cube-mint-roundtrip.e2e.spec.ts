@@ -53,7 +53,7 @@ import {
   installContextErrorGuard,
   launchWalletContext,
 } from 'ordpool-sdk/e2e';
-import { preciseFeesFixture } from 'ordpool-sdk';
+import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 /**
  * Full user-flow proof for the Xverse wallet: the actual cubes-frontend

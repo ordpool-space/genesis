@@ -51,7 +51,6 @@ vi.mock('../../environments/environment', async () => {
 import {
   Cat21SdkConfig,
   Cat21Service,
-  cleanOutputFixture,
   getDummyKeypair,
   InscribeMintOrchestrator,
   KnownOrdinalWalletType,
@@ -63,6 +62,9 @@ import {
   UtxoContentScanner,
   WalletService,
 } from 'ordpool-sdk';
+import {
+  cleanOutputFixture,
+} from 'ordpool-sdk/testing';
 import { electrsConfirmedUtxoFixture, preciseFeesFixture } from 'ordpool-sdk/testing';
 import { hex } from '@scure/base';
 

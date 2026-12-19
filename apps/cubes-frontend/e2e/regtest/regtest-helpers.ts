@@ -9,7 +9,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { clickUntilEffect, raceApprovalPopup, regtestServiceUrls, stackPort, type ApprovalPopupSearch, type EsploraTx } from 'ordpool-sdk/e2e';
+import { findRareSatsInRanges, rareSatInSentence } from 'ordpool-sdk';
+import { clickUntilEffect, getStockOrdOutput, raceApprovalPopup, regtestServiceUrls, stackPort, type ApprovalPopupSearch, type EsploraTx } from 'ordpool-sdk/e2e';
 
 import { regtestInscriptions } from '../../src/environments/regtest-inscriptions.generated';
 import { getCubeHtml } from '../../src/app/services/cube-html';
@@ -178,6 +179,24 @@ export function expectTipPaid(commitTx: EsploraTx, revealTx: EsploraTx): void {
  * popover is open, so a trigger without it is still in its pre-click state,
  * and a second click can never close what the first one opened.
  */
+/**
+ * The block-start sats on a regtest coin, read from stock ord's `sat_ranges`
+ * (it runs with `--index-sats`), each as a sentence names it ("the uncommon sat
+ * from block 9"). `landing` is the coin's first sat, the one the new inscription
+ * goes onto, or null when that sat is common; `leaving` are the others, in coin
+ * order. A seeded coin's sats depend on the chain, so a spec reads them here
+ * rather than fixing them. Palindrome sats are off on regtest
+ * (`environment.rarePalindromes`), so block starts are every rare sat.
+ */
+export async function blockStartSatsOf(outpoint: string): Promise<{ landing: string | null; leaving: string[] }> {
+  const { sat_ranges } = await getStockOrdOutput(outpoint);
+  const hits = findRareSatsInRanges(sat_ranges.map(([start, end]) => [BigInt(start), BigInt(end)] as const), 1_000);
+  if (!hits) throw new Error(`${outpoint} has more than 1000 block-start sats; a spec coin never should`);
+  const sentence = (h: (typeof hits)[number]) => rareSatInSentence({ sat: String(h.sat), block: h.block, kind: h.rarity });
+  const first = hits.find((h) => h.offset === 0);
+  return { landing: first ? sentence(first) : null, leaving: hits.filter((h) => h.offset !== 0).map(sentence) };
+}
+
 export async function openWalletPopover(page: Page): Promise<void> {
   const trigger = page.getByTestId('wallet-connected-btn');
   const content = page.getByTestId('wallet-popover-payment-address');

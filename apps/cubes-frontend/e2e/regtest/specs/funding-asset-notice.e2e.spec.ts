@@ -5,11 +5,11 @@
  * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; Leather's vendor backends -> installLeatherOfflineRoutes
  *         (ordpool-sdk)
- * Proves: a separate-address wallet whose only coin carries a seeded inscription on its
- *         first sat gets an enabled CTA and the notice for the coin's uncommon first sat,
- *         both inside one viewport, an information line saying the inscription stays the
- *         wallet's own under the cube (the notice does not name it), and
- *         the Mint click after the notice confirms a commit whose only input is that coin
+ * Proves: a separate-address wallet whose only coin carries a seeded inscription 1000 sats
+ *         into the coin gets an enabled CTA and the notice naming that inscription, both
+ *         inside one viewport; the coin's first sat, the one the cube lands on, is an
+ *         information line when it is a rare sat (read from stock ord) and in no case the
+ *         notice's; the Mint click after the notice confirms a commit whose only input is that coin
  *         and a reveal ord indexes as the cube's HTML; any console.error or uncaught
  *         exception on an app page fails it
  */
@@ -19,6 +19,7 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 
 import {
+  blockStartSatsOf,
   CUBES_URL,
   expectMintSuccess,
   expectTipPaid,
@@ -37,7 +38,7 @@ import {
   closeLeftoverExtensionPages,
   onboardLeather,
   waitForApprovalPopup,
-  seedDirtyCoin,
+  seedInscribedCoin,
   getUtxos,
   waitForElectrsSync,
   rpc,
@@ -49,7 +50,8 @@ import {
   waitForOrdStockSync,
   getStockOrdContent,
 } from 'ordpool-sdk/e2e';
-import { preciseFeesFixture, shortenIdentifier } from 'ordpool-sdk';
+import { shortenIdentifier } from 'ordpool-sdk';
+import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 const EXT_PATH = path.resolve(__dirname, '../extensions/leather');
 const RESULTS_DIR = path.resolve(__dirname, '../../../test-results-regtest');
@@ -62,6 +64,9 @@ const FUND_AMOUNT_BTC = 0.002;
  *  dereference `/content/<id>` while walking, so unresolvable IDs
  *  are fine as long as they pass `isValidInscriptionId`. */
 const CUBE_SIDE_IDS = RENDERABLE_SIDE_IDS;
+
+/** Where the seeded inscription sits in the funding coin: off its first sat. */
+const INSCRIPTION_AT = 1_000;
 
 
 let context: BrowserContext;
@@ -200,8 +205,10 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   await cubes.locator('[data-testid="wallet-connected-btn"]').click();
 
   // The ONLY coin, and it carries an inscription. No clean coin: that is what
-  // makes the guard choose between informing and blocking.
-  const dirty = await seedDirtyCoin({ asset: 'inscription', address: paymentAddr, valueSats: 300_000 });
+  // makes the guard choose between informing and blocking. The inscription sits
+  // 1000 sats into the coin, off the first sat the cube lands on, so it leaves
+  // with the coin and the notice is about it.
+  const dirty = await seedInscribedCoin({ address: paymentAddr, valueSats: 300_000, inscriptionAt: INSCRIPTION_AT });
   await waitForElectrsSync(mineBlocks(1));
 
   // PREMISE, asserted at the setup rather than discovered at the assertion:
@@ -252,14 +259,24 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   );
   // Its one action leads to the coin list.
   await expect(notice.getByRole('button', { name: 'Choose another coin' })).toBeVisible();
-  // Names the SPECIFIC inscription, in the SDK's words. The seeded inscription
-  // sits on the coin's first sat, the sat the cube is inscribed on, so it
-  // stays with the reader under the cube: an information line says so, and the
-  // notice, which lists what may leave, does not name it.
-  await expect(cubes.locator('[data-testid="mint-landing-info-line"]')).toHaveText([
-    `The new inscription is inscribed on a sat that already carries Inscription ${shortenIdentifier(dirty.assetId)}. Both stay yours.`,
-  ]);
-  await expect(notice).not.toContainText(shortenIdentifier(dirty.assetId));
+  // Names the SPECIFIC inscription, in the SDK's words, the full id in title.
+  await expect(notice).toContainText(`Inscription ${shortenIdentifier(dirty.inscriptionId)}`);
+  await expect(notice.locator(`[title="${dirty.inscriptionId}"]`)).toHaveCount(1);
+  // The coin's first sat is the one the cube is inscribed on, so it stays the
+  // reader's: when it is a rare sat (stock ord's sat ranges say), the SDK's
+  // information line names it and the notice does not; a common first sat is
+  // not mentioned at all.
+  const sats = await blockStartSatsOf(`${dirty.txid}:${dirty.vout}`);
+  const infoLines = cubes.locator('[data-testid="mint-landing-info-line"]');
+  if (sats.landing) {
+    await expect(infoLines).toHaveText([
+      `The new inscription is inscribed on ${sats.landing}. The rare sat is not lost: it stays yours and now carries the new inscription.`,
+    ]);
+  } else {
+    await expect(infoLines).toHaveCount(0);
+  }
+  // The inscription plus the coin's other block-start sats, nothing else.
+  await expect(notice.locator('[data-testid="mint-asset-notice-item"]')).toHaveCount(1 + sats.leaving.length);
 
   // Both in ONE viewport, because enabled is not permission to bury the notice.
   // If they cannot be seen together that is a finding about the layout.

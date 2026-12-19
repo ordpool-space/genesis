@@ -69,26 +69,29 @@ import {
   Cat21SdkConfig,
   Cat21Service,
   cat21OrdKeyOfCat,
-  cleanOutputFixture,
   getDummyKeypair,
-  catWithInscriptionAt1000CoinAnswers,
-  CapturedCoinAnswers,
-  inscribedAt0CoinAnswers,
   KnownOrdinalWalletType,
-  builtCoinAnswers,
   LAST_CONNECTED_WALLET,
   Network,
-  notIndexedOutputFixture,
-  OutputFixture,
   parseCatId,
-  rareSatOutputFixture,
-  routesForCoinAnswers,
-  runeOutputFixture,
   toScureNetwork,
   TxnOutput,
   UtxoContentScanner,
   WalletService,
 } from 'ordpool-sdk';
+import {
+  cleanOutputFixture,
+  catWithInscriptionAt1000CoinAnswers,
+  CapturedCoinAnswers,
+  inscribedAt0CoinAnswers,
+  builtCoinAnswers,
+  notIndexedOutputFixture,
+  OutputFixture,
+  rareSatOutputFixture,
+  routesForCoinAnswers,
+  runeOutputFixture,
+  runeAnswerFixture,
+} from 'ordpool-sdk/testing';
 import { electrsConfirmedUtxoFixture, preciseFeesFixture } from 'ordpool-sdk/testing';
 import { hex } from '@scure/base';
 
@@ -125,6 +128,9 @@ function json(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
+/** A `routes` entry that answers 404, as ord does for an id its index cannot find. */
+const NOT_FOUND = Symbol('404');
+
 /**
  * The network as the SDK sees it: the wallet's coins at the payment address
  * (by default the one `COIN`), the fee estimate, both ord `/output` answers for
@@ -153,13 +159,17 @@ function stubNetwork(
       if (answered.has(url)) return new Response('Service Unavailable', { status: 503 });
       answered.add(url);
     }
-    if (url in routes) return json(routes[url]);
+    if (url in routes) return routes[url] === NOT_FOUND ? new Response('not found', { status: 404 }) : json(routes[url]);
     if (url === `${environment.cat21OrdApiUrl}/inscription/${cat21OrdKeyOfCat(CAT)}`) {
       return json({ id: cat21OrdKeyOfCat(CAT), number: CAT_NUMBER });
     }
     for (const [op, answer] of Object.entries(byOutpoint)) {
       if (url === `${environment.ordApiUrl}/output/${op}`) return json(answer.ord);
       if (url === `${environment.cat21OrdApiUrl}/output/${op}`) return json(answer.cat21Ord);
+    }
+    // ord's `/rune/<name>` answer (captured, ordpool-sdk), for the etching a rune line links to.
+    if (url.startsWith(`${environment.ordApiUrl}/rune/`)) {
+      return json(runeAnswerFixture(decodeURIComponent(url.slice(`${environment.ordApiUrl}/rune/`.length))));
     }
     throw new Error(`unexpected request in spec: ${url}`);
   }));
@@ -168,8 +178,15 @@ function stubNetwork(
 /** Where a built coin's asset sits: off its first sat, which the new inscription goes onto, so the notice names it. */
 const OFF_LANDING = 1_000;
 
-/** `COIN` built with the given assets off its first sat (`builtCoinAnswers`, ordpool-sdk). */
-function builtCoin(assets: Pick<Parameters<typeof builtCoinAnswers>[0], 'inscriptions' | 'cats'>): CapturedCoinAnswers {
+/** The first sat of block 2016, a difficulty adjustment: a rare sat (2016 blocks of 50 BTC before it). */
+/** The SDK's info line for a new inscription on the uncommon first sat of block 1. */
+const RARE_LANDING_LINE = 'The new inscription is inscribed on the uncommon sat from block 1. The rare sat is not lost: '
+  + 'it stays yours and now carries the new inscription.';
+
+const BLOCK_2016_FIRST_SAT = 2016 * 5_000_000_000;
+
+/** `COIN` built with the given assets and first sat (`builtCoinAnswers`, ordpool-sdk; a common first sat by default). */
+function builtCoin(assets: Pick<Parameters<typeof builtCoinAnswers>[0], 'inscriptions' | 'cats' | 'firstSat'>): CapturedCoinAnswers {
   return builtCoinAnswers({ outpoint: outpoint(COIN), value: COIN.value, ...assets });
 }
 
@@ -408,9 +425,9 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         names: (lines) => expect(lines.map(lineText)).toEqual(['Rune ORDPOOL•PSNYYLKJ 1000 @']),
       },
       {
-        name: 'a rare sat, by the block it opens',
-        content: () => rareSatOutputFixture(),
-        // The captured coin opens on the first sat of block 2016, a difficulty adjustment.
+        name: 'a rare sat off the first sat, by the block it opens',
+        // The coin's sat at OFF_LANDING opens block 2016, a difficulty adjustment; its first sat is common.
+        content: () => builtCoin({ firstSat: BLOCK_2016_FIRST_SAT - OFF_LANDING }),
         names: (lines) => expect(lines.map(lineText)).toEqual(['Rare sat from block 2016']),
       },
     ];
@@ -490,12 +507,40 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
     expect(notice).not.toBeNull();
     expect(button).not.toBeNull();
     if (!notice || !button) return;
+    // Block 1's first sat is the coin's first sat, which the new inscription goes onto: it stays the
+    // reader's, so it is an info line. Block 2's sat leaves with the coin, so the notice names it.
     const items = [...notice.querySelectorAll('[data-testid="mint-asset-notice-item"]')];
-    expect(items.map(lineText)).toEqual(['Uncommon sat from block 1', 'Uncommon sat from block 2']);
-    expect(items.map((i) => i.getAttribute('href')?.replace(/^.*(\/sat\/)/, '$1'))).toEqual(['/sat/5000000000', '/sat/10000000000']);
+    expect(items.map(lineText)).toEqual(['Uncommon sat from block 2']);
+    expect(items.map((i) => i.getAttribute('href')?.replace(/^.*(\/sat\/)/, '$1'))).toEqual(['/sat/10000000000']);
+    const info = [...el.querySelectorAll('[data-testid="mint-landing-info-line"]')].map(lineText);
+    expect(info).toEqual([RARE_LANDING_LINE]);
     expect(before(notice, button)).toBe(true);
     expect(button.disabled).toBe(false);
   });
+
+  for (const [layout, wallet] of [['separate payment address', SEPARATE], ['one address, after the pick', ONE_ADDRESS]] as const) {
+    it(`${layout}, a rare sat only on the coin's first sat: an info line in the SDK's words, no notice, Mint enabled`, async () => {
+      // The captured coin opens on the first sat of block 2016, a difficulty adjustment, and carries nothing else.
+      stubNetwork(wallet.payment, rareSatOutputFixture());
+      const el = await renderedCheckout(wallet);
+      if (wallet === ONE_ADDRESS) {
+        // One address for everything: the SDK asks for the pick before it reads the landing sat.
+        el.querySelector<HTMLInputElement>('[data-testid="mint-expert-pick-0"]')?.click();
+        await vi.waitFor(() => {
+          TestBed.tick();
+          if (!el.querySelector('[data-testid="mint-landing-info"]')) throw new Error('no landing info after the pick');
+        }, { timeout: 10_000, interval: 50 });
+      }
+
+      const lines = [...el.querySelectorAll('[data-testid="mint-landing-info-line"]')].map(lineText);
+      expect(lines).toEqual(['The new inscription is inscribed on the rare sat from block 2016. The rare sat is not lost: '
+        + 'it stays yours and now carries the new inscription.']);
+      expect(el.querySelector('[data-testid="mint-asset-notice"]')).toBeNull();
+      expect(el.querySelector('[data-testid="mint-expert-required"]')).toBeNull();
+      expect(el.querySelector('input[type="checkbox"]')).toBeNull();
+      expect(mintButton(el)?.disabled).toBe(false);
+    });
+  }
 
   describe('a coin with a found inscription whose full ord could not say about runes (runes: null)', () => {
     /** The captured inscription answer with the rune index's answer missing: content only partly known. */
@@ -682,10 +727,18 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
 
     const infoCases: { name: string; answers: () => CapturedCoinAnswers; line: string; covered: string }[] = [
       {
-        name: 'an inscription on the coin\'s first sat',
+        name: 'an inscription on the coin\'s first sat, which is also a rare sat',
+        // Captured: the regtest coin opens on the first sat of block 1, which carries the inscription.
         answers: inscribedAt0CoinAnswers,
-        line: 'The new inscription is inscribed on a sat that already carries Inscription 192146ab…0c6da7i0. Both stay yours.',
+        line: 'The new inscription is inscribed on a sat that already carries Inscription 192146ab…0c6da7i0, '
+          + 'which is also the uncommon sat from block 1. Both stay yours.',
         covered: 'Inscription 192146ab…0c6da7i0',
+      },
+      {
+        name: 'an inscription on the coin\'s common first sat',
+        answers: () => builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: 0 }] }),
+        line: `The new inscription is inscribed on a sat that already carries Inscription ${INSCRIPTION.slice(0, 8)}…${INSCRIPTION.slice(-8)}. Both stay yours.`,
+        covered: `Inscription ${INSCRIPTION.slice(0, 8)}…${INSCRIPTION.slice(-8)}`,
       },
       {
         name: 'a cat on the coin\'s first sat',
@@ -709,7 +762,8 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         if (!info || !button) return;
         const lines = [...info.querySelectorAll('[data-testid="mint-landing-info-line"]')].map(lineText);
         expect(lines).toEqual([c.line]);
-        expect(lines).toEqual(rendered?.component.landingInfo());
+        // The page renders the SDK's sentence as it comes; lineText folds its no-break spaces.
+        expect(lines).toEqual(rendered?.component.landingInfo().map((l) => l.replace(/\s+/g, ' ')));
         // What the info line tells is never also a line of the funding notice.
         const noticeItems = [...el.querySelectorAll('[data-testid="mint-asset-notice-item"]')].map(lineText);
         expect(noticeItems).not.toContain(c.covered);
@@ -732,6 +786,26 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       expect(lines).toEqual([infoCases[0].line]);
       expect(checkboxes(el)).toEqual([]);
       expect(mintButton(el)?.disabled).toBe(false);
+    });
+
+    it('ord lists an inscription on the coin that its index cannot find by id: the SDK\'s sentence as the reason, no box, Mint disabled', async () => {
+      const coin = builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: 0 }] });
+      const routes: Record<string, unknown> = routesForCoinAnswers(coin, urls);
+      routes[`${environment.ordApiUrl}/inscription/${INSCRIPTION}`] = NOT_FOUND;
+      stubNetwork(SEPARATE.payment, coin as unknown as OutputFixture, [COIN], routes);
+      const el = await renderedCheckout(SEPARATE);
+      const refusal = await vi.waitFor(() => {
+        TestBed.tick();
+        const found = el.querySelector('[data-testid="mint-refusal"]');
+        if (!found) throw new Error('no refusal yet');
+        return found;
+      }, { timeout: 10_000, interval: 50 });
+
+      expect(lineText(refusal)).toBe(`The coin paying for this inscription carries Inscription ${INSCRIPTION.slice(0, 8)}…${INSCRIPTION.slice(-8)}, `
+        + 'but the index cannot find it right now, so the coin is not used. Try again in a moment.');
+      expect(el.querySelector('[data-testid="mint-consents"]')).toBeNull();
+      expect(checkboxes(el)).toEqual([]);
+      expect(mintButton(el)?.disabled).toBe(true);
     });
 
     it('the scan names an inscription, ord cannot say on which sat: the SDK\'s intro and statement, one unticked box, Mint disabled', async () => {
