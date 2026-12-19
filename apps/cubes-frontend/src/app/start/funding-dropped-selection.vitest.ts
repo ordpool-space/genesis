@@ -5,7 +5,8 @@
  *         app.config.ts), FundingDroppedSelection rendered through TestBed
  * Faked:  fetch -> the esplora UTXO list (electrsConfirmedUtxoFixture, ordpool-sdk/testing), the fee
  *         estimate (preciseFeesFixture, ordpool-sdk/testing) and both ord `/output` answers per
- *         coin (cleanOutputFixture, inscribedOutputFixture, ordpool-sdk); WalletService storage -> an
+ *         coin (cleanOutputFixture, notIndexedOutputFixture, and for an inscription off the coin's
+ *         first sat builtCoinAnswers with routesForCoinAnswers for each asset's `/inscription` answer, ordpool-sdk); WalletService storage -> an
  *         in-memory map holding a persisted watch-only identity; environment -> the real one with
  *         loopback hosts, a regtest network and tip, and no cubes index or archive (vi.mock
  *         spreading vi.importActual); SideImageProbeService -> every side renders (the browser image
@@ -50,23 +51,25 @@ vi.mock('../../environments/environment', async () => {
 });
 
 import {
+  builtCoinAnswers,
+  CapturedCoinAnswers,
   Cat21SdkConfig,
   Cat21Service,
   cleanOutputFixture,
-  DroppedSelection,
-  droppedPickLine,
-  shortenIdentifier,
   CoinCardView,
+  droppedPickLine,
+  DroppedSelection,
   getDummyKeypair,
   InscribeMintOrchestrator,
   InscribeSnapshot,
-  inscribedOutputFixture,
   isFundingSelectionChangedError,
   KnownOrdinalWalletType,
   LAST_CONNECTED_WALLET,
   Network,
   notIndexedOutputFixture,
   OutputFixture,
+  routesForCoinAnswers,
+  shortenIdentifier,
   toScureNetwork,
   TxnOutput,
   UtxoContentScanner,
@@ -91,6 +94,11 @@ const ONE_ADDRESS = { ordinals: dummy.addressP2TR, payment: dummy.addressP2TR };
 const SMALL: TxnOutput = electrsConfirmedUtxoFixture({ txid: 'c'.repeat(64), vout: 0, value: 20_000 });
 /** Covers the mint at both rates. */
 const BIG: TxnOutput = electrsConfirmedUtxoFixture({ txid: 'd'.repeat(64), vout: 1, value: 5_000_000 });
+
+/** `coin` carrying one ord inscription off its first sat, which the new inscription goes onto (`builtCoinAnswers`, ordpool-sdk). */
+function inscribedCoin(coin: TxnOutput, inscriptionId: string): CapturedCoinAnswers {
+  return builtCoinAnswers({ outpoint: `${coin.txid}:${coin.vout}`, value: coin.value, inscriptions: [{ id: inscriptionId, offset: 1_000 }] });
+}
 const LOW_RATE = 2;
 const HIGH_RATE = 500;
 
@@ -108,9 +116,16 @@ function json(body: unknown): Response {
  * so a case can take a coin out of the wallet and have the next read see it
  * gone. Anything else is a request this spec did not expect and fails loudly.
  */
-function stubNetwork(payment: string, wallet: { coins: TxnOutput[] }, outputs: Record<string, OutputFixture>): void {
+function stubNetwork(payment: string, wallet: { coins: TxnOutput[] }, outputs: Record<string, OutputFixture | CapturedCoinAnswers>): void {
+  const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl };
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
+    // A built coin also answers each of its assets' `/inscription` lookups, as it stands at the time of the request.
+    for (const output of Object.values(outputs)) {
+      if (!('ordInscriptions' in output)) continue;
+      const routes = routesForCoinAnswers(output, urls);
+      if (url in routes) return json(routes[url]);
+    }
     if (url === `${environment.mempoolApiUrl}/api/address/${payment}/utxo`) return json(wallet.coins);
     if (url === `${environment.mempoolApiUrl}/api/v1/fees/precise`) return json(preciseFeesFixture());
     for (const [op, output] of Object.entries(outputs)) {
@@ -149,6 +164,7 @@ interface StartView {
   coinCards(): { view: CoinCardView }[];
   canMint(): boolean;
   pickUtxo(utxo: TxnOutput): void;
+  toggleConsent(token: string, checked: boolean): void;
   scanUtxo(utxo: TxnOutput): void;
   setFeePreset(rate: number): void;
   mintFormData: { update(fn: (v: Record<string, unknown>) => Record<string, unknown>): void };
@@ -350,7 +366,7 @@ describe('droppedSelection: a replaced funding pick is named, never shown as the
   it('on a one-address wallet whose only covering coin carries an inscription, the drop names no replacement and Mint stays disabled', async () => {
     stubNetwork(ONE_ADDRESS.payment, { coins: [SMALL, BIG] }, {
       [outpoint(SMALL)]: cleanOutputFixture(),
-      [outpoint(BIG)]: inscribedOutputFixture(),
+      [outpoint(BIG)]: inscribedCoin(BIG, `${'8'.repeat(64)}i0`),
     });
     const component = startComponent(ONE_ADDRESS);
     await until(component, `both coins simulated at ${LOW_RATE} sat/vB`, settledAt(LOW_RATE));
@@ -385,26 +401,30 @@ describe('droppedSelection: a replaced funding pick is named, never shown as the
    * refuse the click. The click is then refused before anything is signed.
    */
   it('a retried scan that finds an inscription on the pinned coin drops the pin and refuses the click', async () => {
-    const outputs: Record<string, OutputFixture> = {
+    const outputs: Record<string, OutputFixture | CapturedCoinAnswers> = {
       [outpoint(SMALL)]: notIndexedOutputFixture(),
-      [outpoint(BIG)]: inscribedOutputFixture(),
+      [outpoint(BIG)]: inscribedCoin(BIG, `${'8'.repeat(64)}i0`),
     };
     stubNetwork(SEPARATE.payment, { coins: [SMALL, BIG] }, outputs);
     const component = startComponent(SEPARATE);
     await until(component, `both coins simulated at ${LOW_RATE} sat/vB`, settledAt(LOW_RATE));
     component.pickUtxo(SMALL);
+    // A coin of unknown content is spent only once the reader confirms what may leave with it.
+    const asked = await until(component, 'the confirmation for the pick', (snap) =>
+      snap.assetConsentRequests[0]?.outpoint === outpoint(SMALL));
+    component.toggleConsent(asked.assetConsentRequests[0].token, true);
     await until(component, 'the pick resolved', (snap) =>
       snap.resolvedFundingUtxo !== null && outpoint(snap.resolvedFundingUtxo) === outpoint(SMALL));
     expect(component.snap().selectedUtxo).toMatchObject({ txid: SMALL.txid, bucket: 'failed' });
 
     // The retry answers: ord has caught up and the coin carries an inscription.
-    outputs[outpoint(SMALL)] = inscribedOutputFixture(`${'9'.repeat(64)}i0`);
+    outputs[outpoint(SMALL)] = inscribedCoin(SMALL, `${'9'.repeat(64)}i0`);
     component.scanUtxo(SMALL);
     await until(component, 'the pin dropped as contents-changed', (snap) =>
       snap.droppedSelection?.reason === 'contents-changed');
     expect(component.droppedSelection()).toEqual({ txid: SMALL.txid, vout: SMALL.vout, reason: 'contents-changed' });
     expect(collapsed(renderLine(component.droppedSelection() as DroppedSelection)))
-      .toBe('The coin you picked now carries something it did not when you picked it, so it was replaced.');
+      .toBe('What the coin you picked carries has changed since you picked it, so your pick was set aside. Pick it again to pay with it as it is now.');
 
     const refusal = await component.orch.mint(async () => { throw new Error('the click reached the signature'); })
       .then(() => null, (e: unknown) => e);
@@ -433,10 +453,10 @@ describe('droppedSelection: a replaced funding pick is named, never shown as the
     }
   });
 
-  it('says a pick whose contents changed was replaced, in a full sentence', () => {
+  it('says a pick whose contents changed was set aside, in a full sentence', () => {
     const dropped: DroppedSelection = { txid: BIG.txid, vout: BIG.vout, reason: 'contents-changed' };
     const el = renderLine(dropped);
     expect(el.querySelector('[data-testid="mint-dropped-selection"]')?.getAttribute('data-reason')).toBe('contents-changed');
-    expect(collapsed(el)).toBe('The coin you picked now carries something it did not when you picked it, so it was replaced.');
+    expect(collapsed(el)).toBe('What the coin you picked carries has changed since you picked it, so your pick was set aside. Pick it again to pay with it as it is now.');
   });
 });

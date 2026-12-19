@@ -13,6 +13,7 @@ import {
   COIN_LIST_ARIA_LABEL,
   CONNECT_PANEL_HEADING,
   fundingNoticeView,
+  isConsentRefusalCode,
   FundingNoticeView,
   InscribeMintOrchestrator,
   InscribePreview,
@@ -279,10 +280,11 @@ export class StartComponent {
   private readonly orch = new InscribeMintOrchestrator({
     getUtxos: (address) => firstValueFrom(this.cat21.getUtxos(address)),
     scan: this.scanner,
-    // Where each inscription and cat sits on a coin the inscribe spends for its
-    // own sake (sat source, satpoint, padding). The scanner implements that
-    // read too. Cubes passes none of those coins (setContent carries only the
-    // body and the tip), so nothing here asks for a confirmation.
+    // Where each inscription and cat sits on a coin the inscribe spends, the
+    // funding coin included: the cube lands on that coin's first sat. The
+    // scanner implements that read too. What lands there and stays the
+    // wallet's own comes back as `landingInfo`; what would leave it, or what
+    // could not be read, as `assetConsentRequests` to confirm.
     catUtxoContent: this.scanner,
     // Commit and reveal go out as one package, dry-run first (SDK rule).
     transport: this.transport,
@@ -627,6 +629,7 @@ export class StartComponent {
     | { kind: 'warning'; cause: ExpertRequiredCause }
     | { kind: 'insufficient' }
     | { kind: 'scanning' }
+    | { kind: 'refused' }
   >(() => {
     const status = this.resolvedFundingStatus();
     switch (status) {
@@ -640,7 +643,9 @@ export class StartComponent {
         return { kind: 'warning', cause: expertRequiredCause(this.fundingRecommendation()) ?? 'unknown-content' };
       case 'insufficient': return { kind: 'insufficient' };
       case 'scanning': return { kind: 'scanning' };
-      case null: return { kind: 'scanning' };
+      // No status beside a refusal of the coin (`actionInputRefusal`): the
+      // refusal and its confirmations say why Mint is off, not a scan.
+      case null: return this.snap().actionInputRefusal ? { kind: 'refused' } : { kind: 'scanning' };
       // A widened InscribeFundingStatus is a compile error here rather than a
       // missing reason on a money screen.
       default: {
@@ -676,7 +681,7 @@ export class StartComponent {
     const coin = this.snap().resolvedFundingUtxo;
     if (panel.kind !== 'notice' || !coin) return null;
     return fundingNoticeView(
-      { bucket: coin.bucket, assets: coin.assets },
+      { bucket: coin.bucket, assets: coin.assets, landingCovered: coin.landingCovered },
       {
         runeEtchingTxid: this.runeEtchingTxid,
         topology: this.oneAddressWallet() ? 'one-address-for-everything' : 'separate-payment-address',
@@ -763,7 +768,47 @@ export class StartComponent {
   /** The cost on the button is being worked out again: the field's rate is not the SDK's yet, or its preview is stale. */
   protected readonly priceChecking = computed(() => !this.formSettled() || !this.previewUpToDate());
 
+  // ---------- Confirmations and landing information (SDK words) ----------
+
+  /**
+   * What the cube lands on where that stays the reader's own (a sat that
+   * already carries an inscription, a cat or a rare sat), one line each:
+   * information, never a warning and never a gate.
+   */
+  protected readonly landingInfo = computed(() => this.snap().landingInfo);
+
+  /** What would leave the wallet with this mint, one checkbox each. */
+  protected readonly consentRequests = computed(() => this.snap().assetConsentRequests);
+
+  /**
+   * The tokens the reader ticked. A tick holds for the request it was given
+   * for: `pruneConsentTicks` drops it once a settled preview no longer carries
+   * that token, so a request with a new token starts unticked. Never read
+   * from storage.
+   */
+  protected readonly consentTicks = signal<ReadonlySet<string>>(new Set());
+
+  /**
+   * The SDK's sentence for a refusal a confirmation lifts (a funding coin
+   * whose landing sat needs one, or a confirmation given for a request that
+   * has since changed), shown neutral directly above the checkboxes.
+   */
+  protected readonly consentIntro = computed(() => {
+    const refusal = this.snap().actionInputRefusal;
+    return refusal && isConsentRefusalCode(refusal.code) && this.consentRequests().length > 0 ? refusal.userMessage : null;
+  });
+
+  /** A refusal no checkbox can lift: its sentence is the reason the button is off. */
+  protected readonly refusalReason = computed(() => {
+    const refusal = this.snap().actionInputRefusal;
+    return refusal !== null && this.consentRequests().length === 0 ? refusal.userMessage : null;
+  });
+
+  /** A request about the coin paying for the cube, which a different coin avoids. */
+  protected readonly consentOnFunding = computed(() => this.consentRequests().some((r) => r.role === 'funding'));
+
   protected readonly canMint = computed(() =>
+    this.snap().assetConsentGiven &&
     this.walletReady() &&
     this.mintState() === 'ready' &&
     this.mintForm().valid() &&
@@ -906,7 +951,8 @@ export class StartComponent {
           },
           {
             feeRate: isRelayableFeeRate(rate) ? rate : null,
-            recommendation: { status: rec.status, recommended: rec.recommended ?? null },
+            // A recommendation the landing check refuses outright is never badged (`recommendedUsable`).
+            recommendation: { status: rec.status, recommended: this.snap().recommendedUsable ? (rec.recommended ?? null) : null },
             pickedOutpoint: eff ? outpointKey(eff) : null,
             fee: fees.find((f) => f.txid === row.utxo.txid && f.vout === row.utxo.vout) ?? null,
             runeEtchingTxid: this.runeEtchingTxid,
@@ -1061,6 +1107,21 @@ export class StartComponent {
     // immediately + on every change; the returned unsubscribe fn ties to the
     // component lifetime.
     this.destroyRef.onDestroy(this.orch.subscribe((s) => this.snap.set(s)));
+
+    // A tick binds to its request's token. Once a preview has settled, a tick
+    // whose token it no longer carries is dropped, so the confirmation the
+    // SDK holds and the boxes the reader sees stay the same set. A preview
+    // still computing is skipped: its interim empty list would drop the tick
+    // the reader just gave.
+    effect(() => {
+      const s = this.snap();
+      if (!s.previewUpToDate) return;
+      const live = new Set(s.assetConsentRequests.map((r) => r.token));
+      const ticks = untracked(this.consentTicks);
+      const kept = [...ticks].filter((t) => live.has(t));
+      if (kept.length === ticks.size) return;
+      this.applyConsentTicks(new Set(kept));
+    });
 
     // Push the connected wallet into the orchestrator. The plain-class
     // orchestrator has no WalletService dep, so the consumer drives it:
@@ -1553,6 +1614,25 @@ export class StartComponent {
   protected isPicked(row: PickerRow): boolean {
     const eff = this.effectiveFundingUtxo();
     return !!eff && eff.txid === row.utxo.txid && eff.vout === row.utxo.vout;
+  }
+
+  /** The reader ticks or unticks the checkbox of one request. */
+  toggleConsent(token: string, checked: boolean): void {
+    const next = new Set(this.consentTicks());
+    if (checked) next.add(token);
+    else next.delete(token);
+    this.applyConsentTicks(next);
+  }
+
+  private applyConsentTicks(ticks: ReadonlySet<string>): void {
+    this.consentTicks.set(ticks);
+    this.orch.setAssetConsents([...ticks].map((token) => ({ token })));
+  }
+
+  /** Back from a coin whose landing sat needs a confirmation: drop the pick, the SDK recommends again. */
+  chooseAnotherCoin(): void {
+    this.coinListOpen.set(true);
+    this.orch.setSelectedUtxo(null);
   }
 
   /** Expert-mode manual funding pick from the picker. */

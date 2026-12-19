@@ -4,8 +4,8 @@
  *         Cat21Service, UtxoContentScanner and WalletService (ordpool-sdk, constructed as in
  *         app.config.ts), FundingExpertRequired rendered through TestBed
  * Faked:  fetch -> the esplora UTXO list (electrsConfirmedUtxoFixture, ordpool-sdk/testing), the fee estimate (preciseFeesFixture, ordpool-sdk
- *         /testing) and both ord `/output` answers (inscribedOutputFixture,
- *         notIndexedOutputFixture, ordpool-sdk); WalletService storage -> an in-memory map
+ *         /testing) and both ord `/output` answers (notIndexedOutputFixture, cleanOutputFixture, and
+ *         for an inscription off the coin's first sat builtCoinAnswers with routesForCoinAnswers for each asset's `/inscription` answer, ordpool-sdk); WalletService storage -> an in-memory map
  *         holding a persisted watch-only identity; environment -> the real one with loopback
  *         hosts, a regtest network and tip, and no cubes index or archive (vi.mock spreading
  *         vi.importActual); SideImageProbeService -> every side renders (the browser image
@@ -55,6 +55,8 @@ vi.mock('../../environments/environment', async () => {
 });
 
 import {
+  builtCoinAnswers,
+  CapturedCoinAnswers,
   Cat21SdkConfig,
   Cat21Service,
   cleanOutputFixture,
@@ -64,12 +66,12 @@ import {
   InscribeBroadcastTransport,
   InscribeMintOrchestrator,
   InscribeSnapshot,
-  inscribedOutputFixture,
   KnownOrdinalWalletType,
   LAST_CONNECTED_WALLET,
   Network,
   notIndexedOutputFixture,
   OutputFixture,
+  routesForCoinAnswers,
   shortenIdentifier,
   toScureNetwork,
   TxnOutput,
@@ -116,6 +118,11 @@ const VALID_SIDE = `${'a'.repeat(64)}i0`;
 /** The inscription the coin under test carries, passed to the fixture by name. */
 const COIN_INSCRIPTION = `${'b'.repeat(64)}i0`;
 
+/** COIN carrying COIN_INSCRIPTION off its first sat, which the new inscription goes onto (`builtCoinAnswers`, ordpool-sdk). */
+function inscribedCoin(): CapturedCoinAnswers {
+  return builtCoinAnswers({ outpoint: COIN_OUTPOINT, value: COIN.value, inscriptions: [{ id: COIN_INSCRIPTION, offset: 1_000 }] });
+}
+
 /** A Response the SDK's fetch helpers read: status plus a JSON body. */
 function json(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -126,9 +133,14 @@ function json(body: unknown): Response {
  * the two ord `/output` answers for the one coin. Anything else is a request
  * this spec did not expect and fails loudly rather than hanging.
  */
-function stubNetwork(payment: string, output: OutputFixture): void {
+function stubNetwork(payment: string, output: OutputFixture | CapturedCoinAnswers): void {
+  // A built coin also answers each of its assets' `/inscription` lookups.
+  const routes = 'ordInscriptions' in output
+    ? routesForCoinAnswers(output, { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl })
+    : {};
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
+    if (url in routes) return json(routes[url]);
     if (url === `${environment.mempoolApiUrl}/api/address/${payment}/utxo`) return json([COIN]);
     if (url === `${environment.mempoolApiUrl}/api/v1/fees/precise`) return json(preciseFeesFixture());
     if (url === `${environment.ordApiUrl}/output/${COIN_OUTPOINT}`) return json(output.ord);
@@ -286,7 +298,7 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
     let component: StartView;
 
     beforeEach(async () => {
-      stubNetwork(ONE_ADDRESS.payment, inscribedOutputFixture(COIN_INSCRIPTION));
+      stubNetwork(ONE_ADDRESS.payment, inscribedCoin());
       component = startComponent(ONE_ADDRESS);
       await settledRecommendation(component);
     });
@@ -357,7 +369,7 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
     let component: StartView;
 
     beforeEach(async () => {
-      stubNetwork(SEPARATE.payment, inscribedOutputFixture(COIN_INSCRIPTION));
+      stubNetwork(SEPARATE.payment, inscribedCoin());
       component = startComponent(SEPARATE);
       const unusedTransport: InscribeBroadcastTransport = {
         testPackage: async () => { throw new Error('unexpected testPackage'); },
@@ -425,7 +437,7 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
     let component: StartView;
 
     beforeEach(async () => {
-      stubNetwork(SEPARATE.payment, inscribedOutputFixture(COIN_INSCRIPTION));
+      stubNetwork(SEPARATE.payment, inscribedCoin());
       component = startComponent(SEPARATE);
       await settledRecommendation(component);
     });

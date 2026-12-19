@@ -5,8 +5,8 @@
  *         UtxoContentScanner and WalletService (ordpool-sdk, constructed as in app.config.ts)
  * Faked:  fetch -> the esplora UTXO list (electrsConfirmedUtxoFixture, ordpool-sdk/testing), the
  *         fee estimate (preciseFeesFixture, ordpool-sdk/testing), both ord `/output` answers per
- *         coin (inscribedOutputFixture, catOutputFixture, runeOutputFixture, rareSatOutputFixture,
- *         cleanOutputFixture, ordpool-sdk) and cat21-ord's cat number; WalletService storage ->
+ *         coin (runeOutputFixture, rareSatOutputFixture, cleanOutputFixture, notIndexedOutputFixture,
+ *         and for an inscription or a cat off the coin's first sat builtCoinAnswers with routesForCoinAnswers for each asset's `/inscription` answer, ordpool-sdk); WalletService storage ->
  *         an in-memory map holding a persisted watch-only identity; environment -> the real one
  *         with loopback hosts, a regtest network and tip, and no cubes index or archive
  *         (vi.mock spreading vi.importActual); SideImageProbeService -> every side renders;
@@ -68,18 +68,21 @@ vi.mock('../../environments/environment', async () => {
 import {
   Cat21SdkConfig,
   Cat21Service,
-  catOutputFixture,
   cat21OrdKeyOfCat,
   cleanOutputFixture,
   getDummyKeypair,
-  inscribedOutputFixture,
+  catWithInscriptionAt1000CoinAnswers,
+  CapturedCoinAnswers,
+  inscribedAt0CoinAnswers,
   KnownOrdinalWalletType,
+  builtCoinAnswers,
   LAST_CONNECTED_WALLET,
   Network,
   notIndexedOutputFixture,
   OutputFixture,
   parseCatId,
   rareSatOutputFixture,
+  routesForCoinAnswers,
   runeOutputFixture,
   toScureNetwork,
   TxnOutput,
@@ -126,9 +129,19 @@ function json(body: unknown): Response {
  * The network as the SDK sees it: the wallet's coins at the payment address
  * (by default the one `COIN`), the fee estimate, both ord `/output` answers for
  * each coin and cat21-ord's cat number. `content` is one answer for `COIN`, or
- * one per outpoint. Anything else fails loudly rather than hanging.
+ * one per outpoint. `routes` is a captured URL to answer table served as is
+ * (`routesForCoinAnswers`, ordpool-sdk); a URL in `failAfterFirst` answers once,
+ * then 503 on every later request, as an ord that goes down mid-session does.
+ * Anything else fails loudly rather than hanging.
  */
-function stubNetwork(payment: string, content: OutputFixture | Record<string, OutputFixture>, coins: TxnOutput[] = [COIN]): void {
+function stubNetwork(
+  payment: string,
+  content: OutputFixture | Record<string, OutputFixture>,
+  coins: TxnOutput[] = [COIN],
+  routes: Record<string, unknown> = {},
+  failAfterFirst: readonly string[] = [],
+): void {
+  const answered = new Set<string>();
   const byOutpoint: Record<string, OutputFixture> = 'ord' in content && 'cat21Ord' in content
     ? { [outpoint(COIN)]: content as OutputFixture }
     : content as Record<string, OutputFixture>;
@@ -136,6 +149,11 @@ function stubNetwork(payment: string, content: OutputFixture | Record<string, Ou
     const url = String(input);
     if (url === `${environment.mempoolApiUrl}/api/address/${payment}/utxo`) return json(coins);
     if (url === `${environment.mempoolApiUrl}/api/v1/fees/precise`) return json(preciseFeesFixture());
+    if (failAfterFirst.includes(url)) {
+      if (answered.has(url)) return new Response('Service Unavailable', { status: 503 });
+      answered.add(url);
+    }
+    if (url in routes) return json(routes[url]);
     if (url === `${environment.cat21OrdApiUrl}/inscription/${cat21OrdKeyOfCat(CAT)}`) {
       return json({ id: cat21OrdKeyOfCat(CAT), number: CAT_NUMBER });
     }
@@ -145,6 +163,33 @@ function stubNetwork(payment: string, content: OutputFixture | Record<string, Ou
     }
     throw new Error(`unexpected request in spec: ${url}`);
   }));
+}
+
+/** Where a built coin's asset sits: off its first sat, which the new inscription goes onto, so the notice names it. */
+const OFF_LANDING = 1_000;
+
+/** `COIN` built with the given assets off its first sat (`builtCoinAnswers`, ordpool-sdk). */
+function builtCoin(assets: Pick<Parameters<typeof builtCoinAnswers>[0], 'inscriptions' | 'cats'>): CapturedCoinAnswers {
+  return builtCoinAnswers({ outpoint: outpoint(COIN), value: COIN.value, ...assets });
+}
+
+/** `stubNetwork` for `COIN` alone; a built coin also answers its assets' `/inscription` lookups. */
+function stubCoin(payment: string, content: OutputFixture | CapturedCoinAnswers): void {
+  if (!('ordInscriptions' in content)) return stubNetwork(payment, content);
+  const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl };
+  stubNetwork(payment, content as unknown as OutputFixture, [COIN], routesForCoinAnswers(content, urls));
+}
+
+/** Waits for the one checkbox the SDK asks for after a pick and ticks it. */
+async function tickOnlyConsent(el: HTMLElement): Promise<void> {
+  const box = await vi.waitFor(() => {
+    TestBed.tick();
+    const found = el.querySelector<HTMLInputElement>('[data-testid="mint-consent-input-0"]');
+    if (!found) throw new Error('no confirmation after the pick');
+    return found;
+  }, { timeout: 10_000, interval: 50 });
+  expect(el.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
+  box.click();
 }
 
 function storageWith(identity: { ordinals: string; payment: string }) {
@@ -170,6 +215,8 @@ interface StartDriver {
   priceChecking(): boolean;
   effectiveFundingUtxo(): TxnOutput | null;
   fundingExpertRequired(): boolean;
+  landingInfo(): string[];
+  consentRequests(): { token: string; outpoint: string; statements: string[] }[];
   startCheckout(): void;
   mintFormData: { update(fn: (v: Record<string, unknown>) => Record<string, unknown>): void };
 }
@@ -182,6 +229,7 @@ interface StartDriver {
 async function renderedCheckout(
   identity: { ordinals: string; payment: string },
   rarePalindromes: 'on' | 'off' = 'off',
+  feeRate = 10,
 ): Promise<HTMLElement> {
   const config: Cat21SdkConfig = {
     mempoolApiUrl: environment.mempoolApiUrl,
@@ -216,7 +264,7 @@ async function renderedCheckout(
     ...v,
     inscriptionId1: VALID_SIDE, inscriptionId2: VALID_SIDE, inscriptionId3: VALID_SIDE,
     inscriptionId4: VALID_SIDE, inscriptionId5: VALID_SIDE, inscriptionId6: VALID_SIDE,
-    feeRate: 10,
+    feeRate,
   }));
   fixture.detectChanges();
   component.startCheckout();
@@ -228,14 +276,20 @@ async function renderedCheckout(
     if (!component.walletReady()) throw new Error('wallet not restored yet');
     if (component.priceChecking()) throw new Error('price still being computed');
     // Settled: either a coin resolved for the spend, or the SDK blocked on purpose.
-    if (component.effectiveFundingUtxo() === null && !component.fundingExpertRequired()) {
+    // or the SDK refused the coin, with or without a request to confirm.
+    if (component.effectiveFundingUtxo() === null && !component.fundingExpertRequired()
+      && !el.querySelector('[data-testid="mint-refusal"], [data-testid="mint-consents"]')) {
       throw new Error('funding not resolved yet');
     }
     if (!el.querySelector('[data-testid="mint-btn"]')) throw new Error('no Mint button yet');
   }, { timeout: 20_000, interval: 50 });
   fixture.detectChanges();
+  rendered = { component, fixture };
   return fixture.nativeElement as HTMLElement;
 }
+
+/** The component and fixture of the last `renderedCheckout`, for a test that changes the form afterwards. */
+let rendered: { component: StartDriver; fixture: ComponentFixture<StartComponent> } | null = null;
 
 /**
  * The component templates under `src/app`, by file name. The Angular builder
@@ -336,15 +390,15 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
   });
 
   describe('a wallet with a separate payment address: a notice, and Mint stays enabled', () => {
-    const cases: { name: string; content: () => OutputFixture; names: (lines: Element[]) => void }[] = [
+    const cases: { name: string; content: () => OutputFixture | CapturedCoinAnswers; names: (lines: Element[]) => void }[] = [
       {
         name: 'an inscription, by its id',
-        content: () => inscribedOutputFixture(INSCRIPTION),
+        content: () => builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: OFF_LANDING }] }),
         names: (lines) => expect(lines.map((l) => l.getAttribute('title'))).toEqual([INSCRIPTION]),
       },
       {
         name: 'a cat, by its number',
-        content: () => catOutputFixture(CAT),
+        content: () => builtCoin({ cats: [{ key: cat21OrdKeyOfCat(CAT), number: CAT_NUMBER, offset: OFF_LANDING }] }),
         names: (lines) => expect(lines.map(lineText)).toEqual([`Cat #${CAT_NUMBER}`]),
       },
       {
@@ -363,7 +417,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
 
     for (const c of cases) {
       it(`names ${c.name}`, async () => {
-        stubNetwork(SEPARATE.payment, c.content());
+        stubCoin(SEPARATE.payment, c.content());
         const el = await renderedCheckout(SEPARATE);
 
         const notice = el.querySelector('[data-testid="mint-asset-notice"]');
@@ -382,7 +436,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
   });
 
   it('a wallet with one address for everything: the warning names the inscription, and Mint is disabled', async () => {
-    stubNetwork(ONE_ADDRESS.payment, inscribedOutputFixture(INSCRIPTION));
+    stubCoin(ONE_ADDRESS.payment, builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: OFF_LANDING }] }));
     const el = await renderedCheckout(ONE_ADDRESS);
 
     const warning = el.querySelector('[data-testid="mint-expert-required"]');
@@ -406,10 +460,12 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
     const radio = el.querySelector<HTMLInputElement>('[data-testid="mint-expert-pick-0"]');
     expect(radio).not.toBeNull();
     radio?.click();
+    // The pick asks for the SDK's confirmation first; once it is given the coin is spent behind the notice.
+    await tickOnlyConsent(el);
     const notice = await vi.waitFor(() => {
       TestBed.tick();
       const found = el.querySelector('[data-testid="mint-asset-notice"]');
-      if (!found) throw new Error('no notice after the pick');
+      if (!found) throw new Error('no notice after the confirmation');
       return found;
     }, { timeout: 10_000, interval: 50 });
 
@@ -443,14 +499,14 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
 
   describe('a coin with a found inscription whose full ord could not say about runes (runes: null)', () => {
     /** The captured inscription answer with the rune index's answer missing: content only partly known. */
-    function partlyChecked(): OutputFixture {
-      const f = inscribedOutputFixture(INSCRIPTION);
-      return { ord: { ...f.ord, runes: null } as unknown as OutputFixture['ord'], cat21Ord: f.cat21Ord };
+    function partlyChecked(): CapturedCoinAnswers {
+      const f = builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: OFF_LANDING }] });
+      return { ...f, ord: { ...f.ord, runes: null } };
     }
     const INCOMPLETE = 'Other content on this coin could not be checked';
 
     it('is not spent on its own: Mint is disabled and its card names the inscription and what stays unknown', async () => {
-      stubNetwork(SEPARATE.payment, partlyChecked());
+      stubCoin(SEPARATE.payment, partlyChecked());
       const el = await renderedCheckout(SEPARATE);
 
       expect(mintButton(el)?.disabled).toBe(true);
@@ -461,13 +517,14 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
     });
 
     it('picked explicitly: the notice says it could not be checked, names the inscription and the unknown rest, above Mint', async () => {
-      stubNetwork(SEPARATE.payment, partlyChecked());
+      stubCoin(SEPARATE.payment, partlyChecked());
       const el = await renderedCheckout(SEPARATE);
       el.querySelector<HTMLInputElement>('[data-testid="mint-expert-pick-0"]')?.click();
+      await tickOnlyConsent(el);
       const notice = await vi.waitFor(() => {
         TestBed.tick();
         const found = el.querySelector('[data-testid="mint-asset-notice"]');
-        if (!found) throw new Error('no notice after the pick');
+        if (!found) throw new Error('no notice after the confirmation');
         return found;
       }, { timeout: 10_000, interval: 50 });
 
@@ -490,11 +547,18 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
     const small = electrsConfirmedUtxoFixture({ txid: 'd'.repeat(64), vout: 0, value: 40_000 });
     const big = electrsConfirmedUtxoFixture({ txid: 'e'.repeat(64), vout: 1, value: 300_000 });
     const mid = electrsConfirmedUtxoFixture({ txid: 'f'.repeat(64), vout: 2, value: 100_000 });
-    stubNetwork(ONE_ADDRESS.payment, {
-      [outpoint(small)]: inscribedOutputFixture(`${'4'.repeat(64)}i0`),
-      [outpoint(big)]: inscribedOutputFixture(`${'5'.repeat(64)}i0`),
-      [outpoint(mid)]: inscribedOutputFixture(`${'6'.repeat(64)}i0`),
-    }, [small, big, mid]);
+    // Each coin carries an inscription off its first sat, with both ords' answers.
+    const coins = [[small, '4'], [big, '5'], [mid, '6']] as const;
+    const built = coins.map(([coin, digit]) => builtCoinAnswers({
+      outpoint: outpoint(coin), value: coin.value, inscriptions: [{ id: `${digit.repeat(64)}i0`, offset: OFF_LANDING }],
+    }));
+    const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl };
+    stubNetwork(
+      ONE_ADDRESS.payment,
+      Object.fromEntries(built.map((b) => [b.outpoint, b as unknown as OutputFixture])),
+      [small, big, mid],
+      Object.assign({}, ...built.map((b) => routesForCoinAnswers(b, urls))),
+    );
     const el = await renderedCheckout(ONE_ADDRESS);
 
     const values = [0, 1, 2].map((i) => lineText(el.querySelector(`[data-testid="mint-row-value-${i}"]`) ?? el));
@@ -524,7 +588,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
 
   describe('the recommendation badge', () => {
     it('a coin with assets the SDK resolves to (asset-notice) reads "Best fit", never "Recommended"', async () => {
-      stubNetwork(SEPARATE.payment, inscribedOutputFixture(INSCRIPTION));
+      stubCoin(SEPARATE.payment, builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: OFF_LANDING }] }));
       const el = await renderedCheckout(SEPARATE);
       await openCoinList(el);
 
@@ -583,5 +647,246 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
     expect(el.querySelector('[data-testid="mint-asset-notice"]')).toBeNull();
     expect(el.querySelector('[data-testid="mint-expert-required"]')).toBeNull();
     expect(mintButton(el)?.disabled).toBe(false);
+  });
+
+  /**
+   * What lands on the coin's first sat and stays the reader's is an info line
+   * without a checkbox; what would leave the wallet, or what could not be
+   * read, is a checkbox labelled with the SDK's statements, and Mint waits
+   * for every box. The coins come from captured answers of both ords
+   * (`routesForCoinAnswers`, ordpool-sdk), so the SDK reads each asset's real
+   * position.
+   */
+  describe('confirmations and landing info, read from the DOM', () => {
+    const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl };
+
+    /** The captured coin as the wallet's only coin, served with both ords' answers. */
+    function stubCapturedCoin(payment: string, answers: CapturedCoinAnswers): void {
+      const [txid, vout] = answers.outpoint.split(':');
+      const coin = electrsConfirmedUtxoFixture({ txid, vout: Number(vout), value: Number(answers.ord['value']) });
+      stubNetwork(payment, {}, [coin], routesForCoinAnswers(answers, urls));
+    }
+
+    /** Picks the one coin offered on a one-address wallet and waits for the SDK's answer to that pick. */
+    async function pickOnlyCoin(el: HTMLElement, settled: string): Promise<void> {
+      const radio = el.querySelector<HTMLInputElement>('[data-testid="mint-expert-pick-0"]');
+      expect(radio).not.toBeNull();
+      radio?.click();
+      await vi.waitFor(() => {
+        TestBed.tick();
+        if (!el.querySelector(`[data-testid="${settled}"]`)) throw new Error(`no ${settled} after the pick`);
+      }, { timeout: 10_000, interval: 50 });
+    }
+
+    const checkboxes = (el: HTMLElement) => [...el.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+
+    const infoCases: { name: string; answers: () => CapturedCoinAnswers; line: string; covered: string }[] = [
+      {
+        name: 'an inscription on the coin\'s first sat',
+        answers: inscribedAt0CoinAnswers,
+        line: 'The new inscription is inscribed on a sat that already carries Inscription 192146ab…0c6da7i0. Both stay yours.',
+        covered: 'Inscription 192146ab…0c6da7i0',
+      },
+      {
+        name: 'a cat on the coin\'s first sat',
+        answers: catWithInscriptionAt1000CoinAnswers,
+        line: 'The new inscription is inscribed on the sat of Cat #0. Cat #0 is not lost: it stays yours '
+          + 'and now also carries the new inscription.',
+        covered: 'Cat #0',
+      },
+    ];
+
+    for (const c of infoCases) {
+      it(`one address, ${c.name}: an info line in the SDK's words, no checkbox, Mint enabled`, async () => {
+        stubCapturedCoin(ONE_ADDRESS.payment, c.answers());
+        const el = await renderedCheckout(ONE_ADDRESS, 'off', 1);
+        await pickOnlyCoin(el, 'mint-landing-info');
+
+        const info = el.querySelector('[data-testid="mint-landing-info"]');
+        const button = mintButton(el);
+        expect(info).not.toBeNull();
+        expect(button).not.toBeNull();
+        if (!info || !button) return;
+        const lines = [...info.querySelectorAll('[data-testid="mint-landing-info-line"]')].map(lineText);
+        expect(lines).toEqual([c.line]);
+        expect(lines).toEqual(rendered?.component.landingInfo());
+        // What the info line tells is never also a line of the funding notice.
+        const noticeItems = [...el.querySelectorAll('[data-testid="mint-asset-notice-item"]')].map(lineText);
+        expect(noticeItems).not.toContain(c.covered);
+        // Information, not a warning: no checkbox, no alert, Mint goes ahead.
+        expect(el.querySelector('[data-testid="mint-consents"]')).toBeNull();
+        expect(checkboxes(el)).toEqual([]);
+        expect(info.closest('[role="alert"], .text-danger')).toBeNull();
+        expect(el.querySelector('[data-testid="mint-refusal"]')).toBeNull();
+        expect(before(info, button)).toBe(true);
+        expect(info.contains(button)).toBe(false);
+        expect(button.disabled).toBe(false);
+      });
+    }
+
+    it('a separate payment address, an inscription on the first sat: the same info line, without a pick', async () => {
+      stubCapturedCoin(SEPARATE.payment, inscribedAt0CoinAnswers());
+      const el = await renderedCheckout(SEPARATE, 'off', 1);
+
+      const lines = [...el.querySelectorAll('[data-testid="mint-landing-info-line"]')].map(lineText);
+      expect(lines).toEqual([infoCases[0].line]);
+      expect(checkboxes(el)).toEqual([]);
+      expect(mintButton(el)?.disabled).toBe(false);
+    });
+
+    it('the scan names an inscription, ord cannot say on which sat: the SDK\'s intro and statement, one unticked box, Mint disabled', async () => {
+      // The scan reads the coin's `/output` and names the inscription; by the
+      // read of the sat the new inscription goes onto, ord no longer answers.
+      const coin = builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: OFF_LANDING }] });
+      const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl };
+      stubNetwork(SEPARATE.payment, coin as unknown as OutputFixture, [COIN], routesForCoinAnswers(coin, urls), [`${environment.ordApiUrl}/output/${outpoint(COIN)}`]);
+      const el = await renderedCheckout(SEPARATE);
+      await vi.waitFor(() => {
+        TestBed.tick();
+        if (!el.querySelector('[data-testid="mint-consents"]')) throw new Error('no confirmation yet');
+      }, { timeout: 10_000, interval: 50 });
+
+      const introLine = el.querySelector('[data-testid="mint-consent-intro"]');
+      const box = el.querySelector<HTMLInputElement>('[data-testid="mint-consent-input-0"]');
+      expect(introLine).not.toBeNull();
+      expect(box).not.toBeNull();
+      if (!introLine || !box) return;
+      expect(lineText(introLine)).toBe(`The coin paying for this inscription carries Inscription ${INSCRIPTION.slice(0, 8)}…${INSCRIPTION.slice(-8)}, `
+        + 'but on which of its sats could not be checked. Confirm it below to use this coin.');
+      const statements = [...el.querySelectorAll('[data-testid="mint-consent-statement"]')].map(lineText);
+      expect(statements).toEqual(rendered?.component.consentRequests()[0]?.statements);
+      expect(statements).toHaveLength(1);
+      expect(statements[0]).toMatch(new RegExp(`^I know that this coin carries Inscription ${INSCRIPTION}, but not on which of its sats, `
+        + 'so the new inscription may go onto it, and it goes to '));
+      expect(checkboxes(el)).toEqual([box]);
+      expect(box.checked).toBe(false);
+      expect(el.querySelector('[data-testid="mint-refusal"]')).toBeNull();
+      expect(mintButton(el)?.disabled).toBe(true);
+    });
+
+    describe('a coin whose contents could not be checked, picked explicitly', () => {
+      /** The unchecked coin picked, with its request open. */
+      async function pickedUnchecked(): Promise<HTMLElement> {
+        stubNetwork(SEPARATE.payment, notIndexedOutputFixture());
+        const el = await renderedCheckout(SEPARATE);
+        await pickOnlyCoin(el, 'mint-consents');
+        return el;
+      }
+
+      const intro = 'The coin paying for this inscription could not be checked for what sits on the sat '
+        + 'the new inscription goes onto. Confirm it below to use this coin.';
+
+      it('one unticked checkbox, labelled with the SDK\'s statements, under the SDK\'s intro line, above Mint', async () => {
+        const el = await pickedUnchecked();
+
+        const consents = el.querySelector('[data-testid="mint-consents"]');
+        const introLine = el.querySelector('[data-testid="mint-consent-intro"]');
+        const box = el.querySelector<HTMLInputElement>('[data-testid="mint-consent-input-0"]');
+        const button = mintButton(el);
+        expect(consents).not.toBeNull();
+        expect(introLine).not.toBeNull();
+        expect(box).not.toBeNull();
+        expect(button).not.toBeNull();
+        if (!consents || !introLine || !box || !button) return;
+
+        expect(lineText(introLine)).toBe(intro);
+        expect(checkboxes(el)).toEqual([box]);
+        expect(box.checked).toBe(false);
+        const statements = [...consents.querySelectorAll('[data-testid="mint-consent-statement"]')].map(lineText);
+        expect(statements).toEqual([
+          'I know that the contents of this coin could not be checked, and whatever is on it goes to an address '
+          + `that is not yours (${environment.haushoppeTipAddress}) and the miner as fee, where it is lost.`,
+        ]);
+        expect(statements).toEqual(rendered?.component.consentRequests()[0]?.statements);
+        // The label belongs to the box: a click on the words ticks it.
+        expect(box.closest('.form-check')?.querySelector(`label[for="${box.id}"]`)).not.toBeNull();
+        // The intro is the one refusal sentence shown; no second one competes with it.
+        expect(el.querySelector('[data-testid="mint-refusal"]')).toBeNull();
+        expect(before(introLine, box)).toBe(true);
+        expect(before(consents, button)).toBe(true);
+        expect(button.disabled).toBe(true);
+      });
+
+      it('Mint follows the box: enabled once ticked, disabled again once unticked', async () => {
+        const el = await pickedUnchecked();
+        const box = el.querySelector<HTMLInputElement>('[data-testid="mint-consent-input-0"]');
+        expect(box).not.toBeNull();
+        if (!box) return;
+
+        box.click();
+        await vi.waitFor(() => {
+          TestBed.tick();
+          if (mintButton(el)?.disabled !== false) throw new Error('Mint still disabled after the tick');
+        }, { timeout: 10_000, interval: 50 });
+        expect(box.checked).toBe(true);
+
+        box.click();
+        await vi.waitFor(() => {
+          TestBed.tick();
+          if (mintButton(el)?.disabled !== true) throw new Error('Mint still enabled after the untick');
+        }, { timeout: 10_000, interval: 50 });
+        expect(box.checked).toBe(false);
+      });
+
+      it('a box ticked for one coin is dropped once another coin is picked, so coming back asks again', async () => {
+        const other = electrsConfirmedUtxoFixture({ txid: 'e'.repeat(64), vout: 0, value: 40_000 });
+        stubNetwork(SEPARATE.payment, {
+          [outpoint(COIN)]: notIndexedOutputFixture(),
+          [outpoint(other)]: notIndexedOutputFixture(),
+        }, [COIN, other]);
+        const el = await renderedCheckout(SEPARATE);
+        const component = rendered?.component;
+        expect(component).toBeDefined();
+        if (!component) return;
+
+        const pick = async (op: string) => {
+          const radio = el.querySelector(`[data-outpoint="${op}"]`)
+            ?.querySelector<HTMLInputElement>('[data-testid^="mint-expert-pick-"]');
+          expect(radio).toBeDefined();
+          radio?.click();
+          await vi.waitFor(() => {
+            TestBed.tick();
+            if (component.effectiveFundingUtxo() !== null) throw new Error('a refused pick resolves no coin');
+            const req = component.consentRequests()[0];
+            if (req?.outpoint !== op || !el.querySelector('[data-testid="mint-consent-input-0"]')) {
+              throw new Error(`no request for ${op} yet`);
+            }
+          }, { timeout: 10_000, interval: 50 });
+          return component.consentRequests()[0]?.token;
+        };
+        const tick = async () => {
+          el.querySelector<HTMLInputElement>('[data-testid="mint-consent-input-0"]')?.click();
+          await vi.waitFor(() => {
+            TestBed.tick();
+            if (mintButton(el)?.disabled !== false) throw new Error('Mint still disabled after the tick');
+          }, { timeout: 10_000, interval: 50 });
+        };
+
+        const first = await pick(outpoint(COIN));
+        await tick();
+        const second = await pick(outpoint(other));
+        expect(second).not.toBe(first);
+        expect(el.querySelector<HTMLInputElement>('[data-testid="mint-consent-input-0"]')?.checked).toBe(false);
+        expect(mintButton(el)?.disabled).toBe(true);
+
+        const again = await pick(outpoint(COIN));
+        expect(again).toBe(first);
+        expect(el.querySelector<HTMLInputElement>('[data-testid="mint-consent-input-0"]')?.checked).toBe(false);
+        expect(mintButton(el)?.disabled).toBe(true);
+      });
+
+      it('"Choose another coin" drops the pick and opens the coin list', async () => {
+        const el = await pickedUnchecked();
+        el.querySelector<HTMLButtonElement>('[data-testid="mint-consent-choose"]')?.click();
+        await vi.waitFor(() => {
+          TestBed.tick();
+          if (el.querySelector('[data-testid="mint-consents"]')) throw new Error('request still open');
+          if (!el.querySelector('[data-testid="mint-coin-list"]')) throw new Error('coin list not open');
+        }, { timeout: 10_000, interval: 50 });
+
+        expect(rendered?.component.effectiveFundingUtxo()).toBeNull();
+        expect(mintButton(el)?.disabled).toBe(true);
+      });
+    });
   });
 });

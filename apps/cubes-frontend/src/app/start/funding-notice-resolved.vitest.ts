@@ -5,7 +5,8 @@
  *         app.config.ts)
  * Faked:  fetch -> the esplora UTXO list (electrsConfirmedUtxoFixture, ordpool-sdk/testing), the
  *         fee estimate (preciseFeesFixture, ordpool-sdk/testing) and the two ord `/output`
- *         answers per coin (inscribedOutputFixture, cleanOutputFixture, ordpool-sdk);
+ *         answers per coin (cleanOutputFixture, runeOutputFixture, and for an inscription or a cat
+ *         off the coin's first sat builtCoinAnswers with routesForCoinAnswers for each asset's `/inscription` answer, ordpool-sdk);
  *         WalletService storage -> an in-memory map holding a persisted watch-only identity;
  *         environment -> the real one with loopback hosts, a regtest network and tip, and no
  *         cubes index or archive (vi.mock spreading vi.importActual); SideImageProbeService ->
@@ -50,17 +51,19 @@ vi.mock('../../environments/environment', async () => {
 });
 
 import {
+  BUILT_COIN_FIRST_SAT,
+  builtCoinAnswers,
   Cat21SdkConfig,
+  CapturedCoinAnswers,
+  CatId,
   CoinCardView,
   FundingNoticeView,
   runeOutputFixture,
   Cat21Service,
-  catOutputFixture,
   cat21OrdKeyOfCat,
   cleanOutputFixture,
   ExpertRequiredCause,
   getDummyKeypair,
-  inscribedOutputFixture,
   InscribeMintOrchestrator,
   InscribeSnapshot,
   KnownOrdinalWalletType,
@@ -69,6 +72,7 @@ import {
   parseCatId,
   OutputFixture,
   RARE_SAT_MAX_RANGES,
+  routesForCoinAnswers,
   toScureNetwork,
   TxnOutput,
   UtxoContentScanner,
@@ -107,6 +111,17 @@ const VALID_SIDE = `${'a'.repeat(64)}i0`;
 const outpoint = (u: TxnOutput) => `${u.txid}:${u.vout}`;
 
 /**
+ * Where the assets of a built coin sit: off its first sat, which the new
+ * inscription goes onto, so they leave with the coin and the notice names them.
+ */
+const OFF_LANDING = 1_000;
+
+/** `coin` carrying one ord inscription off its first sat, with both ords' answers. */
+function inscribedOffLanding(coin: TxnOutput, inscriptionId: string): CapturedCoinAnswers {
+  return builtCoinAnswers({ outpoint: outpoint(coin), value: coin.value, inscriptions: [{ id: inscriptionId, offset: OFF_LANDING }] });
+}
+
+/**
  * A coin whose sat ranges are too many for the rare-sat check to run, built
  * from the clean fixture so every other field stays what the classifier
  * expects. Above `RARE_SAT_MAX_RANGES` the rarity is UNKNOWN, never common, so
@@ -136,7 +151,7 @@ function json(body: unknown): Response {
  */
 function stubNetwork(
   payment: string,
-  content: { small: OutputFixture; big: OutputFixture },
+  content: { small: OutputFixture | CapturedCoinAnswers; big: OutputFixture | CapturedCoinAnswers },
   holdScan?: Promise<void>,
   catNumbers: Record<string, number | 'fail'> = {},
 ): { coins: TxnOutput[] } {
@@ -154,6 +169,12 @@ function stubNetwork(
           ? new Response('not found', { status: 404 })
           : json({ id: catId, number: answer });
       }
+    }
+    // A built coin also answers each of its assets' `/inscription` lookups.
+    for (const fixture of [content.small, content.big]) {
+      if (!('ordInscriptions' in fixture)) continue;
+      const routes = routesForCoinAnswers(fixture, { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl });
+      if (url in routes) return json(routes[url]);
     }
     if (url === `${environment.ordApiUrl}/output/${outpoint(SMALL)}`) return json(content.small.ord);
     if (url === `${environment.cat21OrdApiUrl}/output/${outpoint(SMALL)}`) return json(content.small.cat21Ord);
@@ -197,6 +218,7 @@ interface StartView {
   orch: InscribeMintOrchestrator;
   mint(): Promise<void>;
   fundingReconfirm(): string | null;
+  refusalReason(): string | null;
   droppedSelection(): { txid: string; vout: number; reason: string } | null;
   selectedUtxo(): TxnOutput | null;
   pickerRows(): { utxo: TxnOutput; scan: UtxoScanState }[];
@@ -282,8 +304,8 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
 
     beforeEach(async () => {
       stubNetwork(SEPARATE.payment, {
-        small: inscribedOutputFixture(SMALL_INSCRIPTION),
-        big: inscribedOutputFixture(BIG_INSCRIPTION),
+        small: inscribedOffLanding(SMALL, SMALL_INSCRIPTION),
+        big: inscribedOffLanding(BIG, BIG_INSCRIPTION),
       });
       component = startComponent(SEPARATE);
       await settled(component);
@@ -318,7 +340,7 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
     // with the body and the tip only, which is why it renders no confirmation
     // checkbox. Should it ever pass one of those coins, this turns red and the
     // checkbox has to be built first.
-    stubNetwork(SEPARATE.payment, { small: inscribedOutputFixture(SMALL_INSCRIPTION), big: cleanOutputFixture() });
+    stubNetwork(SEPARATE.payment, { small: inscribedOffLanding(SMALL, SMALL_INSCRIPTION), big: cleanOutputFixture() });
     const component = startComponent(SEPARATE);
     await settled(component);
 
@@ -334,7 +356,7 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
   it('raises the notice for an asset coin picked while a clean coin covers', async () => {
     stubNetwork(SEPARATE.payment, {
       small: cleanOutputFixture(),
-      big: inscribedOutputFixture(BIG_INSCRIPTION),
+      big: inscribedOffLanding(BIG, BIG_INSCRIPTION),
     });
     const component = startComponent(SEPARATE);
     await settled(component);
@@ -359,8 +381,8 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
 
   it('marks ord\'s best fit in the picker while the mint is blocked, and drops the mark once the reader picks', async () => {
     stubNetwork(ONE_ADDRESS.payment, {
-      small: inscribedOutputFixture(SMALL_INSCRIPTION),
-      big: inscribedOutputFixture(BIG_INSCRIPTION),
+      small: inscribedOffLanding(SMALL, SMALL_INSCRIPTION),
+      big: inscribedOffLanding(BIG, BIG_INSCRIPTION),
     });
     const component = startComponent(ONE_ADDRESS);
     await settled(component);
@@ -430,8 +452,8 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
    */
   it('turns a refused click on a vanished pick into a re-confirmation of the new coin', async () => {
     const wallet = stubNetwork(SEPARATE.payment, {
-      small: inscribedOutputFixture(SMALL_INSCRIPTION),
-      big: inscribedOutputFixture(BIG_INSCRIPTION),
+      small: inscribedOffLanding(SMALL, SMALL_INSCRIPTION),
+      big: inscribedOffLanding(BIG, BIG_INSCRIPTION),
     });
     const component = startComponent(SEPARATE);
     await settled(component);
@@ -498,6 +520,9 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
   describe('cats are named by their number in the picker and the notice', () => {
     const CAT_SMALL = parseCatId('3'.repeat(64));
     const CAT_BIG = parseCatId('4'.repeat(64));
+    /** `coin` carrying one cat off its first sat, with both ords' answers. */
+    const catOffLanding = (coin: TxnOutput, catId: CatId, catNumber: number): CapturedCoinAnswers =>
+      builtCoinAnswers({ outpoint: outpoint(coin), value: coin.value, cats: [{ key: cat21OrdKeyOfCat(catId), number: catNumber, offset: OFF_LANDING }] });
     const pickerRowFor = (component: StartView, coin: TxnOutput) => {
       const row = component.pickerRows().find((r) => r.utxo.txid === coin.txid && r.utxo.vout === coin.vout);
       if (!row) throw new Error(`no picker row for ${coin.txid}`);
@@ -508,9 +533,9 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
 
     it('with the number, both say "Cat #N" and link the cat page', async () => {
       stubNetwork(SEPARATE.payment, {
-        small: catOutputFixture(CAT_SMALL),
-        big: catOutputFixture(CAT_BIG),
-      }, undefined, { [cat21OrdKeyOfCat(CAT_SMALL)]: 4242, [cat21OrdKeyOfCat(CAT_BIG)]: 0 });
+        small: catOffLanding(SMALL, CAT_SMALL, 4242),
+        big: catOffLanding(BIG, CAT_BIG, 0),
+      });
       const component = startComponent(SEPARATE);
       await settled(component);
 
@@ -528,21 +553,35 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
 
     it('without it, the cat is still listed, the way it reads without a number', async () => {
       stubNetwork(SEPARATE.payment, {
-        small: catOutputFixture(CAT_SMALL),
-        big: catOutputFixture(CAT_BIG),
+        small: catOffLanding(SMALL, CAT_SMALL, 4242),
+        big: catOffLanding(BIG, CAT_BIG, 0),
       }, undefined, { [cat21OrdKeyOfCat(CAT_SMALL)]: 'fail', [cat21OrdKeyOfCat(CAT_BIG)]: 'fail' });
       const component = startComponent(SEPARATE);
-      await settled(component);
+      await vi.waitFor(() => {
+        TestBed.tick();
+        if (!component.orch.getSnapshot().actionInputRefusal) throw new Error('no refusal yet');
+      }, { timeout: 20_000, interval: 25 });
 
       // The lookup failing does not fail the scan: the coin is still known to
-      // carry a cat, and still spent behind the notice rather than quietly.
-      expect(component.fundingAssetNotice()).toBe(true);
-      // catOutputFixture's cats ride the first sat of its range. The notice
-      // and the picker row read two sources and show the same link.
-      const catSat = catOutputFixture(CAT_SMALL).cat21Ord.sat_ranges?.[0]?.[0];
-      if (catSat === undefined) throw new Error('catOutputFixture carries no sat range');
+      // carry a cat. Without the lookup the cat has no position on the coin, so
+      // it may sit on the sat the new inscription goes onto: the coin is not
+      // used, in the SDK's words, and no checkbox lifts that.
+      const snap = component.orch.getSnapshot();
+      expect(snap.actionInputRefusal?.code).toBe('funding-sat-unconfirmed');
+      expect(snap.assetConsentRequests).toEqual([]);
+      expect(component.refusalReason()).toBe('The coin paying for this inscription carries a cat whose number is not known, '
+        + 'and it has no position on the coin, so it is not used.');
+      expect(component.noticeView()).toBeNull();
+      expect(component.canMint()).toBe(false);
+      // Both coins are refused outright, so the one the SDK still recommends
+      // for want of another is never badged as the best fit.
+      expect(snap.recommendedUsable).toBe(false);
+      expect(snap.fundingRecommendation.recommended).not.toBeNull();
+      expect(component.coinCards().map((c) => c.view.badge)).toEqual([null, null]);
+      // The picker row still names the cat, linked by the sat the scan reports
+      // for it: the coin's first sat.
+      const catSat = BUILT_COIN_FIRST_SAT;
       const unnumbered = { text: 'A cat, number unknown', title: `A cat, number unknown, on sat\u00a0${catSat}`, href: `https://cat21.space/sat/${catSat}`, parts: { kind: 'cat', label: 'A cat, number unknown', id: null, short: null } };
-      expect(component.noticeView()?.assetLines).toEqual([unnumbered]);
       expect(pickerRowFor(component, SMALL)).toEqual([unnumbered]);
     });
   });
@@ -565,7 +604,7 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
     ];
     for (const { name, balance, line } of cases) {
       it(name, async () => {
-        stubNetwork(SEPARATE.payment, { small: withRune(balance), big: inscribedOutputFixture(BIG_INSCRIPTION) });
+        stubNetwork(SEPARATE.payment, { small: withRune(balance), big: inscribedOffLanding(BIG, BIG_INSCRIPTION) });
         const component = startComponent(SEPARATE);
         await settled(component);
 
@@ -586,8 +625,8 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
     let releaseScan!: () => void;
     const holdScan = new Promise<void>((resolve) => { releaseScan = resolve; });
     stubNetwork(SEPARATE.payment, {
-      small: inscribedOutputFixture(SMALL_INSCRIPTION),
-      big: inscribedOutputFixture(BIG_INSCRIPTION),
+      small: inscribedOffLanding(SMALL, SMALL_INSCRIPTION),
+      big: inscribedOffLanding(BIG, BIG_INSCRIPTION),
     }, holdScan);
     const component = startComponent(SEPARATE);
 

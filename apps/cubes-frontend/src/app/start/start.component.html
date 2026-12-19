@@ -555,6 +555,47 @@
         </div>
       }
 
+      <!-- What the cube lands on where that stays the reader's own: information
+           in the SDK's words, never in the warning style, never on the button. -->
+      @if (landingInfo().length > 0) {
+        <ul class="form-small form-muted form-landing-info" data-testid="mint-landing-info">
+          @for (line of landingInfo(); track $index) {
+            <li data-testid="mint-landing-info-line">{{ line }}</li>
+          }
+        </ul>
+      }
+
+      <!-- What would leave the wallet: one unticked checkbox per request,
+           labelled with its statements word for word, before the button. -->
+      @if (consentRequests().length > 0) {
+        <div class="form-section" data-testid="mint-consents">
+          @if (consentIntro(); as intro) {
+            <p class="form-small" data-testid="mint-consent-intro">{{ intro }}</p>
+          }
+          @for (req of consentRequests(); track req.token; let i = $index) {
+            <div class="form-check" [attr.data-testid]="'mint-consent-' + i">
+              <input #box type="checkbox" class="form-check-input"
+                     [id]="'mint-consent-input-' + i"
+                     [attr.data-testid]="'mint-consent-input-' + i"
+                     [checked]="consentTicks().has(req.token)"
+                     (change)="toggleConsent(req.token, box.checked)" />
+              <label class="form-check-label" [for]="'mint-consent-input-' + i">
+                @for (statement of req.statements; track $index) {
+                  <span class="d-block" data-testid="mint-consent-statement">{{ statement }}</span>
+                }
+              </label>
+            </div>
+          }
+          @if (consentOnFunding()) {
+            <p><button type="button" class="form-link" data-testid="mint-consent-choose" (click)="chooseAnotherCoin()">Choose another coin</button></p>
+          }
+        </div>
+      }
+
+      @if (refusalReason(); as reason) {
+        <p class="form-small text-danger" role="alert" data-testid="mint-refusal">{{ reason }}</p>
+      }
+
       <!-- The button, and directly above it the reason a mint is refused
            before any coin is offered: the reveal would be over the relay
            limit, in the SDK's words. -->
