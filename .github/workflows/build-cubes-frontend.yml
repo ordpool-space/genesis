@@ -7,13 +7,19 @@ name: Build Cubes Frontend
 # No more Nx — cubes-frontend has its own package.json with only the
 # Angular + NgRx + Bitcoin deps it needs.
 
+# Deploys only what the regtest e2e matrix proved: it starts when
+# "cubes-frontend regtest e2e (wallet matrix)" finishes for a push to main, and only if that
+# run succeeded. It builds exactly the sha that run tested. A `needs:` cannot
+# reach across workflows, so the gate is the workflow_run trigger plus the
+# job condition below. The e2e workflow carries the path filter; a change
+# that does not run it (a Markdown-only commit, or this file alone) does not
+# deploy, and a manual workflow_dispatch builds the head of main.
 on:
   workflow_dispatch:
-  push:
+  workflow_run:
+    workflows: [ 'cubes-frontend regtest e2e (wallet matrix)' ]
+    types: [ completed ]
     branches: [ main ]
-    paths:
-      - 'apps/cubes-frontend/**'
-      - '.github/workflows/build-cubes-frontend.yml'
 
 # Harden installs against transient registry blips like ECONNRESET: retry more
 # times over a longer backoff window than npm's default of 2. npm and pnpm both
@@ -26,6 +32,15 @@ env:
 
 jobs:
   build:
+    # A push to main in this repository with a green e2e run. A pull request
+    # from a fork can carry a branch called main, so the event and the
+    # repository are checked as well as the branch.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -33,6 +48,9 @@ jobs:
 
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        # The sha the e2e run tested; empty on workflow_dispatch, which checks out main.
+        ref: ${{ github.event.workflow_run.head_sha }}
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
       with:
         node-version: 26
