@@ -120,9 +120,13 @@ const VALID_SIDE = `${'a'.repeat(64)}i0`;
 /** The inscription the coin under test carries, passed to the fixture by name. */
 const COIN_INSCRIPTION = `${'b'.repeat(64)}i0`;
 
-/** COIN carrying COIN_INSCRIPTION off its first sat, which the new inscription goes onto (`builtCoinAnswers`, ordpool-sdk). */
+/**
+ * COIN carrying COIN_INSCRIPTION off its first sat, which the new inscription
+ * goes onto, and inside the change, so it returns home (`builtCoinAnswers`,
+ * ordpool-sdk).
+ */
 function inscribedCoin(): CapturedCoinAnswers {
-  return builtCoinAnswers({ outpoint: COIN_OUTPOINT, value: COIN.value, inscriptions: [{ id: COIN_INSCRIPTION, offset: 1_000 }] });
+  return builtCoinAnswers({ outpoint: COIN_OUTPOINT, value: COIN.value, inscriptions: [{ id: COIN_INSCRIPTION, offset: 10_000 }] });
 }
 
 /** A Response the SDK's fetch helpers read: status plus a JSON body. */

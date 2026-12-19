@@ -183,18 +183,41 @@ export function expectTipPaid(commitTx: EsploraTx, revealTx: EsploraTx): void {
  * The block-start sats on a regtest coin, read from stock ord's `sat_ranges`
  * (it runs with `--index-sats`), each as a sentence names it ("the uncommon sat
  * from block 9"). `landing` is the coin's first sat, the one the new inscription
- * goes onto, or null when that sat is common; `leaving` are the others, in coin
- * order. A seeded coin's sats depend on the chain, so a spec reads them here
- * rather than fixing them. Palindrome sats are off on regtest
- * (`environment.rarePalindromes`), so block starts are every rare sat.
+ * goes onto, or null when that sat is common; `others` are the rest, in coin
+ * order, each with its offset in the coin. A seeded coin's sats depend on the
+ * chain, so a spec reads them here rather than fixing them. Palindrome sats are
+ * off on regtest (`environment.rarePalindromes`), so block starts are every
+ * rare sat.
  */
-export async function blockStartSatsOf(outpoint: string): Promise<{ landing: string | null; leaving: string[] }> {
+export async function blockStartSatsOf(outpoint: string): Promise<{ landing: string | null; others: BlockStartSat[] }> {
   const { sat_ranges } = await getStockOrdOutput(outpoint);
   const hits = findRareSatsInRanges(sat_ranges.map(([start, end]) => [BigInt(start), BigInt(end)] as const), 1_000);
   if (!hits) throw new Error(`${outpoint} has more than 1000 block-start sats; a spec coin never should`);
   const sentence = (h: (typeof hits)[number]) => rareSatInSentence({ sat: String(h.sat), block: h.block, kind: h.rarity });
   const first = hits.find((h) => h.offset === 0);
-  return { landing: first ? sentence(first) : null, leaving: hits.filter((h) => h.offset !== 0).map(sentence) };
+  return {
+    landing: first ? sentence(first) : null,
+    others: hits.filter((h) => h.offset !== 0).map((h) => ({ sentence: sentence(h), offset: h.offset })),
+  };
+}
+
+/** A block-start sat off a coin's first sat: its sentence ("the uncommon sat from block 9") and its offset in the coin. */
+export interface BlockStartSat { sentence: string; offset: number }
+
+/**
+ * Where the checkout names a block-start sat: as a line of the funding notice
+ * (it returns home as change) or in a box's statement (the build sends it out
+ * of the wallet). Exactly one of the two, asserted here.
+ */
+export async function whereNamed(page: Page, sentence: string): Promise<'notice' | 'box'> {
+  const fold = (t: string) => t.replace(/\s+/g, ' ').trim();
+  const line = fold(sentence.replace(/^the /, ''));
+  const items = (await page.locator('[data-testid="mint-asset-notice-item"]').allTextContents()).map(fold);
+  const statements = (await page.locator('[data-testid="mint-consent-statement"]').allTextContents()).map(fold);
+  const inNotice = items.filter((t) => t.toLowerCase() === line.toLowerCase()).length;
+  const inBox = statements.filter((t) => t.startsWith(`I know that ${fold(sentence)} goes `)).length;
+  expect(inNotice + inBox, `${sentence} is named exactly once, in the notice or a box`).toBe(1);
+  return inNotice === 1 ? 'notice' : 'box';
 }
 
 export async function openWalletPopover(page: Page): Promise<void> {

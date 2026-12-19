@@ -7,8 +7,10 @@
  * Proves: a one-address wallet whose only coin carries an inscription, cat, rune or rare sat
  *         keeps the mint button disabled, shows the named-assets warning and a coin picker
  *         naming the seeded asset, and enables only after an explicit pick; after picking the
- *         inscription coin, an information line names the inscription on the landing sat (and
- *         the rare sat it is, read from stock ord) and the notice never names it
+ *         inscription coin, the coin's other block-start sats are each named once (the notice
+ *         for what comes home, one box for what leaves, which the CTA waits for), an
+ *         information line names the inscription on the landing sat (and the rare sat it is,
+ *         read from stock ord) and the notice never names it
  */
 import { test, expect, Browser, Locator, Page } from '@playwright/test';
 import * as path from 'node:path';
@@ -18,6 +20,7 @@ import { formatRunePile, shortenIdentifier } from 'ordpool-sdk';
 
 import {
   blockStartSatsOf,
+  whereNamed,
   connectWatchOnly,
   CUBES_URL,
   fillCubeSides,
@@ -268,8 +271,21 @@ for (const asset of ASSETS) {
     await page.locator('[data-testid="mint-expert-details"] label.coin-card')
       .filter({ has: page.locator('.coin-card-asset') }).first()
       .locator('input[type="radio"]').check();
-    await expect(page.locator('[data-testid="mint-btn"]')).toBeEnabled();
     await expect(page.locator('[data-testid="mint-checkout"]')).toContainText(/You picked this coin/i);
+    // The coin's other block-start sats (stock ord's sat ranges) are each named
+    // once: in the notice when they return home as change, in one box's
+    // statement when the build sends them out of the wallet. The box is the
+    // last decision; once it is ticked the CTA is usable.
+    const sats = await blockStartSatsOf(`${dirty.txid}:${dirty.vout}`);
+    const named: ('notice' | 'box')[] = [];
+    for (const o of sats.others) named.push(await whereNamed(page, o.sentence));
+    const home = named.filter((w) => w === 'notice').length;
+    if (home < named.length) {
+      await expect(page.locator('[data-testid="mint-btn"]')).toBeDisabled();
+      await expect(page.locator('input[type="checkbox"][data-testid^="mint-consent-input-"]')).toHaveCount(1);
+      await page.getByTestId('mint-consent-input-0').check();
+    }
+    await expect(page.locator('[data-testid="mint-btn"]')).toBeEnabled();
     // The picked coin is named by outpoint under "Paid from" in Details, the
     // txid shortened in the middle and the full outpoint in title.
     const paidFrom = page.locator('[data-testid="mint-found-funds-source"]');
@@ -278,9 +294,8 @@ for (const asset of ASSETS) {
     // The inscription sits on the sat the cube is inscribed on, so it stays the
     // reader's own: the SDK's information line names it, together with the rare
     // sat that first sat is, if it is one (read from stock ord's sat ranges).
-    // The notice above the button lists only what may leave: the coin's other
-    // block-start sats, and never the inscription.
-    const sats = await blockStartSatsOf(`${dirty.txid}:${dirty.vout}`);
+    // The notice above the button lists only what comes home as change, and
+    // never the inscription.
     const carried = `a sat that already carries Inscription ${shortenIdentifier(dirty.assetId)}`;
     await expect(page.locator('[data-testid="mint-landing-info-line"]')).toHaveText([
       sats.landing
@@ -288,8 +303,8 @@ for (const asset of ASSETS) {
         : `The new inscription is inscribed on ${carried}. Both stay yours.`,
     ]);
     const notice = page.locator('[data-testid="mint-asset-notice"]');
-    if (sats.leaving.length > 0) {
-      await expect(notice.locator('[data-testid="mint-asset-notice-item"]')).toHaveCount(sats.leaving.length);
+    if (home > 0) {
+      await expect(notice.locator('[data-testid="mint-asset-notice-item"]')).toHaveCount(home);
       await expect(notice).not.toContainText(shortenIdentifier(dirty.assetId));
     } else {
       await expect(notice).toHaveCount(0);

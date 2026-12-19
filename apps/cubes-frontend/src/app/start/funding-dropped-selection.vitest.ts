@@ -97,9 +97,13 @@ const SMALL: TxnOutput = electrsConfirmedUtxoFixture({ txid: 'c'.repeat(64), vou
 /** Covers the mint at both rates. */
 const BIG: TxnOutput = electrsConfirmedUtxoFixture({ txid: 'd'.repeat(64), vout: 1, value: 5_000_000 });
 
-/** `coin` carrying one ord inscription off its first sat, which the new inscription goes onto (`builtCoinAnswers`, ordpool-sdk). */
+/**
+ * `coin` carrying one ord inscription off its first sat, which the new
+ * inscription goes onto, and inside the change, so it returns home
+ * (`builtCoinAnswers`, ordpool-sdk).
+ */
 function inscribedCoin(coin: TxnOutput, inscriptionId: string): CapturedCoinAnswers {
-  return builtCoinAnswers({ outpoint: `${coin.txid}:${coin.vout}`, value: coin.value, inscriptions: [{ id: inscriptionId, offset: 1_000 }] });
+  return builtCoinAnswers({ outpoint: `${coin.txid}:${coin.vout}`, value: coin.value, inscriptions: [{ id: inscriptionId, offset: 10_000 }] });
 }
 const LOW_RATE = 2;
 const HIGH_RATE = 500;

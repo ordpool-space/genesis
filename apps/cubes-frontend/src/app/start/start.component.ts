@@ -790,8 +790,9 @@ export class StartComponent {
 
   /**
    * The SDK's sentence for a refusal a confirmation lifts (a funding coin
-   * whose landing sat needs one, or a confirmation given for a request that
-   * has since changed), shown neutral directly above the checkboxes.
+   * carrying assets the build sends out of the wallet, or a confirmation given
+   * for a request that has since changed), shown neutral directly above the
+   * checkboxes.
    */
   protected readonly consentIntro = computed(() => {
     const refusal = this.snap().actionInputRefusal;

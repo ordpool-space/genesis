@@ -5,13 +5,15 @@
  * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; Leather's vendor backends -> installLeatherOfflineRoutes
  *         (ordpool-sdk)
- * Proves: a separate-address wallet whose only coin carries a seeded inscription 1000 sats
- *         into the coin gets an enabled CTA and the notice naming that inscription, both
- *         inside one viewport; the coin's first sat, the one the cube lands on, is an
- *         information line when it is a rare sat (read from stock ord) and in no case the
- *         notice's; the Mint click after the notice confirms a commit whose only input is that coin
- *         and a reveal ord indexes as the cube's HTML; any console.error or uncaught
- *         exception on an app page fails it
+ * Proves: a separate-address wallet whose only coin carries a seeded inscription in the
+ *         middle of the coin gets the notice naming that inscription and an enabled CTA, both inside
+ *         one viewport; the coin's other block-start sats (read from stock ord) are each named
+ *         once, in the notice when the commit's change carries them home and in one box's
+ *         statement when they leave, and Mint waits for that box; the coin's first sat, the
+ *         one the cube lands on, is an information line when it is a rare sat and in no case
+ *         the notice's; the Mint click confirms a commit whose only input is that coin, whose
+ *         change holds the inscription, and a reveal ord indexes as the cube's HTML; any
+ *         console.error or uncaught exception on an app page fails it
  */
 /* eslint-disable no-console */
 import { test, expect, BrowserContext, Page } from '@playwright/test';
@@ -20,6 +22,7 @@ import * as fs from 'node:fs';
 
 import {
   blockStartSatsOf,
+  type BlockStartSat,
   CUBES_URL,
   expectMintSuccess,
   expectTipPaid,
@@ -30,6 +33,7 @@ import {
   signPopupOrMintError,
   stateShots,
   STATE_SHOTS,
+  whereNamed,
 } from '../regtest-helpers';
 import {
   approvalGate,
@@ -49,6 +53,7 @@ import {
   waitForTxConfirmed,
   waitForOrdStockSync,
   getStockOrdContent,
+  getStockOrdOutputInscriptions,
 } from 'ordpool-sdk/e2e';
 import { shortenIdentifier } from 'ordpool-sdk';
 import { preciseFeesFixture } from 'ordpool-sdk/testing';
@@ -65,8 +70,17 @@ const FUND_AMOUNT_BTC = 0.002;
  *  are fine as long as they pass `isValidInscriptionId`. */
 const CUBE_SIDE_IDS = RENDERABLE_SIDE_IDS;
 
-/** Where the seeded inscription sits in the funding coin: off its first sat. */
-const INSCRIPTION_AT = 1_000;
+/** The funding coin's value. */
+const COIN_SATS = 300_000;
+
+/**
+ * Where the seeded inscription sits in the funding coin: its middle sat, off
+ * the first sat the cube lands on. The commit fills its outputs from the coin's
+ * first sat on and the fee takes its last sats, so the middle lies in the
+ * change back to the payment address; the spec checks that against the
+ * broadcast commit.
+ */
+const INSCRIPTION_AT = COIN_SATS / 2;
 
 
 let context: BrowserContext;
@@ -206,9 +220,8 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
 
   // The ONLY coin, and it carries an inscription. No clean coin: that is what
   // makes the guard choose between informing and blocking. The inscription sits
-  // 1000 sats into the coin, off the first sat the cube lands on, so it leaves
-  // with the coin and the notice is about it.
-  const dirty = await seedInscribedCoin({ address: paymentAddr, valueSats: 300_000, inscriptionAt: INSCRIPTION_AT });
+  // in the middle of the coin, which goes home as change, so the notice is about it.
+  const dirty = await seedInscribedCoin({ address: paymentAddr, valueSats: COIN_SATS, inscriptionAt: INSCRIPTION_AT });
   await waitForElectrsSync(mineBlocks(1));
 
   // PREMISE, asserted at the setup rather than discovered at the assertion:
@@ -241,7 +254,6 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   const notice = cubes.locator('[data-testid="mint-asset-notice"]');
   await expect(notice).toBeVisible();
   await expect(cubes.locator('[data-testid="mint-expert-required"]')).toHaveCount(0);
-  await expect(cubes.locator('[data-testid="mint-btn"]')).toBeEnabled();
 
   // One box per decision (HQ FORM-CONCEPT.md, "The funding states"): the
   // notice is the only alert in the checkout, it says what it is about, and no
@@ -262,11 +274,30 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   // Names the SPECIFIC inscription, in the SDK's words, the full id in title.
   await expect(notice).toContainText(`Inscription ${shortenIdentifier(dirty.inscriptionId)}`);
   await expect(notice.locator(`[title="${dirty.inscriptionId}"]`)).toHaveCount(1);
-  // The coin's first sat is the one the cube is inscribed on, so it stays the
-  // reader's: when it is a rare sat (stock ord's sat ranges say), the SDK's
-  // information line names it and the notice does not; a common first sat is
-  // not mentioned at all.
+  // The coin's other block-start sats (stock ord's sat ranges) are each named
+  // once: in the notice when they return home as change, in a box's statement
+  // when the build sends them out of the wallet. Which one is checked against
+  // the broadcast commit below.
   const sats = await blockStartSatsOf(`${dirty.txid}:${dirty.vout}`);
+  const named = new Map<BlockStartSat, 'notice' | 'box'>();
+  for (const o of sats.others) named.set(o, await whereNamed(cubes, o.sentence));
+  const home = sats.others.filter((o) => named.get(o) === 'notice');
+  // The inscription plus the block-start sats that come home, nothing else.
+  await expect(notice.locator('[data-testid="mint-asset-notice-item"]')).toHaveCount(1 + home.length);
+  // Whatever leaves the wallet waits for its one box; with nothing leaving
+  // there is no box and Mint is enabled at once.
+  const mintBtn = cubes.locator('[data-testid="mint-btn"]');
+  if (home.length < sats.others.length) {
+    await expect(mintBtn).toBeDisabled();
+    await expect(cubes.locator('input[type="checkbox"][data-testid^="mint-consent-input-"]')).toHaveCount(1);
+    await cubes.getByTestId('mint-consent-input-0').check();
+  } else {
+    await expect(cubes.locator('[data-testid="mint-consents"]')).toHaveCount(0);
+  }
+  await expect(mintBtn).toBeEnabled();
+  // The coin's first sat is the one the cube is inscribed on, so it stays the
+  // reader's: when it is a rare sat, the SDK's information line names it and
+  // the notice does not; a common first sat is not mentioned at all.
   const infoLines = cubes.locator('[data-testid="mint-landing-info-line"]');
   if (sats.landing) {
     await expect(infoLines).toHaveText([
@@ -275,8 +306,6 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   } else {
     await expect(infoLines).toHaveCount(0);
   }
-  // The inscription plus the coin's other block-start sats, nothing else.
-  await expect(notice.locator('[data-testid="mint-asset-notice-item"]')).toHaveCount(1 + sats.leaving.length);
 
   // Both in ONE viewport, because enabled is not permission to bury the notice.
   // If they cannot be seen together that is a finding about the layout.
@@ -304,7 +333,6 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   // PROCEEDS, not only enabled: the click after the notice mints, and the coin
   // it spends is the one the notice named. An enabled button whose click
   // throws before asking the wallet would pass every assertion above.
-  const mintBtn = cubes.locator('[data-testid="mint-btn"]');
   await closeLeftoverExtensionPages(context, [cubes]);
   const knownPagesBeforeSign = new Set(context.pages());
   await mintBtn.click();
@@ -329,11 +357,24 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   const commitTx = await waitForTxConfirmed(commitTxId);
   // The commit spends exactly the coin the notice named.
   expect(commitTx.vin.map((i) => `${i.txid}:${i.vout}`)).toEqual([`${dirty.txid}:${dirty.vout}`]);
+  // The commit's last output is the change to the payment address. Its sats
+  // are the coin's sats after every output before it, up to its own value; the
+  // ones before it go to the commit and the tip, the ones after it to the
+  // miner. Those came home, every other one left: the page's split must match
+  // the chain's.
+  const change = commitTx.vout[commitTx.vout.length - 1];
+  expect(change.scriptpubkey_address).toBe(paymentAddr);
+  const changeStart = commitTx.vout.slice(0, -1).reduce((sum, o) => sum + o.value, 0);
+  const cameHome = (offset: number) => offset >= changeStart && offset < changeStart + change.value;
+  expect(cameHome(INSCRIPTION_AT), `the inscription at ${INSCRIPTION_AT} lies in the change, [${changeStart}, ${changeStart + change.value})`).toBe(true);
+  for (const o of sats.others) expect(named.get(o), o.sentence).toBe(cameHome(o.offset) ? 'notice' : 'box');
   await waitForElectrsSync(mineBlocks(1));
   const revealTx = await waitForTxConfirmed(revealTxId);
   expectTipPaid(commitTx, revealTx);
 
   await waitForOrdStockSync(Number(rpc('getblockcount').trim()));
+  // The named inscription came home in the change, as the notice said.
+  expect(await getStockOrdOutputInscriptions(`${commitTxId}:${commitTx.vout.length - 1}`)).toContain(dirty.inscriptionId);
   const { contentType } = await getStockOrdContent(`${revealTxId}i0`);
   expect(contentType).toBe('text/html;charset=utf-8');
 

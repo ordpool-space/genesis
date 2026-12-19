@@ -114,9 +114,10 @@ const outpoint = (u: TxnOutput) => `${u.txid}:${u.vout}`;
 
 /**
  * Where the assets of a built coin sit: off its first sat, which the new
- * inscription goes onto, so they leave with the coin and the notice names them.
+ * inscription goes onto, and inside the change, so they return home and the
+ * notice names them.
  */
-const OFF_LANDING = 1_000;
+const OFF_LANDING = 10_000;
 
 /** `coin` carrying one ord inscription off its first sat, with both ords' answers. */
 function inscribedOffLanding(coin: TxnOutput, inscriptionId: string): CapturedCoinAnswers {

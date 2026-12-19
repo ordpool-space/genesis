@@ -175,8 +175,22 @@ function stubNetwork(
   }));
 }
 
-/** Where a built coin's asset sits: off its first sat, which the new inscription goes onto, so the notice names it. */
-const OFF_LANDING = 1_000;
+/**
+ * Where a built coin's asset sits: off its first sat, which the new
+ * inscription goes onto, and inside the change, so it returns home and the
+ * notice names it. On `COIN` at the spec's fee rate the ledger shows 37 026 sat
+ * of change and a 461 sat commit fee: the commit output and the tip fill the
+ * coin's first sats, the change holds offsets 2 513 to 39 538, and the fee
+ * takes the last sats.
+ */
+const OFF_LANDING = 10_000;
+
+/**
+ * Where a built coin's asset sits when it leaves the wallet: off its first
+ * sat and before the change, in the commit's output to the tip address
+ * (`environment.haushoppeTipAddress`), which is not the reader's.
+ */
+const TO_TIP = 1_000;
 
 /** The first sat of block 2016, a difficulty adjustment: a rare sat (2016 blocks of 50 BTC before it). */
 /** The SDK's info line for a new inscription on the uncommon first sat of block 1. */
@@ -448,6 +462,58 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(before(notice, button)).toBe(true);
         expect(button.disabled).toBe(false);
         expect(el.querySelector('[data-testid="mint-expert-required"]')).toBeNull();
+      });
+    }
+  });
+
+  /**
+   * An asset the build sends away from the wallet is no line of the notice:
+   * the SDK names it in the sentence above a box and in the box's statement
+   * with the full address, and Mint waits for the box.
+   */
+  describe('a wallet with a separate payment address: an asset that leaves the wallet needs a box', () => {
+    const shortInscription = `Inscription ${INSCRIPTION.slice(0, 8)}…${INSCRIPTION.slice(-8)}`;
+    const cases: { name: string; content: () => CapturedCoinAnswers; short: string; full: string }[] = [
+      {
+        name: 'an inscription',
+        content: () => builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: TO_TIP }] }),
+        short: shortInscription,
+        full: `Inscription ${INSCRIPTION}`,
+      },
+      {
+        name: 'a cat',
+        content: () => builtCoin({ cats: [{ key: cat21OrdKeyOfCat(CAT), number: CAT_NUMBER, offset: TO_TIP }] }),
+        short: `Cat #${CAT_NUMBER}`,
+        full: `Cat #${CAT_NUMBER}`,
+      },
+      {
+        name: 'a rare sat',
+        // The coin's sat at TO_TIP opens block 2016; its first sat is common.
+        content: () => builtCoin({ firstSat: BLOCK_2016_FIRST_SAT - TO_TIP }),
+        short: 'the rare sat from block 2016',
+        full: 'the rare sat from block 2016',
+      },
+    ];
+
+    for (const c of cases) {
+      it(`${c.name}: the SDK's sentence and statement, Mint enabled only once the box is ticked`, async () => {
+        stubCoin(SEPARATE.payment, c.content());
+        const el = await renderedCheckout(SEPARATE);
+
+        const intro = el.querySelector('[data-testid="mint-consent-intro"]');
+        expect(intro).not.toBeNull();
+        expect(lineText(intro ?? el)).toBe(`The coin paying for this inscription carries ${c.short}, which leaves your wallet `
+          + 'with this transaction. Confirm it below to use this coin.');
+        expect([...el.querySelectorAll('[data-testid="mint-consent-statement"]')].map(lineText))
+          .toEqual([`I know that ${c.full} goes to an address that is not yours (${environment.haushoppeTipAddress}).`]);
+        expect([...el.querySelectorAll('[data-testid="mint-asset-notice-item"]')].map(lineText)).not.toContain(c.short);
+        expect(mintButton(el)?.disabled).toBe(true);
+
+        await tickOnlyConsent(el);
+        await vi.waitFor(() => {
+          TestBed.tick();
+          if (mintButton(el)?.disabled !== false) throw new Error('Mint still disabled after the box');
+        }, { timeout: 10_000, interval: 50 });
       });
     }
   });
@@ -742,10 +808,10 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       },
       {
         name: 'a cat on the coin\'s first sat',
-        answers: catWithInscriptionAt1000CoinAnswers,
-        line: 'The new inscription is inscribed on the sat of Cat #0. Cat #0 is not lost: it stays yours '
+        answers: () => builtCoin({ cats: [{ key: cat21OrdKeyOfCat(CAT), number: CAT_NUMBER, offset: 0 }] }),
+        line: `The new inscription is inscribed on the sat of Cat #${CAT_NUMBER}. Cat #${CAT_NUMBER} is not lost: it stays yours `
           + 'and now also carries the new inscription.',
-        covered: 'Cat #0',
+        covered: `Cat #${CAT_NUMBER}`,
       },
     ];
 
@@ -777,6 +843,33 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(button.disabled).toBe(false);
       });
     }
+
+    it('one address, a cat on the first sat and assets that leave the wallet: one box for what leaves, the cat\'s info line once it is ticked', async () => {
+      // Captured: Cat #0 on the coin's first sat, an inscription at offset 1000 and the uncommon sat of block 4, both in the tip output.
+      stubCapturedCoin(ONE_ADDRESS.payment, catWithInscriptionAt1000CoinAnswers());
+      const el = await renderedCheckout(ONE_ADDRESS, 'off', 1);
+      await pickOnlyCoin(el, 'mint-consents');
+
+      expect(lineText(el.querySelector('[data-testid="mint-consent-intro"]') ?? el)).toBe(
+        'The coin paying for this inscription carries Inscription 7539e40d…9b1756i0 and the uncommon sat from block 4, '
+        + 'which leave your wallet with this transaction. Confirm them below to use this coin.');
+      expect([...el.querySelectorAll('[data-testid="mint-consent-statement"]')].map(lineText)).toEqual([
+        `I know that Inscription 7539e40d654f557031c3b70e0680b764c8a72c8d8c8c3b0d3f83fa855b9b1756i0 goes to an address that is not yours (${environment.haushoppeTipAddress}).`,
+        `I know that the uncommon sat from block 4 goes to an address that is not yours (${environment.haushoppeTipAddress}).`,
+      ]);
+      expect(el.querySelector('[data-testid="mint-landing-info"]')).toBeNull();
+      expect(mintButton(el)?.disabled).toBe(true);
+
+      await tickOnlyConsent(el);
+      await vi.waitFor(() => {
+        TestBed.tick();
+        if (!el.querySelector('[data-testid="mint-landing-info-line"]')) throw new Error('no info line after the box');
+      }, { timeout: 10_000, interval: 50 });
+      expect([...el.querySelectorAll('[data-testid="mint-landing-info-line"]')].map(lineText)).toEqual([
+        'The new inscription is inscribed on the sat of Cat #0. Cat #0 is not lost: it stays yours and now also carries the new inscription.',
+      ]);
+      expect(mintButton(el)?.disabled).toBe(false);
+    });
 
     it('a separate payment address, an inscription on the first sat: the same info line, without a pick', async () => {
       stubCapturedCoin(SEPARATE.payment, inscribedAt0CoinAnswers());
