@@ -433,11 +433,14 @@
   list-style: none;
 }
 
-// An asset line on a coin card or in the notice breaks inside a word only
-// where the word alone is wider than the line: a rune name joined by "•" has
-// no break opportunity and would otherwise run out of a 320 px card.
+// An asset line on a coin card or in the notice, and a box's statement,
+// break inside a word only where the word alone is wider than the line: a
+// rune name joined by "•" has no break opportunity, and a statement carries
+// a full inscription id or address, which would otherwise run out of a
+// 390 px screen.
 .coin-card [data-role="content"],
-.form-notice-list > li {
+.form-notice-list > li,
+.form-statement {
   overflow-wrap: anywhere;
 }
 

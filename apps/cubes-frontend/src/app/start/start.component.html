@@ -581,7 +581,7 @@
                      (change)="toggleConsent(req.token, box.checked)" />
               <label class="form-check-label" [for]="'mint-consent-input-' + i">
                 @for (statement of req.statements; track $index) {
-                  <span class="d-block" data-testid="mint-consent-statement">{{ statement }}</span>
+                  <span class="d-block form-statement" data-testid="mint-consent-statement">{{ statement }}</span>
                 }
               </label>
             </div>
