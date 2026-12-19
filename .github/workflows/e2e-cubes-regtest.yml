@@ -528,11 +528,13 @@ jobs:
             npm run e2e:regtest -- --grep "${{ matrix.wallet }}"
 
       # Every browser the specs launch writes Chrome's net log; this fails on
-      # any connection, datagram or DNS lookup that left the machine. Runs on
-      # a failed spec run too: what reached the network belongs in the report.
+      # any connection, datagram or DNS lookup that left the machine, and on
+      # any request to a host outside e2e/regtest/net-log-hosts.txt, routed or
+      # blocked ones included, so a wallet calling a new host is noticed. Runs
+      # on a failed spec run too: what reached the network belongs in the report.
       - name: Check the net logs for traffic that left the machine
         if: success() || failure()
-        run: node node_modules/ordpool-sdk/scripts/check-net-log.mjs "$GITHUB_WORKSPACE/net-log"
+        run: node node_modules/ordpool-sdk/scripts/check-net-log.mjs "$GITHUB_WORKSPACE/net-log" --allow e2e/regtest/net-log-hosts.txt
 
       - name: Upload the net logs
         if: success() || failure()

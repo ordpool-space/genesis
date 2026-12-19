@@ -70,8 +70,12 @@ reads are cancelled instead of reaching the network.
 
 With `ORDPOOL_E2E_NET_LOG_DIR` set, every launch writes Chrome's net log into
 that directory, and `node node_modules/ordpool-sdk/scripts/check-net-log.mjs
-<dir>` fails on any connection, datagram or DNS lookup that left the machine.
-CI runs it after the specs of every lane and uploads the logs.
+<dir> --allow e2e/regtest/net-log-hosts.txt` fails on any connection, datagram
+or DNS lookup that left the machine, and on any request to a host outside
+`net-log-hosts.txt`, also one a route caught. Listed means tried and caught,
+never reached; a new host goes into that file only through a range to the
+security session. CI runs it after the specs of every lane and uploads the
+logs.
 
 ## The cubes index
 

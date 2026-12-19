@@ -1,0 +1,110 @@
+# Hosts a cubes e2e lane may TRY to reach. Read by the net-log gate in
+# .github/workflows/e2e-cubes-regtest.yml:
+#   node node_modules/ordpool-sdk/scripts/check-net-log.mjs <dir> --allow e2e/regtest/net-log-hosts.txt
+#
+# Listed means "tried and caught", never "reached": every request to these
+# hosts is fulfilled or aborted by a Playwright route (the SDK's offline
+# routes per wallet) or fails inside the browser, and the same gate still
+# fails the run on any request that leaves the machine. Loopback and the
+# regtest stack count as listed without an entry.
+#
+# A host missing here fails the lane, so a wallet that starts calling a new
+# host is noticed. A new entry goes in only through a range to the security
+# session, with the lanes that try it and the wallet behind them. The list was
+# read from the net logs of three green wallet-matrix runs (50517829727,
+# 50520228143, 50536495991). Each group names the lanes that tried its hosts
+# and the extension those lanes load; what a vendor calls a host for is not
+# checked here.
+#
+# One line per host, "#" starts a comment.
+
+# Chromium itself: tried in every lane that opens a browser, the watch-only
+# lane without any extension included.
+content-autofill.googleapis.com
+
+# Tried in the Xverse and Leather lanes (ordinals-coins, xverse,
+# funding-notice), not in every run.
+chromewebstore.googleapis.com
+
+# Leather 6.102.0 and Xverse 2.3.2: tried in both wallets' lanes
+# (leather, funding-notice, xverse, ordinals-coins).
+api-js.mixpanel.com
+api.hiro.so
+
+# Leather 6.102.0 and Unisat 1.7.15: lanes leather, funding-notice, unisat.
+raw.githubusercontent.com
+
+# Leather 6.102.0: lanes leather, funding-notice (installLeatherOfflineRoutes).
+70cnou7r.apicdn.sanity.io
+api.bitflowapis.finance
+api.bnsv2.com
+api.chainalysis.com
+api.coingecko.com
+api.leather.io
+api1.binance.com
+app.launchdarkly.com
+avatar.vercel.sh
+events.launchdarkly.com
+leather.mempool.space
+leatherapi.bestinslot.xyz
+o4504203991318528.ingest.us.sentry.io
+stampchain.io
+www.google.com
+
+# Xverse 2.3.2: lanes xverse, ordinals-coins (installXverseOfflineRoutes).
+0.spark.lightspark.com
+2.spark.flashnet.xyz
+api-3.xverse.app
+api-signet.xverse.app
+api-testnet4.xverse.app
+api.mainnet.hiro.so
+api.testnet.hiro.so
+beta.sbtc-mempool.tech
+btc-1.xverse.app
+btc-testnet4.xverse.app
+spark-operator.breez.technology
+
+# Unisat 1.7.15 and Wizz 2.13.4: lanes unisat, wizz.
+wallet-api.unisat.io
+
+# Unisat 1.7.15: lane unisat (installUnisatOfflineRoutes).
+cdn.jsdelivr.net
+wallet-api.unisat.space
+
+# Wizz 2.13.4: lane wizz (installWizzOfflineRoutes).
+api.rgbpp.io
+api.signet.rgbpp.io
+api.testnet.rgbpp.io
+configs.wizz.cash
+ep.wizz.cash
+mempool.space
+mkt.wizz.cash
+ordx.wizz.cash
+
+# OKX 4.1.0: lane okx (installOkxOfflineRoutes), two of them bare IP addresses.
+47.57.9.204
+47.75.96.239
+android.clients.google.com
+static.coinall.ltd
+static.okx.com
+wallet.okex.org
+wallet.okx.com
+wallet.ouxyi.cash
+web3.chouyi.pink
+web3.okx.com
+web3.ouchyi.bid
+wsdexpri.coinall.ltd
+wsdexpri.okx.com
+www.okx-doh.com
+www.okx-httpdns.com
+
+# Alby 3.14.2: lane alby. The lndhub placeholder the SDK's Alby routes give
+# the extension (ALBY_LNDHUB_PLACEHOLDER_URL); .invalid never resolves.
+example.invalid
+
+# cat21-wallet: lane cat21wallet. Our own mainnet hosts and Leather's staging
+# API; the net logs show the ordpool requests failing inside the browser.
+api.ordpool.space
+ord.cat21.space
+ord.ordpool.space
+staging.api.leather.io

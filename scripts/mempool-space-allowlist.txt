@@ -1,3 +1,4 @@
 # One entry per line: <path>|<the exact line, trimmed>|<reason>
 # Format and rules: scripts/check-mempool-space.sh (verbatim copy of the ordpool HQ script).
 apps/cubes-frontend/src/app/app.config.ts|// HARD RULE bans direct mempool.space calls; nothing here hits it.|comment citing the family ban, no URL
+apps/cubes-frontend/e2e/regtest/net-log-hosts.txt|mempool.space|net-log gate hosts list: the Wizz extension tries this host in the wizz lane; listed as tried and caught, the same gate fails any request that leaves the machine
