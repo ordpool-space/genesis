@@ -6,7 +6,9 @@
  * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; the wallet's vendor backends -> installLeatherOfflineRoutes
  *         (ordpool-sdk); its ord.cat21.space reads -> forwarded to the regtest cat21-ord by
- *         installCat21WalletOrdRoutes (ordpool-sdk)
+ *         installCat21WalletOrdRoutes (ordpool-sdk); its api.ordpool.space reads (addresses,
+ *         transactions, the broadcast) -> answered from the regtest electrs by
+ *         installCat21WalletApiRoutes (ordpool-sdk), the rest aborted
  * Proves: clicking through the mint form with cat21-wallet signing confirms a commit and
  *         reveal whose ord-indexed body equals getCubeHtml() for the typed sides (the app's
  *         own generator, so this half shares code), parses back to the typed side ids, and
@@ -51,6 +53,7 @@ import {
   launchWalletContext,
   installLeatherOfflineRoutes,
   installCat21WalletOrdRoutes,
+  installCat21WalletApiRoutes,
 } from 'ordpool-sdk/e2e';
 import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
@@ -134,9 +137,13 @@ test.beforeAll(async () => {
     userDataDir: workingDir,
   });
   // The wallet's vendor backends (it is a Leather fork) are answered locally or
-  // aborted, and its cat21-ord reads go to the regtest cat21-ord.
+  // aborted, its cat21-ord reads go to the regtest cat21-ord, and its reads of
+  // api.ordpool.space go to the regtest electrs. No fees stub server runs here
+  // (the app page's fees are routed below), so the wallet's own fee and price
+  // reads are aborted.
   await installLeatherOfflineRoutes(context);
   await installCat21WalletOrdRoutes(context);
+  await installCat21WalletApiRoutes(context);
   let [worker] = context.serviceWorkers();
   if (!worker) worker = await context.waitForEvent('serviceworker');
   extensionId = worker.url().split('/')[2];
