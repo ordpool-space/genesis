@@ -1,4 +1,4 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { DestroyRef, inject, Injectable, signal } from '@angular/core';
 import { Transaction } from '@scure/btc-signer';
 import { hex } from '@scure/base';
 import {
@@ -17,6 +17,7 @@ import {
 
 import { bitcoinNetwork } from '../shared/sdk-tokens';
 import { PastMintsService } from './past-mints.service';
+import { refusedPaymentMayBeOut } from './payment-refusal';
 
 /** Confirmed inscribes kept for looking up; an unfinished one is always kept. */
 const CONFIRMED_KEPT = 10;
@@ -26,6 +27,9 @@ const ALREADY_IN_MEMPOOL = 'txn-already-in-mempool';
 
 /** How long a status lookup may take before it counts as unanswered. */
 const STATUS_TIMEOUT_MS = 15_000;
+
+/** How long to wait before looking again for a payment the network does not show yet. */
+export const LOOK_AGAIN_MS = 30_000;
 
 /** A signed reveal the network does not have although its commit is out. */
 export interface RevealToSend {
@@ -97,6 +101,18 @@ export class SignedRevealsService {
   /** A signed pair is on its way to the network. Set before the first send, cleared by the page. */
   readonly sending = signal(false);
 
+  /**
+   * Pairs the browser would not store although their payment may be out. They
+   * live as long as this page does, so it asks before it goes.
+   */
+  readonly unstored = signal<readonly InscribeHistoryRecord[]>([]);
+
+  private destroyed = false;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => { this.destroyed = true; });
+  }
+
   private readonly storage: InscribeHistoryStorage = {
     load: () => this.read(),
     save: (history) => this.write(history),
@@ -108,10 +124,11 @@ export class SignedRevealsService {
    * page from offering the reveals it could not send.
    */
   private readonly lookupStorage: InscribeHistoryStorage = {
-    load: () => this.read(),
+    load: () => this.known(),
     save: (history) => {
       try {
         this.write(history);
+        this.unstored.set([]);
       } catch (err) {
         console.error('[cubes] the status of the signed transactions could not be stored:', err);
       }
@@ -135,54 +152,82 @@ export class SignedRevealsService {
   };
 
   private async keepBeforeSending(commitHex: string, revealHex: string, checks: readonly PackageAcceptResult[]): Promise<void> {
-    const commitIsOut = checks[0]?.['reject-reason'] === ALREADY_IN_MEMPOOL;
+    const [payment] = checks;
+    const commitIsOut = payment?.['reject-reason'] === ALREADY_IN_MEMPOOL;
     const accepted = checks.length === 2 && checks.every((c) => c.allowed === true);
-    if (!commitIsOut && !accepted) return;
+    const commitMayBeOut = payment?.allowed !== true && refusedPaymentMayBeOut(payment?.['reject-reason']);
+    if (!commitMayBeOut && !accepted) return;
     this.storingFailed.set(false);
+    const commit = { txid: txidOf(commitHex), hex: commitHex };
+    const reveal = { txid: txidOf(revealHex), hex: revealHex };
+    const record = inscribeHistoryRecord({ commit, reveal }, [`${reveal.txid}i0`], Date.now());
     try {
-      await this.keep(commitHex, revealHex);
+      await this.keep(record);
     } catch (err) {
-      if (!commitIsOut) {
+      if (!commitMayBeOut) {
         this.storingFailed.set(true);
         throw err;
       }
-      // The commit is out already, so the reveal has to follow; holding it back would strand it for certain.
+      // The commit may be out already, so the reveal has to follow; giving it up would strand it.
       console.error('[cubes] the signed reveal could not be stored:', err);
+      this.unstored.update((list) => [...list, record]);
     }
-    this.sending.set(true);
+    if (accepted || commitIsOut) this.sending.set(true);
   }
 
   /** Stores the pair and reads it back; throws when it is not there afterwards. */
-  private async keep(commitHex: string, revealHex: string): Promise<void> {
-    const commit = { txid: txidOf(commitHex), hex: commitHex };
-    const reveal = { txid: txidOf(revealHex), hex: revealHex };
-    await recordInscribe(this.storage, inscribeHistoryRecord({ commit, reveal }, [`${reveal.txid}i0`], Date.now()), Infinity);
-    if (!this.read().some((r) => r.commit.txid === commit.txid && r.reveal.hex === revealHex)) {
+  private async keep(record: InscribeHistoryRecord): Promise<void> {
+    await recordInscribe(this.storage, record, Infinity);
+    if (!this.read().some((r) => r.commit.txid === record.commit.txid && r.reveal.hex === record.reveal.hex)) {
       throw new Error('the browser did not keep the signed transactions');
     }
   }
 
   /**
    * Looks up every reveal that has not confirmed and sends the ones the
-   * network is missing. Those it could not send land in `stranded`.
+   * network is missing. Those it could not send land in `stranded`. Returns
+   * the commits whose reveal the network has now.
    */
-  async sendMissing(): Promise<void> {
-    if (!this.read().some((r) => r.status !== 'confirmed')) return;
+  async sendMissing(): Promise<string[]> {
+    if (!this.known().some((r) => r.status !== 'confirmed')) return [];
     const { history, results } = await refreshInscribeHistory(
       this.lookupStorage,
       { txStatus: (txid) => this.txStatus(txid), sendTransaction: (rawHex) => this.node.sendTransaction(rawHex) },
       Infinity,
     );
     // A page closed before its mint had settled never listed the cube under "My cubes".
+    const followed: string[] = [];
     for (const { commit, reveal } of history) {
       const result = results[commit.txid];
       const onItsWay = result?.resend === 'sent' || result?.decision.why === 'reveal-in-mempool'
         || result?.decision.why === 'reveal-confirmed';
-      if (onItsWay) this.pastMints.recordFromStorage(commit.txid, reveal.txid);
+      if (!onItsWay) continue;
+      followed.push(commit.txid);
+      this.pastMints.recordFromStorage(commit.txid, reveal.txid);
     }
     this.stranded.set(history
       .filter((r) => results[r.commit.txid]?.resend === 'failed')
       .map((r) => ({ commitTxId: r.commit.txid, revealTxId: r.reveal.txid, revealHex: r.reveal.hex })));
+    return followed;
+  }
+
+  /**
+   * Looks for a payment the node refused although it may be out, until the
+   * network shows it and its reveal has followed. False when the node then
+   * refused the reveal, which the page offers as `stranded`, or when the page
+   * goes first.
+   */
+  async sendOncePaymentIsFound(commitTxId: string): Promise<boolean> {
+    while (!this.destroyed) {
+      try {
+        if ((await this.sendMissing()).includes(commitTxId)) return true;
+      } catch (err) {
+        console.error('[cubes] stored signed transactions could not be checked:', err);
+      }
+      if (this.stranded().some((r) => r.commitTxId === commitTxId)) return false;
+      await new Promise((resolve) => { setTimeout(resolve, LOOK_AGAIN_MS); });
+    }
+    return false;
   }
 
   /**
@@ -210,6 +255,18 @@ export class SignedRevealsService {
       return this.read().some((r) => r.reveal.txid === revealTxId);
     } catch {
       return false;
+    }
+  }
+
+  /** The stored pairs and the ones only this page holds. */
+  private known(): InscribeHistoryRecord[] {
+    const unstored = this.unstored();
+    if (unstored.length === 0) return this.read();
+    try {
+      return merged(this.read(), unstored);
+    } catch {
+      // Storage that does not even open must not hide what this page holds.
+      return [...unstored];
     }
   }
 

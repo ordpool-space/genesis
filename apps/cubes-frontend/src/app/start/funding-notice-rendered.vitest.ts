@@ -997,12 +997,13 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       expect(infoLines()).toEqual([catStays]);
     });
 
+    const asksBeforeUnload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
     describe('the second transaction of a mint', () => {
-      const asksBeforeUnload = () => {
-        const event = new Event('beforeunload', { cancelable: true });
-        window.dispatchEvent(event);
-        return event.defaultPrevented;
-      };
       const box = (el: HTMLElement) => {
         TestBed.tick();
         return el.querySelector('[data-testid="mint-reveal-resend"]');
@@ -1147,6 +1148,9 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       };
       /** The txids of the pair the page last had checked: commit, reveal. */
       let sentPair: string[] = [];
+      /** The network shows the payment of that pair; it never shows the reveal. */
+      let paymentShows = false;
+      beforeEach(() => { paymentShows = false; });
       afterEach(() => { localStorage.clear(); });
       const WAITING = 'Waiting for your wallet. To cancel, reject the request in your wallet.';
 
@@ -1159,6 +1163,11 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         let queued: (() => Response)[] = [];
         const answers = globalThis.fetch;
         vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const looked = /\/api\/tx\/([0-9a-f]{64})$/.exec(String(input));
+          if (looked) {
+            return paymentShows && looked[1] === sentPair[0]
+              ? json({ txid: looked[1], status: { confirmed: true, block_height: 1 } }) : new Response('Transaction not found', { status: 404 });
+          }
           if (init?.method !== 'POST') return answers(input, init);
           sends.push(String(input));
           if (String(input).endsWith('/txs/test')) {
@@ -1423,12 +1432,51 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(await failedMint([refused('min relay fee not met')])).toEqual({ code: 'package-rejected', sends: ['/txs/test'], mintLocked: false });
       });
 
-      // Sent from the reader's own wallet and mined, the payment is refused with these words too.
-      for (const reason of ['txn-already-known', 'missing-inputs', 'bad-txns-inputs-missingorspent']) {
-        it(`package-rejected because of ${reason}: the payment may be out already, so Mint stays off`, async () => {
+      const shownError = (el: HTMLElement) => { TestBed.tick(); const p = el.querySelector('[data-testid="mint-error-message"]'); return p && lineText(p); };
+      const KEPT = '❌ The network may already have this payment. We kept the second transaction and send it as soon as we find the payment. '
+        + 'Keep this page open or come back in this browser.';
+
+      // Sent from the reader's own wallet, mined or signed a second time, the payment is refused with these words too.
+      for (const reason of ['txn-already-known', 'missing-inputs', 'bad-txns-inputs-missingorspent', 'txn-same-nonwitness-data-in-mempool',
+        'bip125-replacement-disallowed', 'a reason nobody has listed']) {
+        it(`package-rejected because of ${reason}: the payment may be out already, so Mint stays off and the page says what it kept`, async () => {
           expect(await failedMint([refused(reason)])).toEqual({ code: 'package-rejected', sends: ['/txs/test'], mintLocked: true });
+          expect(shownError(rendered!.fixture.nativeElement as HTMLElement)).toBe(KEPT);
+          expect(asksBeforeUnload()).toBe(false);
         });
       }
+
+      it('package-rejected because of the second transaction alone: nothing was sent, Mint takes another click', async () => {
+        const answer = () => json([{ allowed: true }, { allowed: false, 'reject-reason': 'a reason nobody has listed' }]);
+        expect(await failedMint([answer])).toEqual({ code: 'package-rejected', sends: ['/txs/test'], mintLocked: false });
+      });
+
+      it('the refused payment is on the network: its reveal goes out, the box says so instead of the failure, Mint stays off', async () => {
+        // The sent cube appears under "My cubes", whose preview waits for the viewport.
+        vi.stubGlobal('IntersectionObserver', class { observe(): void { /* never in view */ } disconnect(): void { /* nothing held */ } unobserve(): void { /* nothing held */ } });
+        paymentShows = true;
+        const failed = await failedMint([refused('txn-already-known'), () => new Response('ok')]);
+        expect([failed.code, failed.mintLocked]).toEqual(['package-rejected', true]);
+        const el = rendered!.fixture.nativeElement as HTMLElement;
+        await vi.waitFor(() => { TestBed.tick(); expect(el.querySelector('[data-testid="mint-reveal-resend-sent"]')).toBeTruthy(); });
+        expect(shownError(el)).toBeNull();
+        expect(mintButton(el)!.disabled).toBe(true);
+        expect(TestBed.inject(PastMintsService).pastMints().map((m) => [m.commitTxId, m.revealTxId])).toEqual([sentPair]);
+      });
+
+      it('the refused payment may be out and the browser stores nothing: the page says to stay, and asks before it goes', async () => {
+        const setItem = Storage.prototype.setItem;
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+          if (k.startsWith('cube_signed_reveals')) throw new DOMException('full', 'QuotaExceededError');
+          setItem.call(this, k, v);
+        });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await failedMint([refused('txn-already-known')]);
+        expect(shownError(rendered!.fixture.nativeElement as HTMLElement)).toBe('❌ The network may already have this payment. '
+          + 'Your browser could not save the second transaction, so keep this page open. We send it as soon as we find the payment.');
+        expect(asksBeforeUnload()).toBe(true);
+        vi.restoreAllMocks();
+      });
 
       it('package-not-accepted: every node refused the payment, Mint takes another click', async () => {
         const answer = () => {
@@ -1438,6 +1486,17 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           } });
         };
         expect(await failedMint([accepted, answer])).toEqual({ code: 'package-not-accepted', sends: ['/txs/test', '/txs/package'], mintLocked: false });
+      });
+
+      it('package-not-accepted because the payment is known: it may be out, so Mint stays off', async () => {
+        const answer = () => {
+          const [c, r] = sentPair;
+          return json({ package_msg: 'transaction failed', 'tx-results': {
+            [c]: { txid: c, error: 'txn-already-known' }, [r]: { txid: r, error: 'missing-inputs' },
+          } });
+        };
+        expect(await failedMint([accepted, answer])).toEqual({ code: 'package-not-accepted', sends: ['/txs/test', '/txs/package'], mintLocked: true });
+        expect(shownError(rendered!.fixture.nativeElement as HTMLElement)).toBe(KEPT);
       });
 
       it('reveal-pending: the payment may be out, so Mint stays off', async () => {

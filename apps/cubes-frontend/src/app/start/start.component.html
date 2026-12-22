@@ -501,8 +501,8 @@
         }
       }
 
-      @if (mintState() === 'error' && mintError(); as errorMessage) {
-        <app-mint-error [userMessage]="signedReveals.storingFailed() ? notStored : mintUserMessage()" [userMessageCounts]="mintUserMessageCounts()" [errorMessage]="errorMessage" [failureCode]="mintFailureCode()" />
+      @if (mintState() === 'error' && refusedPayment()?.state !== 'settled' && mintError(); as errorMessage) {
+        <app-mint-error [userMessage]="refusedPayment() ? paymentMayBeOut() : signedReveals.storingFailed() ? notStored : mintUserMessage()" [userMessageCounts]="mintUserMessageCounts()" [errorMessage]="errorMessage" [failureCode]="mintFailureCode()" />
       }
 
       <!-- Keyed on the kept reveal alone, never on the mint state: the state

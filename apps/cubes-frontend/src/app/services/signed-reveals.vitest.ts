@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { bitcoinNetwork } from '../shared/sdk-tokens';
 import { PastMintsService } from './past-mints.service';
-import { SignedRevealsService } from './signed-reveals.service';
+import { LOOK_AGAIN_MS, SignedRevealsService } from './signed-reveals.service';
 
 const NODE = 'http://node.test';
 const KEY = 'cube_signed_reveals_regtest';
@@ -289,6 +289,86 @@ describe('the signed reveal is kept in the browser until it confirms', () => {
     await broadcastCommitAndReveal(load().service.transport, pairOf(1)).catch(() => undefined);
     expect(node.calls).toEqual(['/txs/test']);
     expect(stored()).toEqual([]);
+  });
+
+  describe('the node refuses a payment that may be out already', () => {
+    const refusing = (reason: string | null) => (hexes: string[]) => hexes.map(() => ({ allowed: false, 'reject-reason': reason }));
+    /** Core's answer to a payment the reader sent from their own wallet: mined, or waiting with another signature. */
+    for (const reason of ['txn-already-known', 'bad-txns-inputs-missingorspent', 'txn-same-nonwitness-data-in-mempool', 'bip125-replacement-disallowed', null]) {
+      it(`${reason}: the pair is stored, nothing is sent, and the reveal follows once the payment shows`, async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+          const node = stubNode();
+          node.check = refusing(reason);
+          const pair = pairOf(1);
+          const { service, recorded } = load();
+          const failure = await broadcastCommitAndReveal(service.transport, pair).catch((e: unknown) => e);
+          expect((failure as InscribeInputError).code).toBe('package-rejected');
+          expect(node.calls).toEqual(['/txs/test']);
+          expect([revealsStored(), service.sending(), service.unstored()]).toEqual([[pair.revealTxId], false, []]);
+
+          const sent: string[] = [];
+          node.single = (raw) => { sent.push(raw); return new Response(pair.revealTxId); };
+          const followed = service.sendOncePaymentIsFound(pair.commitTxId);
+          await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS - 1);
+          expect([sent, recorded]).toEqual([[], []]);
+          node.where.set(pair.commitTxId, 'confirmed');
+          await vi.advanceTimersByTimeAsync(1);
+          expect(await followed).toBe(true);
+          expect([sent, recorded]).toEqual([[pair.revealHex], [pair.revealTxId]]);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    }
+
+    it('the payment is found and the node refuses the reveal: it is handed to the page', async () => {
+      const node = stubNode();
+      node.check = refusing('txn-already-known');
+      const pair = pairOf(1);
+      const { service } = load();
+      await broadcastCommitAndReveal(service.transport, pair).catch(() => undefined);
+      node.where.set(pair.commitTxId, 'confirmed');
+      expect(await service.sendOncePaymentIsFound(pair.commitTxId)).toBe(false);
+      expect(service.stranded().map((r) => r.revealTxId)).toEqual([pair.revealTxId]);
+    });
+
+    for (const [how, spoil] of [
+      ['is full', () => vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); })],
+      ['does not open', () => { for (const m of ['getItem', 'setItem'] as const) vi.spyOn(Storage.prototype, m).mockImplementation(() => { throw new DOMException('denied', 'SecurityError'); }); }],
+    ] as const) {
+      it(`the storage ${how}: the page holds the pair itself and still sends the reveal`, async () => {
+        const node = stubNode();
+        node.check = refusing('txn-already-known');
+        const pair = pairOf(1);
+        const { service } = load();
+        spoil();
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await broadcastCommitAndReveal(service.transport, pair).catch(() => undefined);
+        expect([service.storingFailed(), service.unstored().map((r) => r.reveal.hex)]).toEqual([false, [pair.revealHex]]);
+        expect(logged).toHaveBeenCalledTimes(1);
+
+        const sent: string[] = [];
+        node.single = (raw) => { sent.push(raw); return new Response(pair.revealTxId); };
+        node.storedAtSend = '';
+        node.where.set(pair.commitTxId, 'mempool');
+        expect(await service.sendOncePaymentIsFound(pair.commitTxId)).toBe(true);
+        expect(sent).toEqual([pair.revealHex]);
+        expect(service.unstored()).toHaveLength(1);
+
+        // Room again: the next look stores it, and the page may go.
+        vi.restoreAllMocks();
+        await service.sendMissing();
+        expect([revealsStored(), service.unstored()]).toEqual([[pair.revealTxId], []]);
+      });
+    }
+
+    it('only the second transaction is refused: the payment is not out, so nothing is stored', async () => {
+      const node = stubNode();
+      node.check = () => [{ allowed: true }, { allowed: false, 'reject-reason': 'some reason' }];
+      await broadcastCommitAndReveal(load().service.transport, pairOf(1)).catch(() => undefined);
+      expect(stored()).toEqual([]);
+    });
   });
 
   it('a mint stored in another tab during the lookup survives it', async () => {

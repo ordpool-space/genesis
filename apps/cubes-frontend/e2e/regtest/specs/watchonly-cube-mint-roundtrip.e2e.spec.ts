@@ -10,10 +10,12 @@
  *         parses back to the typed side ids and the typed title, pays the tip once, and the
  *         mint preview paints dark; with only the commit on the network and the page reloaded, the
  *         stored reveal goes out by itself, confirms and stands in the list; with neither out,
- *         nothing is sent and the pair is kept until the commit is out
+ *         nothing is sent and the pair is kept until the commit is out; a payment the reader sent
+ *         from their own wallet, mined or signed differently, gets its reveal too
  */
 import { test, expect, Browser, Page } from '@playwright/test';
 import { randomBytes } from '@noble/hashes/utils';
+import { Transaction } from '@scure/btc-signer';
 
 import {
   fundCommonSats,
@@ -371,12 +373,8 @@ test('watchonly: mint a cube by pasting an xpub → sign the PSBT offline → pa
 const txLookup = async (page: Page, txid: string) => (await page.request.get(`${CUBES_URL}api/tx/${txid}`)).status();
 const mempool = () => JSON.parse(rpc('getrawmempool')) as string[];
 
-/**
- * A cube minted up to the first send, which `onPackage` answers for the node;
- * the page's other sends end without an answer, so it holds a signed pair and
- * offers the reveal. Afterwards every request reaches the real services again.
- */
-async function mintHeldBack(onPackage: (commitHex: string) => void) {
+/** A fresh funded account on a page of its own, one click on Mint away from its signing window. */
+async function readyToMint() {
   errorGuard.resetPerTest();
   const account = makeWatchOnlyTestAccount({ seed: randomBytes(32) });
   await fundCommonSats(account.addressAt(0), FUND_AMOUNT_BTC);
@@ -390,6 +388,16 @@ async function mintHeldBack(onPackage: (commitHex: string) => void) {
   await openDetails(page, 'configurator-advanced');
   await fillCubeSides(page, CUBE_SIDE_IDS);
   await openMintCheckout(page);
+  return { account, context, guard, page };
+}
+
+/**
+ * A cube minted up to the first send, which `onPackage` answers for the node;
+ * the page's other sends end without an answer, so it holds a signed pair and
+ * offers the reveal. Afterwards every request reaches the real services again.
+ */
+async function mintHeldBack(onPackage: (commitHex: string) => void) {
+  const { account, context, guard, page } = await readyToMint();
 
   let pair: string[] = [];
   await page.route('**/api/txs/package', async (route) => {
@@ -413,10 +421,9 @@ async function mintHeldBack(onPackage: (commitHex: string) => void) {
   return { context, guard, page, commitHex: pair[0], commitTxId, revealTxId };
 }
 
-/** The reloaded page has sent the reveal by itself: it confirms as the cube that was asked for, and stands in the list. */
+/** The page has sent the reveal by itself: it confirms as the cube that was asked for, and stands in the list. */
 async function expectSentAndConfirmed(page: Page, commitTxId: string, revealTxId: string): Promise<void> {
   await expect.poll(mempool).toContain(revealTxId);
-  await expect(page.getByTestId('mint-reveal-resend')).toHaveCount(0);
   const listed = page.getByTestId('my-cubes-list').locator('li').filter({ has: page.locator(`code[title="${revealTxId}"]`) });
   await expect(listed.getByTestId('my-cube-badge-mempool')).toBeVisible();
 
@@ -442,6 +449,7 @@ test('watchonly: the commit is out, the reveal is not, the page is reloaded → 
   // The page goes, and with it everything it held in memory.
   await page.reload();
   await expectSentAndConfirmed(page, commitTxId, revealTxId);
+  await expect(page.getByTestId('mint-reveal-resend')).toHaveCount(0);
   guard.assertClean();
   await context.close();
 });
@@ -466,7 +474,51 @@ test('watchonly: neither transaction is out, the page is reloaded → nothing is
   await expect.poll(() => txLookup(page, commitTxId)).toBe(200);
   await page.reload();
   await expectSentAndConfirmed(page, commitTxId, revealTxId);
+  await expect(page.getByTestId('mint-reveal-resend')).toHaveCount(0);
   expect(sends).toHaveLength(1);
   guard.assertClean();
   await context.close();
 });
+
+/**
+ * The payment goes out from the reader's own wallet, and only then does its
+ * signed PSBT come back to the page. Each signing makes a signature of its
+ * own, so what the page gets is the same payment signed a second time.
+ */
+for (const [where, answers] of [
+  ['in a block', ['txn-already-known', 'bad-txns-inputs-missingorspent', 'missing-inputs']],
+  ['in the mempool, signed differently', ['txn-same-nonwitness-data-in-mempool']],
+] as const) {
+  test(`watchonly: the payment was sent from the own wallet and is ${where} → the page keeps the reveal, sends it, and it confirms`, async () => {
+    const { account, context, guard, page } = await readyToMint();
+    guard.expectBrowserError(/\[cubes\] mint failed \(package-rejected\)/, 'the payment the node has already');
+    guard.expectBrowserError(/Failed to load resource: the server responded with a status of 404/, 'the lookup of the reveal before it is sent');
+
+    await expect(page.getByTestId('mint-btn')).toBeEnabled();
+    await page.getByTestId('mint-btn').click();
+    const unsigned = await downloadUnsignedPsbt(page);
+    const own = Transaction.fromPSBT(Buffer.from(account.signExportedPsbt(unsigned), 'base64'));
+    own.finalize();
+    const commitTxId = rpc('sendrawtransaction', own.hex);
+    if (where === 'in a block') await waitForElectrsSync(mineBlocks(1));
+    await expect.poll(() => txLookup(page, commitTxId)).toBe(200);
+
+    const checked = page.waitForResponse('**/api/txs/test');
+    await page.getByTestId('watch-only-signed-psbt').fill(account.signExportedPsbt(unsigned));
+    await page.getByTestId('watch-only-submit').click();
+    const response = await checked;
+    const pair = response.request().postDataJSON() as string[];
+    expect(pair[0]).not.toBe(own.hex);
+    const [payment] = await response.json() as { txid: string; allowed: boolean; 'reject-reason': string }[];
+    expect([payment.txid, payment.allowed]).toEqual([commitTxId, false]);
+    expect(answers).toContain(payment['reject-reason']);
+
+    await expect(page.getByTestId('mint-reveal-resend-sent')).toBeVisible();
+    await expect(page.getByTestId('mint-error')).toHaveCount(0);
+    await expect(page.getByTestId('mint-btn')).toBeDisabled();
+    const revealTxId = (JSON.parse(rpc('decoderawtransaction', pair[1])) as { txid: string }).txid;
+    await expectSentAndConfirmed(page, commitTxId, revealTxId);
+    guard.assertClean();
+    await context.close();
+  });
+}

@@ -17,7 +17,9 @@ import {
   FundingNoticeView,
   InscribeMintOrchestrator,
   InscribePreview,
+  InscribeInputError,
   InscribeRevealPendingError,
+  type SignedInscribePair,
   isFundingSelectionChangedError,
   isRelayableFeeRate,
   outpointKey,
@@ -281,6 +283,20 @@ export class StartComponent {
   /** Instead of the SDK's sentence when the browser would not store the signed pair. */
   protected readonly notStored = 'Your browser could not save the second transaction, so nothing was sent. '
     + 'Free up storage for this site or leave private browsing, then try again.';
+
+  /**
+   * The node refused the last mint's payment, but may have refused it because
+   * the network has it already. `looking` until its reveal has followed or the
+   * node has refused that too; the box for the reveal says the rest.
+   */
+  protected readonly refusedPayment = signal<{ commitTxId: string; state: 'looking' | 'settled' } | null>(null);
+
+  /** Instead of the SDK's sentence, which says that nothing was sent. */
+  protected readonly paymentMayBeOut = computed(() => this.signedReveals.unstored().length === 0
+    ? 'The network may already have this payment. We kept the second transaction and send it as soon as we find the payment. '
+      + 'Keep this page open or come back in this browser.'
+    : 'The network may already have this payment. Your browser could not save the second transaction, so keep this page open. '
+      + 'We send it as soon as we find the payment.');
 
   /**
    * Where a running mint stands: the wallet is asked, or the signed pair is
@@ -1424,7 +1440,7 @@ export class StartComponent {
 
   /** The browser's own question before the page goes while a signed pair is being sent. */
   protected askBeforeUnload(event: BeforeUnloadEvent): void {
-    if (this.signedReveals.sending() || this.revealResendState() === 'sending') event.preventDefault();
+    if (this.signedReveals.sending() || this.signedReveals.unstored().length > 0 || this.revealResendState() === 'sending') event.preventDefault();
   }
 
   cancelCheckout() {
@@ -1599,6 +1615,7 @@ export class StartComponent {
     this.fundingReconfirm.set(null);
 
     this.signedReveals.storingFailed.set(false);
+    this.refusedPayment.set(null);
     this.stoppedBeforeSending.set(false);
     this.mintStep.set('wallet');
     try {
@@ -1614,6 +1631,8 @@ export class StartComponent {
       // exact reveal again instead of paying for a second commit.
       if (err instanceof InscribeRevealPendingError) {
         this.revealPending.set({ error: err, sides });
+      } else if (err instanceof InscribeInputError && err.signedPair && !this.stoppedBeforeSending()) {
+        void this.finishRefusedMint(err.signedPair);
       }
       // The picked coin is gone or stopped covering, so the SDK refused the
       // click instead of spending the coin it would have chosen instead.
@@ -1636,6 +1655,20 @@ export class StartComponent {
       this.signedReveals.sending.set(false);
       this.mintStep.set('idle');
     }
+  }
+
+  /** The payment may be out although the node refused it: its reveal follows as soon as the network shows it. */
+  private async finishRefusedMint({ commit, reveal }: SignedInscribePair): Promise<void> {
+    this.refusedPayment.set({ commitTxId: commit.txid, state: 'looking' });
+    const sent = await this.signedReveals.sendOncePaymentIsFound(commit.txid);
+    // The panel belongs to a later mint by now; the cube is listed either way.
+    if (this.refusedPayment()?.commitTxId !== commit.txid) return;
+    this.refusedPayment.set({ commitTxId: commit.txid, state: 'settled' });
+    if (!sent) return;
+    // The lookup has listed the cube already, so nothing here lists it again.
+    const pending = { error: { commitTxId: commit.txid, revealTxId: reveal.txid, revealHex: reveal.hex }, sides: null };
+    this.revealPending.set(pending);
+    this.revealSent(pending);
   }
 
   /**
@@ -1839,6 +1872,7 @@ export class StartComponent {
 
   mintAnother() {
     this.orch.reset();
+    this.refusedPayment.set(null);
     this.fundingReconfirm.set(null);
     this.revealPending.set(null);
     this.revealResendState.set('idle');
