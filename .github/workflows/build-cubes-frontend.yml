@@ -74,8 +74,9 @@ jobs:
           echo "::error::$sha is not the head of main ($main), not deployed"
           exit 1
         fi
-        green="$(gh api "repos/$REPO/actions/workflows/e2e-cubes-regtest.yml/runs?head_sha=$sha&branch=main&status=success&per_page=100" \
-          --jq "[.workflow_runs[] | select(.event == \"push\" or .event == \"workflow_dispatch\") | select(.head_repository.full_name == \"$REPO\")] | length")"
+        # The conclusion is read from each run: the API's own status filter lists a finished run minutes late.
+        green="$(gh api "repos/$REPO/actions/workflows/e2e-cubes-regtest.yml/runs?head_sha=$sha&branch=main&per_page=100" \
+          --jq "[.workflow_runs[] | select(.conclusion == \"success\") | select(.event == \"push\" or .event == \"workflow_dispatch\") | select(.head_repository.full_name == \"$REPO\")] | length")"
         if [ "$green" -lt 1 ]; then
           echo "::error::no successful e2e run on main for $sha, not deployed. Dispatch e2e-cubes-regtest.yml on main first."
           exit 1
