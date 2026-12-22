@@ -824,8 +824,8 @@
   <div class="modal-body">
     <p class="small text-muted mb-3" ngbAutofocus tabindex="-1" style="outline: none">
       Nothing is signed in your browser. Download or copy this unsigned PSBT, open it in
-      your wallet (Sparrow, Electrum, Coldcard, Ledger, Trezor, …), sign it, then paste the
-      signed PSBT back here. We finalize and broadcast it.
+      your wallet (Sparrow, Electrum, Coldcard, Ledger, Trezor, …), sign it, then upload or
+      paste the signed PSBT here. We finalize and broadcast it.
     </p>
     <!-- Wallets offer to broadcast right after signing. The payment alone
          creates no cube, and this page would not learn that it went out. -->
@@ -861,6 +861,26 @@
               [value]="psbtSignedInput()"
               (input)="setSignedPsbtInput(signedField.value)"
               #signedField></textarea>
+    <!-- No accept filter: wallets save signed PSBTs as .psbt, .txt or without an ending. -->
+    <input type="file" hidden data-testid="watch-only-file" (change)="loadSignedPsbtFile(signedFile)" #signedFile>
+    <button type="button" class="btn btn-sm btn-outline-secondary mt-2"
+            data-testid="watch-only-upload"
+            (click)="signedFile.click()">Upload .psbt</button>
+    <div aria-live="polite">
+      @if (psbtFileUnusable()) {
+        <p class="alert alert-warning form-notice mt-3" data-testid="watch-only-problem">
+          This file is not a PSBT. Choose the file your wallet saved after signing.
+        </p>
+      } @else if (psbtProblem() === 'not-a-psbt') {
+        <p class="alert alert-warning form-notice mt-3" data-testid="watch-only-problem">
+          This is not a PSBT. Paste the signed PSBT as base64 or hex, or upload the file.
+        </p>
+      } @else if (psbtProblem() === 'unsigned') {
+        <p class="alert alert-warning form-notice mt-3" data-testid="watch-only-problem">
+          This PSBT is not signed yet. Sign it in your wallet, then upload or paste the signed one.
+        </p>
+      }
+    </div>
   </div>
   <div class="modal-footer">
     <button type="button" class="btn btn-sm btn-outline-secondary" (click)="cancelSignedPsbt()">Cancel</button>

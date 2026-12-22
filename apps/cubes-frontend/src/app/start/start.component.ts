@@ -74,6 +74,7 @@ import { CubeSuggestionService } from '../services/cubes-data/cube-suggestion.se
 import { allSidesFilled, pickSides, SIDE_KEYS, SideValues, suggestionMayReplace } from './suggestion-replaces';
 import { AssetLine } from './asset-line';
 import { nothingWasSent } from './nothing-was-sent';
+import { psbtFileText, signedPsbtProblem, withoutWhitespace } from './signed-psbt';
 import { RevealResend } from './reveal-resend';
 import { RevealToSend, SignedRevealsService } from '../services/signed-reveals.service';
 import { SentenceCounts } from './sentence-counts';
@@ -940,6 +941,9 @@ export class StartComponent {
    *  Null except while the export/paste modal is open. */
   protected readonly psbtUnsigned = signal<{ base64: string; hex: string } | null>(null);
   protected readonly psbtSignedInput = signal('');
+  /** The chosen file holds no PSBT; the field keeps what it had. */
+  protected readonly psbtFileUnusable = signal(false);
+  protected readonly psbtProblem = computed(() => signedPsbtProblem(this.psbtSignedInput()));
   private psbtModalRef: NgbModalRef | undefined;
   private readonly psbtSignTemplate = viewChild.required<TemplateRef<unknown>>('psbtSignModal');
 
@@ -1441,7 +1445,7 @@ export class StartComponent {
    */
   private readonly psbtPrompt = (unsigned: { base64: string; hex: string }): Observable<string> => {
     this.psbtUnsigned.set(unsigned);
-    this.psbtSignedInput.set('');
+    this.setSignedPsbtInput('');
     const ref = this.modalService.open(this.psbtSignTemplate(), {
       centered: true,
       backdrop: 'static',
@@ -1461,7 +1465,7 @@ export class StartComponent {
   };
 
   submitSignedPsbt() {
-    const signed = this.psbtSignedInput().trim();
+    const signed = withoutWhitespace(this.psbtSignedInput());
     if (!signed) return;
     this.psbtModalRef?.close(signed);
   }
@@ -1472,6 +1476,21 @@ export class StartComponent {
 
   setSignedPsbtInput(value: string) {
     this.psbtSignedInput.set(value);
+    this.psbtFileUnusable.set(false);
+  }
+
+  /** Puts the chosen file's PSBT into the field as text; sending stays the reader's click. */
+  async loadSignedPsbtFile(picker: HTMLInputElement) {
+    const file = picker.files?.[0];
+    if (!file) return;
+    const asked = this.psbtUnsigned();
+    const text = await file.arrayBuffer().then((buffer) => psbtFileText(new Uint8Array(buffer)), () => null);
+    // Emptied so that choosing the same file again counts as a change.
+    picker.value = '';
+    // The window was closed, or belongs to another mint by now.
+    if (this.psbtUnsigned() !== asked) return;
+    if (text === null) this.psbtFileUnusable.set(true);
+    else this.setSignedPsbtInput(text);
   }
 
   copyUnsignedPsbt() {

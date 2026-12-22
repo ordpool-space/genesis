@@ -1255,6 +1255,73 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         await vi.waitFor(() => { expect(told(el)).toBeNull(); });
       });
 
+      it('takes the signed PSBT as a file, binary or text, shows it in the field, and says when it is none or not signed', async () => {
+        const { unsigned, reject, el } = await mintAsked();
+        const page = rendered!.component as unknown as { psbtSignTemplate(): TemplateRef<unknown> };
+        const view = page.psbtSignTemplate().createEmbeddedView({});
+        view.detectChanges();
+        const host = document.createElement('div');
+        host.append(...view.rootNodes as Node[]);
+        const find = <T extends HTMLElement>(id: string) => host.querySelector<T>(`[data-testid="${id}"]`)!;
+        const field = () => find<HTMLTextAreaElement>('watch-only-signed-psbt').value;
+        const problem = () => { const p = find('watch-only-problem'); return p && lineText(p); };
+        const upload = async (content: string | Uint8Array, shows: () => void) => {
+          const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : Uint8Array.from(content);
+          // jsdom's File has no arrayBuffer(); every browser's has.
+          const file = Object.assign(new File([], 'signed.psbt'), { arrayBuffer: async () => bytes.buffer });
+          const picker = find<HTMLInputElement>('watch-only-file');
+          Object.defineProperty(picker, 'files', { value: [file], configurable: true });
+          picker.dispatchEvent(new Event('change'));
+          await vi.waitFor(() => { view.detectChanges(); shows(); });
+        };
+        const tx = Transaction.fromPSBT(base64.decode(unsigned()));
+        tx.sign(dummy.dummyPrivateKey);
+        const signed = tx.toPSBT();
+        const text = base64.encode(signed);
+
+        await upload(signed, () => { expect(field()).toBe(text); });
+        expect(problem()).toBeNull();
+        expect(find<HTMLButtonElement>('watch-only-submit').disabled).toBe(false);
+
+        await upload('holiday photo', () => { expect(problem()).toBe('This file is not a PSBT. Choose the file your wallet saved after signing.'); });
+        expect(field()).toBe(text);
+
+        await upload(`${hex.encode(signed)}\n`, () => { expect(field()).toBe(hex.encode(signed)); });
+        expect(problem()).toBeNull();
+        await upload(text.replace(/(.{64})/g, '$1\r\n'), () => { expect(field()).toBe(text); });
+        expect(problem()).toBeNull();
+
+        await upload(base64.decode(unsigned()), () => { expect(field()).toBe(unsigned()); });
+        expect(problem()).toBe('This PSBT is not signed yet. Sign it in your wallet, then upload or paste the signed one.');
+
+        const area = find<HTMLTextAreaElement>('watch-only-signed-psbt');
+        area.value = 'cHNidP';
+        area.dispatchEvent(new Event('input'));
+        view.detectChanges();
+        expect(problem()).toBe('This is not a PSBT. Paste the signed PSBT as base64 or hex, or upload the file.');
+
+        // Cut off while copying to the card: it starts like a PSBT and is none.
+        await upload(signed.slice(0, 60), () => { expect(problem()).toBe('This file is not a PSBT. Choose the file your wallet saved after signing.'); });
+
+        const picker = find<HTMLInputElement>('watch-only-file');
+        const opened = vi.spyOn(picker, 'click').mockImplementation(() => undefined);
+        find('watch-only-upload').click();
+        expect(opened).toHaveBeenCalledTimes(1);
+
+        // Pasted with the line breaks a text file or a mail puts in, it is as good, and goes out without them.
+        area.value = text.replace(/(.{64})/g, '$1\n');
+        area.dispatchEvent(new Event('input'));
+        view.detectChanges();
+        expect(problem()).toBeNull();
+        const close = vi.fn();
+        (rendered!.component as unknown as { psbtModalRef: { close(psbt: string): void } }).psbtModalRef.close = close;
+        find('watch-only-submit').click();
+        expect(close).toHaveBeenCalledExactlyOnceWith(text);
+        view.destroy();
+        reject();
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); });
+      });
+
       /** Signs a mint whose sends the node answers one after the other, and waits until it has failed. */
       const failedMint = async (answers: (() => Response)[]) => {
         const { el, unsigned, sign, sends, answerSends } = await mintAsked();
