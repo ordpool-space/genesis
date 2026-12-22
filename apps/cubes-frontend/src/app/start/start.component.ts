@@ -287,6 +287,12 @@ export class StartComponent {
    */
   protected readonly mintStep = signal<'idle' | 'wallet' | 'sending'>('idle');
   protected readonly mintRunning = computed(() => this.mintStep() !== 'idle');
+  /**
+   * The last mint failed before anything was sent, a request rejected in the
+   * wallet above all, so the next click cannot pay twice and Mint stays
+   * available. Once sending has begun, a failure does not unlock it.
+   */
+  private readonly stoppedBeforeSending = signal(false);
 
   /**
    * The SDK's framework-agnostic inscribe orchestrator (plain class, no
@@ -863,7 +869,7 @@ export class StartComponent {
   protected readonly canMint = computed(() =>
     this.snap().assetConsentGiven &&
     this.walletReady() &&
-    this.mintState() === 'ready' &&
+    (this.mintState() === 'ready' || (this.mintState() === 'error' && this.stoppedBeforeSending())) &&
     this.mintForm().valid() &&
     this.feeRateError() === null &&
     this.sidesRender() &&
@@ -1558,6 +1564,7 @@ export class StartComponent {
     this.fundingReconfirm.set(null);
 
     this.signedReveals.storingFailed.set(false);
+    this.stoppedBeforeSending.set(false);
     this.mintStep.set('wallet');
     try {
       // The orchestrator's mint() is async and takes a Promise-returning prompt;
@@ -1566,6 +1573,7 @@ export class StartComponent {
       const result = await this.orch.mint((unsigned) => firstValueFrom(this.psbtPrompt(unsigned)));
       this.pastMints.record(result.commitTxId, result.revealTxId, sides);
     } catch (err) {
+      this.stoppedBeforeSending.set(this.mintStep() === 'wallet');
       // The commit may be out and paid for while the reveal is not. Keep the
       // signed reveal and the sides it belongs to, so the reader can send that
       // exact reveal again instead of paying for a second commit.

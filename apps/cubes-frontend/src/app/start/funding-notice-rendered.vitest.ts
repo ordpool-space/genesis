@@ -1146,15 +1146,16 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       const WAITING = 'Waiting for your wallet. To cancel, reject the request in your wallet.';
 
       /** Clicks Mint and hands back the wallet's side of the open request: the export/paste modal. */
-      async function mintAsked(): Promise<{ el: HTMLElement; unsigned: () => string; sign(psbt: string): void; reject(): void; sends: string[] }> {
+      async function mintAsked(): Promise<{ el: HTMLElement; unsigned: () => string; sign(psbt: string): void; reject(): void; sends: string[]; open: ReturnType<typeof vi.fn>; failSends(): void }> {
         stubCoin(SEPARATE.payment, builtCoin({}));
         // Counted from before the page exists: the SDK's transport keeps the `fetch` it is built with.
         const sends: string[] = [];
+        let failSends: () => void = () => undefined;
         const answers = globalThis.fetch;
         vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
           if (init?.method !== 'POST') return answers(input, init);
           sends.push(String(input));
-          return new Promise<Response>(() => undefined);
+          return new Promise<Response>((_, rej) => { failSends = () => rej(new Error('network down')); });
         }));
         const el = await renderedCheckout(SEPARATE);
         let sign: (psbt: string) => void = () => undefined;
@@ -1170,11 +1171,11 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         await vi.waitFor(() => { expect(open).toHaveBeenCalled(); });
         TestBed.tick();
         const component = rendered!.component as unknown as { psbtUnsigned(): { base64: string } };
-        return { el, unsigned: () => component.psbtUnsigned().base64, sign: (psbt) => sign(psbt), reject: () => reject(), sends };
+        return { el, unsigned: () => component.psbtUnsigned().base64, sign: (psbt) => sign(psbt), reject: () => reject(), sends, open, failSends: () => failSends() };
       }
 
       it('the wallet does not answer: every way out is off and the page says how to cancel; it refuses: all are back, nothing was sent', async () => {
-        const { el, reject, sends } = await mintAsked();
+        const { el, reject, sends, open } = await mintAsked();
         expect(told(el)).toBe(WAITING);
         expect(closers(el)).toEqual([true, true, true, true]);
 
@@ -1193,8 +1194,16 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
 
         reject();
         await vi.waitFor(() => { expect(told(el)).toBeNull(); });
-        expect(closers(el).slice(0, 3)).toEqual([false, false, false]);
+        expect(closers(el)).toEqual([false, false, false, false]);
         expect(start.mayLeave()).toBe(true);
+        expect(sends).toEqual([]);
+
+        // Rejecting is how the page says to cancel, so the next click asks the wallet again.
+        mintButton(el)!.click();
+        await vi.waitFor(() => { expect(open).toHaveBeenCalledTimes(2); });
+        expect(told(el)).toBe(WAITING);
+        reject();
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); });
         expect(sends).toEqual([]);
         el.querySelector<HTMLButtonElement>('[data-testid="mint-cancel"]')!.click();
         TestBed.tick();
@@ -1202,13 +1211,18 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       });
 
       it('the wallet signed: the page says it is sending, without the way to cancel, and every way out stays off', async () => {
-        const { el, unsigned, sign, sends } = await mintAsked();
+        const { el, unsigned, sign, sends, failSends } = await mintAsked();
         const tx = Transaction.fromPSBT(base64.decode(unsigned()));
         tx.sign(dummy.dummyPrivateKey);
         sign(base64.encode(tx.toPSBT()));
         await vi.waitFor(() => { expect(sends).toHaveLength(1); });
         expect(told(el)).toBe('Sending your cube.');
         expect(closers(el)).toEqual([true, true, true, true]);
+
+        // A failure from here on opens the ways out again, never a second payment.
+        failSends();
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); });
+        expect(closers(el)).toEqual([false, false, false, true]);
       });
     });
 
