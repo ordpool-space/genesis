@@ -633,6 +633,8 @@ async function seedTwoDozens(address: string, valueSats: number, firstAt: number
     const txid = sendFromWalletChangeFirst(owner, Number((value / 1e8).toFixed(8)));
     const tip = mineBlocks(1);
     await waitForElectrsSync(tip);
+    // ord's wallet refuses every call while it holds a coin its server has not indexed.
+    await waitForOrdStockSync(tip);
     return { txid, vout: 1, value };
   };
   const first = await dozen('first');
