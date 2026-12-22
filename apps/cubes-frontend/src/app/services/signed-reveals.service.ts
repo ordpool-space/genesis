@@ -131,10 +131,10 @@ export class SignedRevealsService {
     save: (history) => {
       try {
         this.write(history);
-        this.unstored.set([]);
       } catch (err) {
         console.error('[cubes] the status of the signed transactions could not be stored:', err);
       }
+      this.releaseHeld(history);
     },
   };
 
@@ -207,10 +207,29 @@ export class SignedRevealsService {
     }
   }
 
+  /**
+   * Lets go of the pairs this page no longer has to hold: those the browser
+   * has stored, and those whose reveal has confirmed. `history` may lack a
+   * pair that came while its lookup ran, so every pair is looked at by itself.
+   */
+  private releaseHeld(history: readonly InscribeHistoryRecord[]): void {
+    const confirmed = new Set(history.filter((r) => r.status === 'confirmed').map((r) => r.commit.txid));
+    this.unstored.update((list) => list.filter((r) => !confirmed.has(r.commit.txid) && !this.isStored(r)));
+  }
+
+  /** Whether the browser has exactly this pair; storage that does not open has nothing. */
+  private isStored(record: InscribeHistoryRecord): boolean {
+    try {
+      return this.read().some((r) => r.commit.txid === record.commit.txid && r.reveal.hex === record.reveal.hex);
+    } catch {
+      return false;
+    }
+  }
+
   /** Stores the pair and reads it back; throws when it is not there afterwards. */
   private async keep(record: InscribeHistoryRecord): Promise<void> {
     await recordInscribe(this.storage, record, Infinity);
-    if (!this.read().some((r) => r.commit.txid === record.commit.txid && r.reveal.hex === record.reveal.hex)) {
+    if (!this.isStored(record)) {
       throw new Error('the browser did not keep the signed transactions');
     }
   }

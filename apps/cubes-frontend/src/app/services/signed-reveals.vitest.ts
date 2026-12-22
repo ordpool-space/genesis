@@ -69,13 +69,13 @@ function stubNode() {
     check: (hexes: string[]): object[] => hexes.map(() => ({ allowed: true })),
     package: (): Response => new Response('no answer', { status: 500 }),
     single: (_raw: string): Response => new Response('refused', { status: 400 }),
-    beforeStatus: () => undefined as void,
+    beforeStatus: (): void | Promise<void> => undefined,
   };
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(`${NODE}/api`, '');
     const status = /^\/tx\/([0-9a-f]{64})(\/status)?$/.exec(path);
     if (status) {
-      node.beforeStatus();
+      await node.beforeStatus();
       return lookup(status[1], node.where.get(status[1]) ?? 'missing', status[2] !== undefined);
     }
     node.calls.push(path);
@@ -415,6 +415,45 @@ describe('the signed reveal is kept in the browser until it confirms', () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       await broadcastCommitAndReveal(service.transport, pair).catch(() => undefined);
       expect([service.storingFailed(), service.unstored().map((r) => r.reveal.hex)]).toEqual([false, [pair.revealHex]]);
+    });
+
+    it('a lookup that began before the pair came and is stored after it: the page still holds the pair, and its reveal goes out', async () => {
+      const node = stubNode();
+      const [earlier, pair] = [pairOf(1), pairOf(2)];
+      const { service } = load(KnownOrdinalWalletType.xpub);
+      node.check = outage;
+      await broadcastCommitAndReveal(service.transport, earlier).catch(() => undefined);
+      expect(revealsStored()).toEqual([earlier.revealTxId]);
+
+      let answer: () => void = () => undefined;
+      node.beforeStatus = () => new Promise<void>((resolve) => { answer = resolve; });
+      const lookup = service.sendMissing();
+      node.beforeStatus = () => undefined;
+
+      // The list still fits without the new pair, and no longer with it.
+      const setItem = Storage.prototype.setItem;
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+        if (value.includes(pair.revealHex)) throw new DOMException('full', 'QuotaExceededError');
+        setItem.call(this, key, value);
+      });
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      await broadcastCommitAndReveal(service.transport, pair).catch(() => undefined);
+      expect(service.unstored().map((r) => r.reveal.hex)).toEqual([pair.revealHex]);
+
+      answer();
+      await lookup;
+      expect(stored().map((r) => [r.reveal.txid, r.status])).toEqual([[earlier.revealTxId, 'commit-missing']]);
+      expect(service.unstored().map((r) => r.reveal.hex)).toEqual([pair.revealHex]);
+
+      const sent: string[] = [];
+      node.single = (raw) => { sent.push(raw); return new Response(pair.revealTxId); };
+      node.where.set(pair.commitTxId, 'mempool');
+      expect(await service.sendOncePaymentIsFound(pair.commitTxId)).toBe(true);
+      expect(sent).toEqual([pair.revealHex]);
+
+      node.where.set(pair.revealTxId, 'confirmed');
+      await service.sendMissing();
+      expect(service.unstored()).toEqual([]);
     });
 
     it('the wallet signs in this browser: nobody else has the payment, so nothing is stored', async () => {
