@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { p2wpkh, Transaction } from '@scure/btc-signer';
+import { base64, hex } from '@scure/base';
+import { getDummyKeypair, Network, toScureNetwork } from 'ordpool-sdk';
+
+import { signedPsbtProblem } from './signed-psbt';
+
+const { dummyPrivateKey, dummyPublicKey } = getDummyKeypair(toScureNetwork(Network.Regtest));
+const script = (byte: string) => hex.decode(`0014${byte.repeat(20)}`);
+/** Locks both coins to the dummy key, so that it signs both inputs. */
+const OWN = p2wpkh(dummyPublicKey).script;
+
+interface Shape { version: number; lockTime: number; inputs: { txid: string; index: number; sequence: number }[]; outputs: { script: string; amount: bigint }[] }
+const EXPORTED: Shape = {
+  version: 2,
+  lockTime: 21,
+  inputs: [{ txid: 'a'.repeat(64), index: 0, sequence: 0xfffffffe }, { txid: 'b'.repeat(64), index: 1, sequence: 0xfffffffe }],
+  outputs: [{ script: '11', amount: 5_000n }, { script: '22', amount: 9_000n }],
+};
+
+function psbt(shape: Shape, sign: boolean, psbtVersion: 0 | 2 = 0): string {
+  const tx = new Transaction({ version: shape.version, lockTime: shape.lockTime });
+  for (const i of shape.inputs) tx.addInput({ ...i, witnessUtxo: { script: OWN, amount: 10_000n } });
+  for (const o of shape.outputs) tx.addOutput({ script: script(o.script), amount: o.amount });
+  if (sign) tx.sign(dummyPrivateKey);
+  return base64.encode(tx.toPSBT(psbtVersion));
+}
+
+const [firstIn, secondIn] = EXPORTED.inputs;
+const [firstOut, secondOut] = EXPORTED.outputs;
+
+describe('signedPsbtProblem', () => {
+  const exported = psbt(EXPORTED, false);
+
+  it('the exported transaction, signed: no problem; unsigned: said so', () => {
+    expect(signedPsbtProblem(psbt(EXPORTED, true), exported)).toBeNull();
+    expect(signedPsbtProblem(exported, exported)).toBe('unsigned');
+  });
+
+  // The page exports version 0 (BIP-174); a wallet may hand back version 2 (BIP-370), which spells the transaction out per field.
+  it('handed back as PSBT version 2: signed, unsigned and another transaction are told apart just the same', () => {
+    expect(signedPsbtProblem(psbt(EXPORTED, true, 2), exported)).toBeNull();
+    expect(signedPsbtProblem(psbt(EXPORTED, false, 2), exported)).toBe('unsigned');
+    expect(signedPsbtProblem(psbt({ ...EXPORTED, lockTime: 0 }, true, 2), exported)).toBe('different-transaction');
+  });
+
+  it.each<[string, Partial<Shape>]>([
+    ['version', { version: 1 }],
+    ['locktime', { lockTime: 0 }],
+    ['spent coin', { inputs: [{ ...firstIn, txid: 'c'.repeat(64) }, secondIn] }],
+    ['output index of the spent coin', { inputs: [{ ...firstIn, index: 3 }, secondIn] }],
+    ['sequence', { inputs: [{ ...firstIn, sequence: 0xfffffffd }, secondIn] }],
+    ['order of the inputs', { inputs: [secondIn, firstIn] }],
+    ['number of inputs', { inputs: [firstIn] }],
+    ['recipient', { outputs: [{ ...firstOut, script: '33' }, secondOut] }],
+    ['amount', { outputs: [{ ...firstOut, amount: 5_001n }, secondOut] }],
+    ['order of the outputs', { outputs: [secondOut, firstOut] }],
+    ['number of outputs', { outputs: [firstOut] }],
+  ])('signed, but with another %s: a different transaction', (_what, change) => {
+    expect(signedPsbtProblem(psbt({ ...EXPORTED, ...change }, true), exported)).toBe('different-transaction');
+  });
+});

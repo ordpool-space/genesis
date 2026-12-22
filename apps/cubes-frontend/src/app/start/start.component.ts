@@ -74,7 +74,7 @@ import { CubeSuggestionService } from '../services/cubes-data/cube-suggestion.se
 import { allSidesFilled, pickSides, SIDE_KEYS, SideValues, suggestionMayReplace } from './suggestion-replaces';
 import { AssetLine } from './asset-line';
 import { nothingWasSent } from './nothing-was-sent';
-import { psbtFileText, signedPsbtProblem, withoutWhitespace } from './signed-psbt';
+import { MAX_PSBT_FILE_BYTES, psbtFileText, signedPsbtProblem, withoutWhitespace } from './signed-psbt';
 import { RevealResend } from './reveal-resend';
 import { RevealToSend, SignedRevealsService } from '../services/signed-reveals.service';
 import { SentenceCounts } from './sentence-counts';
@@ -943,7 +943,13 @@ export class StartComponent {
   protected readonly psbtSignedInput = signal('');
   /** The chosen file holds no PSBT; the field keeps what it had. */
   protected readonly psbtFileUnusable = signal(false);
-  protected readonly psbtProblem = computed(() => signedPsbtProblem(this.psbtSignedInput()));
+  protected readonly psbtProblem = computed(() => {
+    const exported = this.psbtUnsigned();
+    return exported && signedPsbtProblem(this.psbtSignedInput(), exported.base64);
+  });
+  /** The field holds the signed version of the exported PSBT, and no complaint about a chosen file stands. */
+  protected readonly psbtReady = computed(() =>
+    this.psbtSignedInput().trim() !== '' && !this.psbtFileUnusable() && this.psbtProblem() === null);
   private psbtModalRef: NgbModalRef | undefined;
   private readonly psbtSignTemplate = viewChild.required<TemplateRef<unknown>>('psbtSignModal');
 
@@ -1465,9 +1471,8 @@ export class StartComponent {
   };
 
   submitSignedPsbt() {
-    const signed = withoutWhitespace(this.psbtSignedInput());
-    if (!signed) return;
-    this.psbtModalRef?.close(signed);
+    if (!this.psbtReady()) return;
+    this.psbtModalRef?.close(withoutWhitespace(this.psbtSignedInput()));
   }
 
   cancelSignedPsbt() {
@@ -1484,7 +1489,8 @@ export class StartComponent {
     const file = picker.files?.[0];
     if (!file) return;
     const asked = this.psbtUnsigned();
-    const text = await file.arrayBuffer().then((buffer) => psbtFileText(new Uint8Array(buffer)), () => null);
+    const text = file.size > MAX_PSBT_FILE_BYTES ? null
+      : await file.arrayBuffer().then((buffer) => psbtFileText(new Uint8Array(buffer)), () => null);
     // Emptied so that choosing the same file again counts as a change.
     picker.value = '';
     // The window was closed, or belongs to another mint by now.

@@ -1265,10 +1265,12 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const find = <T extends HTMLElement>(id: string) => host.querySelector<T>(`[data-testid="${id}"]`)!;
         const field = () => find<HTMLTextAreaElement>('watch-only-signed-psbt').value;
         const problem = () => { const p = find('watch-only-problem'); return p && lineText(p); };
-        const upload = async (content: string | Uint8Array, shows: () => void) => {
+        const send = () => find<HTMLButtonElement>('watch-only-submit');
+        const upload = async (content: string | Uint8Array, shows: () => void, size?: number) => {
           const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : Uint8Array.from(content);
           // jsdom's File has no arrayBuffer(); every browser's has.
           const file = Object.assign(new File([], 'signed.psbt'), { arrayBuffer: async () => bytes.buffer });
+          Object.defineProperty(file, 'size', { value: size ?? bytes.length });
           const picker = find<HTMLInputElement>('watch-only-file');
           Object.defineProperty(picker, 'files', { value: [file], configurable: true });
           picker.dispatchEvent(new Event('change'));
@@ -1281,10 +1283,11 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
 
         await upload(signed, () => { expect(field()).toBe(text); });
         expect(problem()).toBeNull();
-        expect(find<HTMLButtonElement>('watch-only-submit').disabled).toBe(false);
+        expect(send().disabled).toBe(false);
 
         await upload('holiday photo', () => { expect(problem()).toBe('This file is not a PSBT. Choose the file your wallet saved after signing.'); });
         expect(field()).toBe(text);
+        expect(send().disabled).toBe(true);
 
         await upload(`${hex.encode(signed)}\n`, () => { expect(field()).toBe(hex.encode(signed)); });
         expect(problem()).toBeNull();
@@ -1293,12 +1296,28 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
 
         await upload(base64.decode(unsigned()), () => { expect(field()).toBe(unsigned()); });
         expect(problem()).toBe('This PSBT is not signed yet. Sign it in your wallet, then upload or paste the signed one.');
+        expect(send().disabled).toBe(true);
+
+        // Signed for an earlier try: a good PSBT, but not the payment this mint waits for.
+        const earlier = Transaction.fromPSBT(base64.decode(unsigned()));
+        earlier.updateOutput(0, { amount: earlier.getOutput(0).amount! - 1n });
+        earlier.sign(dummy.dummyPrivateKey);
+        await upload(earlier.toPSBT(), () => { expect(field()).toBe(base64.encode(earlier.toPSBT())); });
+        expect(problem()).toBe('This is a different transaction than the one you exported. Upload or paste the one you just signed.');
+        expect(send().disabled).toBe(true);
+
+        // More than a signed payment can be: refused by its size, the content is not read.
+        await upload(signed, () => { expect(problem()).toBe('This file is not a PSBT. Choose the file your wallet saved after signing.'); }, 4_000_001);
+        expect(field()).toBe(base64.encode(earlier.toPSBT()));
+        await upload(signed, () => { expect(field()).toBe(text); }, 4_000_000);
+        expect(send().disabled).toBe(false);
 
         const area = find<HTMLTextAreaElement>('watch-only-signed-psbt');
         area.value = 'cHNidP';
         area.dispatchEvent(new Event('input'));
         view.detectChanges();
         expect(problem()).toBe('This is not a PSBT. Paste the signed PSBT as base64 or hex, or upload the file.');
+        expect(send().disabled).toBe(true);
 
         // Cut off while copying to the card: it starts like a PSBT and is none.
         await upload(signed.slice(0, 60), () => { expect(problem()).toBe('This file is not a PSBT. Choose the file your wallet saved after signing.'); });

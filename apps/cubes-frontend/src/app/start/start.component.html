@@ -875,6 +875,10 @@
         <p class="alert alert-warning form-notice mt-3" data-testid="watch-only-problem">
           This is not a PSBT. Paste the signed PSBT as base64 or hex, or upload the file.
         </p>
+      } @else if (psbtProblem() === 'different-transaction') {
+        <p class="alert alert-warning form-notice mt-3" data-testid="watch-only-problem">
+          This is a different transaction than the one you exported. Upload or paste the one you just signed.
+        </p>
       } @else if (psbtProblem() === 'unsigned') {
         <p class="alert alert-warning form-notice mt-3" data-testid="watch-only-problem">
           This PSBT is not signed yet. Sign it in your wallet, then upload or paste the signed one.
@@ -886,7 +890,7 @@
     <button type="button" class="btn btn-sm btn-outline-secondary" (click)="cancelSignedPsbt()">Cancel</button>
     <button type="button" class="btn btn-sm btn-primary"
             data-testid="watch-only-submit"
-            [disabled]="!psbtSignedInput().trim()"
+            [disabled]="!psbtReady()"
             (click)="submitSignedPsbt()">
       Finalize &amp; broadcast
     </button>
