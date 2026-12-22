@@ -43,7 +43,8 @@ import {
   esploraInscribeTransport,
   ExpertRequiredCause,
   expertRequiredCause,
-  expertRequiredListLine,
+  expertRequiredListDetails,
+  type ToldSentence,
   formatFiatAmount,
   formatSatAmount,
   formatSats,
@@ -699,6 +700,7 @@ export class StartComponent {
     return fundingNoticeView(
       { bucket: coin.bucket, assets: coin.assets, landingCovered: coin.landingCovered },
       {
+        status: 'asset-notice',
         runeEtchingTxid: this.runeEtchingTxid,
         topology: this.oneAddressWallet() ? 'one-address-for-everything' : 'separate-payment-address',
       },
@@ -718,6 +720,8 @@ export class StartComponent {
     return fundingNoticeView(
       rec ? { bucket: rec.bucket, assets: rec.assets } : { bucket: 'failed' },
       {
+        // Shown only while the mint waits for a pick, so the heading asks for one.
+        status: 'expert-required',
         runeEtchingTxid: this.runeEtchingTxid,
         topology: this.oneAddressWallet() ? 'one-address-for-everything' : 'separate-payment-address',
       },
@@ -725,17 +729,14 @@ export class StartComponent {
   });
 
   /**
-   * The line over the opened coin list when the mint is blocked and no box can
-   * name what the covering coins carry (assets the scan could not name, or a
-   * scan that failed): how to go on, in the SDK's words. Null otherwise.
+   * The line over the opened coin list while the mint waits for a pick: how to
+   * go on, or why no pick helps, in the SDK's words, with the assets behind a
+   * count. What the coin carries is the box's and the cards' to say. Null once
+   * a coin is picked: the recommendation keeps its status then, and the line
+   * would still ask for the pick.
    */
-  protected readonly expertListLine = computed<string | null>(() => {
-    const rec = this.fundingRecommendation();
-    return expertRequiredListLine({
-      status: rec.status,
-      recommended: rec.recommended ? { bucket: rec.recommended.bucket, assets: rec.recommended.assets } : null,
-    });
-  });
+  protected readonly expertListLine = computed<ToldSentence | null>(() =>
+    this.fundingExpertRequired() ? expertRequiredListDetails(this.fundingRecommendation()) : null);
 
   /** True when the SDK blocks the mint until the reader picks a coin. Surfaces the picker. */
   protected readonly fundingExpertRequired = computed(() => this.fundingPanel().kind === 'warning');

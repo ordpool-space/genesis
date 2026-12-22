@@ -552,7 +552,10 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
     expect(button).not.toBeNull();
     if (!warning || !button) return;
     expect(lineText(warning.querySelector('[data-testid="mint-expert-required-heading"]') ?? warning))
-      .toBe('This payment uses a coin that carries assets');
+      .toBe('Choose a coin for this payment');
+    // What it carries is the box's to say, how to go on the line's over the list: neither says both.
+    expect(lineText(el.querySelector('[data-testid="mint-expert-list-line"]') ?? el))
+      .toBe('Pick one of the coins below to pay with it, or send plain bitcoin to your payment address.');
     expect([...warning.querySelectorAll('[title]')].map((l) => l.getAttribute('title'))).toEqual([INSCRIPTION]);
     expect(before(warning, button)).toBe(true);
     expect(button.disabled).toBe(true);
@@ -950,7 +953,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       });
     }
 
-    it('one address, a cat on the first sat and assets that leave the wallet: one box for what leaves, the cat\'s info line once it is ticked', async () => {
+    it('one address, a cat on the first sat and assets that leave the wallet: one box for what leaves, the cat\'s info line beside it, before and after the tick', async () => {
       // Captured: Cat #0 on the coin's first sat, an inscription at offset 1000 and the uncommon sat of block 4, both in the tip output.
       stubCapturedCoin(ONE_ADDRESS.payment, catWithInscriptionAt1000CoinAnswers());
       const el = await renderedCheckout(ONE_ADDRESS, 'off', 1);
@@ -963,18 +966,22 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         `I know that Inscription 7539e40d654f557031c3b70e0680b764c8a72c8d8c8c3b0d3f83fa855b9b1756i0 goes to an address that is not yours (${environment.haushoppeTipAddress}).`,
         `I know that the uncommon sat from block 4 goes to an address that is not yours (${environment.haushoppeTipAddress}).`,
       ]);
-      expect(el.querySelector('[data-testid="mint-landing-info"]')).toBeNull();
+      const infoLines = () => [...el.querySelectorAll('[data-testid="mint-landing-info-line"]')].map(lineText);
+      const catStays = 'The new inscription is inscribed on the sat of Cat #0. Cat #0 is not lost: it stays yours and now also carries the new inscription.';
+      expect(infoLines()).toEqual([catStays]);
+      // Information, not a part of what is confirmed.
+      expect(el.querySelector('[data-testid="mint-consents"] [data-testid="mint-landing-info-line"]')).toBeNull();
+      // The coin is picked, so nothing asks for a pick any more, although the list stays open.
+      expect(el.querySelector('[data-testid="mint-coin-list"]')).not.toBeNull();
+      expect(el.querySelector('[data-testid="mint-expert-list-line"]')).toBeNull();
       expect(mintButton(el)?.disabled).toBe(true);
 
       await tickOnlyConsent(el);
       await vi.waitFor(() => {
         TestBed.tick();
-        if (!el.querySelector('[data-testid="mint-landing-info-line"]')) throw new Error('no info line after the box');
+        if (mintButton(el)?.disabled !== false) throw new Error('Mint still disabled after the box');
       }, { timeout: 10_000, interval: 50 });
-      expect([...el.querySelectorAll('[data-testid="mint-landing-info-line"]')].map(lineText)).toEqual([
-        'The new inscription is inscribed on the sat of Cat #0. Cat #0 is not lost: it stays yours and now also carries the new inscription.',
-      ]);
-      expect(mintButton(el)?.disabled).toBe(false);
+      expect(infoLines()).toEqual([catStays]);
     });
 
     it('a separate payment address, an inscription on the first sat: the same info line, without a pick', async () => {
@@ -1188,9 +1195,12 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       it('twelve on the sat the cube lands on: the info line has its list', async () => {
         stubCapturedCoin(ONE_ADDRESS.payment, builtCoin({ inscriptions: toTip.map((id) => ({ id, offset: 0 })) }));
         const el = await renderedCheckout(ONE_ADDRESS);
-        // Whether the SDK uses such a coin by itself is not this test's
-        // question: where it waits for a pick, the coin can be picked.
-        el.querySelector<HTMLInputElement>('[data-testid="mint-expert-pick-0"]')?.click();
+        // More assets than anyone reads by name are spent only by an explicit
+        // pick, also when all of them stay: the page says so and offers the coin.
+        expect(mintButton(el)?.disabled).toBe(true);
+        expect(lineText(el.querySelector('[data-testid="mint-expert-list-line"]') ?? el))
+          .toBe('Pick one of the coins below to pay with it, or send plain bitcoin to your payment address.');
+        await pickOnlyCoin(el, 'mint-landing-info');
         await vi.waitFor(() => {
           TestBed.tick();
           if (!el.querySelector('[data-testid="mint-landing-info-line"]')) throw new Error('no info line yet');

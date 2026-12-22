@@ -431,10 +431,11 @@
           @if (droppedSelection(); as dropped) {
             <app-funding-dropped-selection [dropped]="dropped" />
           }
-          <!-- A blocked mint whose covering coins carry what no box can name:
-               how to go on, in the SDK's words (expertRequiredListLine). -->
+          <!-- A mint that waits for a pick: how to go on, in the SDK's words
+               (expertRequiredListDetails). -->
           @if (expertListLine(); as line) {
-            <p class="form-small form-muted" data-testid="mint-expert-list-line">{{ line }}</p>
+            <p class="form-small form-muted" data-testid="mint-expert-list-line">{{ line.text }}</p>
+            <app-sentence-counts class="form-small" [counts]="line.counts" />
           }
           <div class="coin-list" role="radiogroup" [attr.aria-label]="coinListAriaLabel" data-testid="mint-expert-details">
             @for (card of coinCards(); track card.view.outpoint; let idx = $index) {

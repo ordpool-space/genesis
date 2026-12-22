@@ -67,6 +67,7 @@ import {
   LAST_CONNECTED_WALLET,
   Network,
   shortenIdentifier,
+  ToldSentence,
   toScureNetwork,
   TxnOutput,
   UtxoContentScanner,
@@ -95,7 +96,7 @@ import { StartComponent } from './start.component';
 
 /** The warning text per cause, whitespace collapsed as a reader sees it. */
 /** The SDK's heading for the box, which is shown for named assets only. */
-const NAMED_HEADING = 'This payment uses a coin that carries assets';
+const NAMED_HEADING = 'Choose a coin for this payment';
 
 /** The box as the view says it should read: its blocks in order, then the actions. */
 function expectedText(view: FundingNoticeView): string {
@@ -182,7 +183,7 @@ interface StartView {
   fundingRecommendation(): InscribeSnapshot['fundingRecommendation'];
   fundingExpertCause(): ExpertRequiredCause | null;
   expertNoticeView(): FundingNoticeView | null;
-  expertListLine(): string | null;
+  expertListLine(): ToldSentence | null;
   coinCards(): { view: { outpoint: string; scanAction: { label: string } | null } }[];
   effectiveFundingUtxo(): TxnOutput | null;
   canMint(): boolean;
@@ -365,7 +366,7 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
     it('the line over the list says the content is unknown, and the coin\'s card offers Check again', () => {
       // No box can name what an unchecked coin carries; the SDK's line over the
       // list says how to go on, and the card is where the scan is asked again.
-      expect(component.expertListLine()).toBe('What these coins carry could not be checked. Check again, or pick one below to pay with it anyway.');
+      expect(component.expertListLine()?.text).toBe('What these coins carry could not be checked. Check again, or pick one below to pay with it anyway.');
       expect(component.coinCards().find((c) => c.view.outpoint === COIN_OUTPOINT)?.view.scanAction).toEqual({ label: 'Check again' });
     });
   });
@@ -435,8 +436,8 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
       expect(component.canMint()).toBe(false);
     });
 
-    it('the line over the list says no plain coin covers this and the coins stay pickable', () => {
-      expect(component.expertListLine()).toBe('No plain coin covers this. Pick one of the coins below to pay with it anyway, or send plain bitcoin to your payment address.');
+    it('the line over the list says to pick one of the coins', () => {
+      expect(component.expertListLine()?.text).toBe('Pick one of the coins below to pay with it, or send plain bitcoin to your payment address.');
     });
   });
 

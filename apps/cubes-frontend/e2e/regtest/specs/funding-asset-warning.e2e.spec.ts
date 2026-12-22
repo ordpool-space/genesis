@@ -214,7 +214,7 @@ for (const asset of ASSETS) {
   await expect(warning).toHaveAttribute('data-cause', 'named-assets');
   // The SDK's notice for the recommended coin (fundingNoticeView): its heading,
   // and the line saying this wallet keeps everything at one address.
-  await expect(warning.getByTestId('mint-expert-required-heading')).toHaveText('This payment uses a coin that carries assets');
+  await expect(warning.getByTestId('mint-expert-required-heading')).toHaveText('Choose a coin for this payment');
   await expect(warning).toContainText(/at one address\./);
   // Its action brings the coin list, which stands open above it, into view.
   await expect(warning.getByTestId('mint-expert-required-choose')).toHaveText('Choose a coin');
@@ -709,6 +709,16 @@ test('funding-warning: twelve inscriptions to the tip and twelve to the miner, e
     await expect(links).toHaveCount(PER_DESTINATION);
     const titles = await links.evaluateAll((all) => all.map((a) => a.getAttribute('title')));
     expect([...titles].sort(), text).toEqual([...ids].sort());
+    // A list too long for its frame shows that it goes on: the page's own
+    // 0.6rem scrollbar takes its room beside the entries without a hover. An
+    // overlay bar takes none, the browser's own one takes another width.
+    const bar = await lists.locator('[data-role="asset-items"]').evaluate((el: HTMLElement) => ({
+      cut: el.scrollHeight > el.clientHeight,
+      width: el.offsetWidth - el.clientWidth - 2 * parseFloat(getComputedStyle(el).borderLeftWidth),
+      styled: 0.6 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+    }));
+    expect(bar.cut, 'the dozen fits, so this checks nothing').toBe(true);
+    expect(Math.abs(bar.width - bar.styled), JSON.stringify(bar)).toBeLessThanOrEqual(1);
   }
   // Reading the lists confirms nothing.
   await expect(box).not.toBeChecked();

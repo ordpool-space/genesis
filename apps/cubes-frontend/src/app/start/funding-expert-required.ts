@@ -10,9 +10,9 @@ import type { ExpertRequiredCause, FundingNoticeView } from 'ordpool-sdk';
  * cause is the SDK's `expertRequiredCause`, the same fact an agent's error
  * message is built from.
  *
- * Shown for named assets, one by one or as a count; a blocked mint whose coins carry what no box
- * can name gets the SDK's line over the coin list instead
- * (`expertRequiredListLine`). Its action, "Choose a coin", brings the coin
+ * Shown for named assets, one by one or as a count; where nothing can be named
+ * the cards say so. How to go on is the SDK's line over the coin list in every
+ * blocked state (`expertRequiredListDetails`). Its action, "Choose a coin", brings the coin
  * list (open while the mint is blocked) into view.
  */
 @Component({
