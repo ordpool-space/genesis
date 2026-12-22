@@ -9,10 +9,12 @@ import {
   type InscribeHistoryStorage,
   inscribeHistoryRecord,
   type PackageAcceptResult,
+  KnownOrdinalWalletType,
   readInscribeHistory,
   recordInscribe,
   refreshInscribeHistory,
   type TxChainStatus,
+  WalletService,
 } from 'ordpool-sdk';
 
 import { bitcoinNetwork } from '../shared/sdk-tokens';
@@ -90,6 +92,7 @@ export class SignedRevealsService {
   private readonly storageKey = `cube_signed_reveals_${inject(bitcoinNetwork)}`;
   private readonly endpoint = `${inject(Cat21Service).mempoolApiUrl}/api`;
   private readonly pastMints = inject(PastMintsService);
+  private readonly wallets = inject(WalletService);
   private readonly node = esploraInscribeTransport([this.endpoint]);
 
   /** Reveals the last check could not send although their commit is out. */
@@ -142,7 +145,14 @@ export class SignedRevealsService {
    */
   readonly transport: InscribeBroadcastTransport = {
     testPackage: async (hexes) => {
-      const checks = await this.node.testPackage(hexes);
+      let checks: readonly PackageAcceptResult[];
+      try {
+        checks = await this.node.testPackage(hexes);
+      } catch (err) {
+        // Whoever signs in a wallet of their own can have sent the payment from there.
+        if (hexes.length === 2 && this.signedElsewhere()) await this.keepOrHold(this.recordOf(hexes[0], hexes[1]));
+        throw err;
+      }
       // A single transaction is the SDK asking about the reveal alone, whose pair is stored already.
       if (hexes.length === 2) await this.keepBeforeSending(hexes[0], hexes[1], checks);
       return checks;
@@ -158,21 +168,43 @@ export class SignedRevealsService {
     const commitMayBeOut = payment?.allowed !== true && refusedPaymentMayBeOut(payment?.['reject-reason']);
     if (!commitMayBeOut && !accepted) return;
     this.storingFailed.set(false);
-    const commit = { txid: txidOf(commitHex), hex: commitHex };
-    const reveal = { txid: txidOf(revealHex), hex: revealHex };
-    const record = inscribeHistoryRecord({ commit, reveal }, [`${reveal.txid}i0`], Date.now());
-    try {
-      await this.keep(record);
-    } catch (err) {
-      if (!commitMayBeOut) {
+    const record = this.recordOf(commitHex, revealHex);
+    if (commitMayBeOut) {
+      await this.keepOrHold(record);
+    } else {
+      try {
+        await this.keep(record);
+      } catch (err) {
         this.storingFailed.set(true);
         throw err;
       }
-      // The commit may be out already, so the reveal has to follow; giving it up would strand it.
+    }
+    if (accepted || commitIsOut) this.sending.set(true);
+  }
+
+  /** The connected wallet only shows its coins here and signs on another device or in another program. */
+  signedElsewhere(): boolean {
+    return this.wallets.connectedWallet$.value?.type === KnownOrdinalWalletType.xpub;
+  }
+
+  private recordOf(commitHex: string, revealHex: string): InscribeHistoryRecord {
+    const commit = { txid: txidOf(commitHex), hex: commitHex };
+    const reveal = { txid: txidOf(revealHex), hex: revealHex };
+    return inscribeHistoryRecord({ commit, reveal }, [`${reveal.txid}i0`], Date.now());
+  }
+
+  /**
+   * Keeps a pair whose commit may be out already, in this page where the
+   * browser stores nothing: the reveal has to follow, and giving it up would
+   * strand it.
+   */
+  private async keepOrHold(record: InscribeHistoryRecord): Promise<void> {
+    try {
+      await this.keep(record);
+    } catch (err) {
       console.error('[cubes] the signed reveal could not be stored:', err);
       this.unstored.update((list) => [...list, record]);
     }
-    if (accepted || commitIsOut) this.sending.set(true);
   }
 
   /** Stores the pair and reads it back; throws when it is not there afterwards. */
@@ -186,41 +218,46 @@ export class SignedRevealsService {
   /**
    * Looks up every reveal that has not confirmed and sends the ones the
    * network is missing. Those it could not send land in `stranded`. Returns
-   * the commits whose reveal the network has now.
+   * by commit where the network has the reveal now (`followed`) and where it
+   * knows neither of the two (`absent`).
    */
-  async sendMissing(): Promise<string[]> {
-    if (!this.known().some((r) => r.status !== 'confirmed')) return [];
+  async sendMissing(): Promise<ReadonlyMap<string, 'followed' | 'absent'>> {
+    const found = new Map<string, 'followed' | 'absent'>();
+    if (!this.known().some((r) => r.status !== 'confirmed')) return found;
     const { history, results } = await refreshInscribeHistory(
       this.lookupStorage,
       { txStatus: (txid) => this.txStatus(txid), sendTransaction: (rawHex) => this.node.sendTransaction(rawHex) },
       Infinity,
     );
     // A page closed before its mint had settled never listed the cube under "My cubes".
-    const followed: string[] = [];
     for (const { commit, reveal } of history) {
       const result = results[commit.txid];
       const onItsWay = result?.resend === 'sent' || result?.decision.why === 'reveal-in-mempool'
         || result?.decision.why === 'reveal-confirmed';
+      if (result?.decision.why === 'commit-missing') found.set(commit.txid, 'absent');
       if (!onItsWay) continue;
-      followed.push(commit.txid);
+      found.set(commit.txid, 'followed');
       this.pastMints.recordFromStorage(commit.txid, reveal.txid);
     }
     this.stranded.set(history
       .filter((r) => results[r.commit.txid]?.resend === 'failed')
       .map((r) => ({ commitTxId: r.commit.txid, revealTxId: r.reveal.txid, revealHex: r.reveal.hex })));
-    return followed;
+    return found;
   }
 
   /**
-   * Looks for a payment the node refused although it may be out, until the
+   * Looks for a payment that may be out without this page having sent it, until the
    * network shows it and its reveal has followed. False when the node then
    * refused the reveal, which the page offers as `stranded`, or when the page
-   * goes first.
+   * goes first. `onAbsent` hears every clear answer that the network does not
+   * know the payment.
    */
-  async sendOncePaymentIsFound(commitTxId: string): Promise<boolean> {
+  async sendOncePaymentIsFound(commitTxId: string, onAbsent: () => void = () => undefined): Promise<boolean> {
     while (!this.destroyed) {
       try {
-        if ((await this.sendMissing()).includes(commitTxId)) return true;
+        const found = (await this.sendMissing()).get(commitTxId);
+        if (found === 'followed') return true;
+        if (found === 'absent') onAbsent();
       } catch (err) {
         console.error('[cubes] stored signed transactions could not be checked:', err);
       }

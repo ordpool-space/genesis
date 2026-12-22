@@ -285,18 +285,33 @@ export class StartComponent {
     + 'Free up storage for this site or leave private browsing, then try again.';
 
   /**
-   * The node refused the last mint's payment, but may have refused it because
-   * the network has it already. `looking` until its reveal has followed or the
-   * node has refused that too; the box for the reveal says the rest.
+   * The last mint's payment, where it may be out although this page did not
+   * send it: the node refused it, perhaps because the network has it already
+   * (`refused`), or did not answer the check (`unchecked`). `absent` once the
+   * network answers that it does not know an unchecked one, `settled` once its
+   * reveal has followed or the node has refused that; the box for the reveal
+   * says the rest.
    */
-  protected readonly refusedPayment = signal<{ commitTxId: string; state: 'looking' | 'settled' } | null>(null);
+  protected readonly openPayment = signal<{ commitTxId: string; state: 'refused' | 'unchecked' | 'absent' | 'settled' } | null>(null);
 
   /** Instead of the SDK's sentence, which says that nothing was sent. */
-  protected readonly paymentMayBeOut = computed(() => this.signedReveals.unstored().length === 0
-    ? 'The network may already have this payment. We kept the second transaction and send it as soon as we find the payment. '
-      + 'Keep this page open or come back in this browser.'
-    : 'The network may already have this payment. Your browser could not save the second transaction, so keep this page open. '
-      + 'We send it as soon as we find the payment.');
+  protected readonly openPaymentText = computed(() => {
+    const stored = this.signedReveals.unstored().length === 0;
+    switch (this.openPayment()?.state) {
+      case 'refused': return stored
+        ? 'The network may already have this payment. We kept the second transaction and send it as soon as we find the payment. '
+          + 'Keep this page open or come back in this browser.'
+        : 'The network may already have this payment. Your browser could not save the second transaction, so keep this page open. '
+          + 'We send it as soon as we find the payment.';
+      case 'unchecked': return stored
+        ? 'We could not reach the network to check this payment. We kept the second transaction and look again every 30 seconds. '
+          + 'Keep this page open or come back in this browser.'
+        : 'We could not reach the network to check this payment. Your browser could not save the second transaction, so keep this page open. '
+          + 'We look again every 30 seconds.';
+      case 'absent': return 'Nothing was sent. You can mint again.';
+      default: return null;
+    }
+  });
 
   /**
    * Where a running mint stands: the wallet is asked, or the signed pair is
@@ -1615,7 +1630,7 @@ export class StartComponent {
     this.fundingReconfirm.set(null);
 
     this.signedReveals.storingFailed.set(false);
-    this.refusedPayment.set(null);
+    this.openPayment.set(null);
     this.stoppedBeforeSending.set(false);
     this.mintStep.set('wallet');
     try {
@@ -1625,14 +1640,16 @@ export class StartComponent {
       const result = await this.orch.mint((unsigned) => firstValueFrom(this.psbtPrompt(unsigned)));
       this.pastMints.record(result.commitTxId, result.revealTxId, sides);
     } catch (err) {
-      this.stoppedBeforeSending.set(this.mintStep() === 'wallet' || nothingWasSent(err));
+      const unchecked = err instanceof InscribeInputError && err.code === 'package-check-unavailable'
+        && !this.signedReveals.storingFailed() && this.signedReveals.signedElsewhere();
+      this.stoppedBeforeSending.set(this.mintStep() === 'wallet' || (!unchecked && nothingWasSent(err)));
       // The commit may be out and paid for while the reveal is not. Keep the
       // signed reveal and the sides it belongs to, so the reader can send that
       // exact reveal again instead of paying for a second commit.
       if (err instanceof InscribeRevealPendingError) {
         this.revealPending.set({ error: err, sides });
       } else if (err instanceof InscribeInputError && err.signedPair && !this.stoppedBeforeSending()) {
-        void this.finishRefusedMint(err.signedPair);
+        void this.followOpenPayment(err.signedPair, unchecked ? 'unchecked' : 'refused');
       }
       // The picked coin is gone or stopped covering, so the SDK refused the
       // click instead of spending the coin it would have chosen instead.
@@ -1657,13 +1674,24 @@ export class StartComponent {
     }
   }
 
-  /** The payment may be out although the node refused it: its reveal follows as soon as the network shows it. */
-  private async finishRefusedMint({ commit, reveal }: SignedInscribePair): Promise<void> {
-    this.refusedPayment.set({ commitTxId: commit.txid, state: 'looking' });
-    const sent = await this.signedReveals.sendOncePaymentIsFound(commit.txid);
+  /**
+   * The payment may be out although this page did not send it: its reveal
+   * follows as soon as the network shows it. An unchecked payment the network
+   * does not know gives Mint back; a refused one does not, because the refusal
+   * says that something about its coin has happened.
+   */
+  private async followOpenPayment({ commit, reveal }: SignedInscribePair, state: 'refused' | 'unchecked'): Promise<void> {
+    this.openPayment.set({ commitTxId: commit.txid, state });
+    const sent = await this.signedReveals.sendOncePaymentIsFound(commit.txid, () => {
+      const open = this.openPayment();
+      if (open?.commitTxId !== commit.txid || open.state !== 'unchecked') return;
+      this.openPayment.set({ commitTxId: commit.txid, state: 'absent' });
+      this.stoppedBeforeSending.set(true);
+    });
     // The panel belongs to a later mint by now; the cube is listed either way.
-    if (this.refusedPayment()?.commitTxId !== commit.txid) return;
-    this.refusedPayment.set({ commitTxId: commit.txid, state: 'settled' });
+    if (this.openPayment()?.commitTxId !== commit.txid) return;
+    this.openPayment.set({ commitTxId: commit.txid, state: 'settled' });
+    this.stoppedBeforeSending.set(false);
     if (!sent) return;
     // The lookup has listed the cube already, so nothing here lists it again.
     const pending = { error: { commitTxId: commit.txid, revealTxId: reveal.txid, revealHex: reveal.hex }, sides: null };
@@ -1872,7 +1900,7 @@ export class StartComponent {
 
   mintAnother() {
     this.orch.reset();
-    this.refusedPayment.set(null);
+    this.openPayment.set(null);
     this.fundingReconfirm.set(null);
     this.revealPending.set(null);
     this.revealResendState.set('idle');

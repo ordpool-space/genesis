@@ -12,7 +12,7 @@ import { TestBed } from '@angular/core/testing';
 import { hex } from '@scure/base';
 import { Transaction } from '@scure/btc-signer';
 import {
-  broadcastCommitAndReveal, Cat21Service, InscribeInputError, InscribeRevealPendingError, Network, type SignedCommitAndReveal,
+  broadcastCommitAndReveal, Cat21Service, InscribeInputError, InscribeRevealPendingError, KnownOrdinalWalletType, Network, type SignedCommitAndReveal, WalletService,
 } from 'ordpool-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -89,12 +89,13 @@ function stubNode() {
 }
 
 /** A page load: fresh services over whatever the browser stored. */
-function load(): { service: SignedRevealsService; recorded: string[] } {
+function load(walletType: KnownOrdinalWalletType = KnownOrdinalWalletType.unisat): { service: SignedRevealsService; recorded: string[] } {
   TestBed.resetTestingModule();
   const recorded: string[] = [];
   TestBed.configureTestingModule({ providers: [
     { provide: bitcoinNetwork, useValue: Network.Regtest },
     { provide: Cat21Service, useValue: { mempoolApiUrl: NODE } },
+    { provide: WalletService, useValue: { connectedWallet$: { value: { type: walletType } } } },
     { provide: PastMintsService, useValue: { recordFromStorage: (_c: string, reveal: string) => recorded.push(reveal) } },
   ] });
   return { service: TestBed.inject(SignedRevealsService), recorded };
@@ -366,6 +367,59 @@ describe('the signed reveal is kept in the browser until it confirms', () => {
     it('only the second transaction is refused: the payment is not out, so nothing is stored', async () => {
       const node = stubNode();
       node.check = () => [{ allowed: true }, { allowed: false, 'reject-reason': 'some reason' }];
+      await broadcastCommitAndReveal(load().service.transport, pairOf(1)).catch(() => undefined);
+      expect(stored()).toEqual([]);
+    });
+  });
+
+  describe('the check of the pair does not answer', () => {
+    const outage = () => { throw new Error('upstream down'); };
+
+    it('a wallet signs elsewhere: the pair is stored, an unknown payment is told as absent, and a later one still gets its reveal', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const node = stubNode();
+        node.check = outage;
+        const pair = pairOf(1);
+        const { service } = load(KnownOrdinalWalletType.xpub);
+        const failure = await broadcastCommitAndReveal(service.transport, pair).catch((e: unknown) => e);
+        expect((failure as InscribeInputError).code).toBe('package-check-unavailable');
+        expect([revealsStored(), service.sending(), service.storingFailed()]).toEqual([[pair.revealTxId], false, false]);
+
+        const sent: string[] = [];
+        node.single = (raw) => { sent.push(raw); return new Response(pair.revealTxId); };
+        const absent = vi.fn();
+        node.where.set(pair.revealTxId, 'unanswered');
+        const followed = service.sendOncePaymentIsFound(pair.commitTxId, absent);
+        await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS - 1);
+        expect(absent).not.toHaveBeenCalled();
+        node.where.set(pair.revealTxId, 'missing');
+        await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+        expect(absent).toHaveBeenCalledTimes(1);
+        expect([sent, revealsStored()]).toEqual([[], [pair.revealTxId]]);
+        node.where.set(pair.commitTxId, 'mempool');
+        await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+        expect(await followed).toBe(true);
+        expect(sent).toEqual([pair.revealHex]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a wallet signs elsewhere and the storage is full: the page holds the pair itself', async () => {
+      const node = stubNode();
+      node.check = outage;
+      const pair = pairOf(1);
+      const { service } = load(KnownOrdinalWalletType.xpub);
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      await broadcastCommitAndReveal(service.transport, pair).catch(() => undefined);
+      expect([service.storingFailed(), service.unstored().map((r) => r.reveal.hex)]).toEqual([false, [pair.revealHex]]);
+    });
+
+    it('the wallet signs in this browser: nobody else has the payment, so nothing is stored', async () => {
+      const node = stubNode();
+      node.check = outage;
       await broadcastCommitAndReveal(load().service.transport, pairOf(1)).catch(() => undefined);
       expect(stored()).toEqual([]);
     });

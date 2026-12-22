@@ -4,14 +4,16 @@
  *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend); no wallet extension, a
  *         per-run xpub account (makeWatchOnlyTestAccount, ordpool-sdk) signed offline
  * Faked:  nothing in the round trip; in the reload tests, before the reload, the two answers
- *         that keep the pair off the network (the package submit and the single sends)
+ *         that keep the pair off the network (the package submit and the single sends); in the outage
+ *         tests the answer to the check of the pair
  * Proves: the watch-only path (paste xpub, download the unsigned PSBT, upload it back signed)
  *         confirms a cube whose ord-indexed body equals getCubeHtml() for the typed sides,
  *         parses back to the typed side ids and the typed title, pays the tip once, and the
  *         mint preview paints dark; with only the commit on the network and the page reloaded, the
  *         stored reveal goes out by itself, confirms and stands in the list; with neither out,
  *         nothing is sent and the pair is kept until the commit is out; a payment the reader sent
- *         from their own wallet, mined or signed differently, gets its reveal too
+ *         from their own wallet, mined or signed differently, gets its reveal too, also when the
+ *         check of the pair does not answer; an unknown payment then gives Mint back
  */
 import { test, expect, Browser, Page } from '@playwright/test';
 import { randomBytes } from '@noble/hashes/utils';
@@ -522,3 +524,50 @@ for (const [where, answers] of [
     await context.close();
   });
 }
+
+/** Mint with the check of the pair cut off; `own` sends the payment from the reader's own wallet first. */
+async function mintUnchecked(own: boolean) {
+  const { account, context, guard, page } = await readyToMint();
+  guard.expectBrowserError(/Failed to load resource: the server responded with a status of 502/, 'the check this test leaves unanswered');
+  guard.expectBrowserError(/Failed to load resource: the server responded with a status of 404/, 'the lookup of a transaction the network does not have');
+  guard.expectBrowserError(/\[cubes\] mint failed \(package-check-unavailable\)/, 'the mint whose check this test cuts off');
+  let pair: string[] = [];
+  await page.route('**/api/txs/test', (route) => {
+    pair = route.request().postDataJSON() as string[];
+    return route.fulfill({ status: 502, body: 'no answer' });
+  });
+
+  await expect(page.getByTestId('mint-btn')).toBeEnabled();
+  await page.getByTestId('mint-btn').click();
+  const signed = account.signExportedPsbt(await downloadUnsignedPsbt(page));
+  if (own) {
+    const payment = Transaction.fromPSBT(Buffer.from(signed, 'base64'));
+    payment.finalize();
+    const txid = rpc('sendrawtransaction', payment.hex);
+    await expect.poll(() => txLookup(page, txid)).toBe(200);
+  }
+  await page.getByTestId('watch-only-signed-psbt').fill(signed);
+  await page.getByTestId('watch-only-submit').click();
+  await expect.poll(() => pair.length).toBe(2);
+  const [commitTxId, revealTxId] = pair.map((raw) => (JSON.parse(rpc('decoderawtransaction', raw)) as { txid: string }).txid);
+  return { context, guard, page, commitTxId, revealTxId };
+}
+
+test('watchonly: the check does not answer and the payment was sent from the own wallet → the reveal follows and confirms', async () => {
+  const { context, guard, page, commitTxId, revealTxId } = await mintUnchecked(true);
+  await expect(page.getByTestId('mint-reveal-resend-sent')).toBeVisible();
+  await expect(page.getByTestId('mint-btn')).toBeDisabled();
+  await expectSentAndConfirmed(page, commitTxId, revealTxId);
+  guard.assertClean();
+  await context.close();
+});
+
+test('watchonly: the check does not answer and the network does not know the payment → nothing is sent and Mint is back', async () => {
+  const { context, guard, page, commitTxId, revealTxId } = await mintUnchecked(false);
+  await expect(page.getByTestId('mint-error-message')).toHaveText('❌ Nothing was sent. You can mint again.');
+  await expect(page.getByTestId('mint-btn')).toBeEnabled();
+  expect(mempool()).not.toContain(commitTxId);
+  expect(mempool()).not.toContain(revealTxId);
+  guard.assertClean();
+  await context.close();
+});
