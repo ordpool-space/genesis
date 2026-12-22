@@ -37,6 +37,9 @@ import { CUBES_URL, fillCubeSides, openDetails, RENDERABLE_SIDE_IDS } from '../r
 // spec exists to observe never appeared.
 const PROBE_HOST = regtestEnvironment.sideImageProbeBase;
 
+/** Largest gap between the red, green and blue of a colour that still reads as grey. */
+const GREY_BELOW = 40;
+
 let browser: Browser;
 
 test.beforeAll(async () => {
@@ -90,24 +93,23 @@ test('mint-cta: while the side probe runs, the page says why the button is off',
   await expect(cta).toBeDisabled();
   await expect(checking).toHaveText(/checking that all six sides render/i);
 
-  // The button must also LOOK unavailable, not merely be inert. Measured
-  // rather than eyeballed: by eye it reads as a vivid, clickable orange, and
-  // the temptation is to restyle it. It is dimmed to 0.65 and carries a
-  // not-allowed cursor, so the affordance is already correct and the missing
-  // piece was only the reason. Pinned here so a future style change cannot
-  // quietly produce a button that looks live while refusing clicks.
-  const look = await cta.evaluate((el) => {
-    const cs = getComputedStyle(el);
-    return { opacity: Number(cs.opacity), cursor: cs.cursor };
+  // The button must also LOOK unavailable, not merely be inert. On this dark
+  // page a dimmed orange still reads as a button to press, so the locked one is
+  // grey: its background has next to no colour, while the usable one does.
+  // Polled, because the button fades between the two.
+  const colourfulness = () => cta.evaluate((el) => {
+    const [r, g, b] = (getComputedStyle(el).backgroundColor.match(/[\d.]+/g) ?? []).map(Number);
+    return Math.max(r, g, b) - Math.min(r, g, b);
   });
-  expect(look.opacity).toBeLessThan(1);
-  expect(look.cursor).toBe('not-allowed');
+  await expect.poll(colourfulness).toBeLessThan(GREY_BELOW);
+  await expect(cta).toHaveCSS('cursor', 'not-allowed');
 
   // Released, the probe answers and the button becomes usable. Asserted so the
   // message cannot be a permanent fixture that merely happens to be present.
   release();
   await expect(checking).toBeHidden();
   await expect(cta).toBeEnabled();
+  await expect.poll(colourfulness).toBeGreaterThan(GREY_BELOW);
 
   errorGuard.assertClean();
   await context.close();
