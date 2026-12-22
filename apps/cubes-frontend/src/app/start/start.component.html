@@ -827,6 +827,12 @@
       your wallet (Sparrow, Electrum, Coldcard, Ledger, Trezor, …), sign it, then paste the
       signed PSBT back here. We finalize and broadcast it.
     </p>
+    <!-- Wallets offer to broadcast right after signing. The payment alone
+         creates no cube, and this page would not learn that it went out. -->
+    <p class="alert alert-warning form-notice mb-3" data-testid="watch-only-sign-only">
+      Only sign it in your wallet, do not broadcast it there. This page sends it together with the
+      second transaction, and without that one your inscription is lost.
+    </p>
 
     @if (psbtUnsigned(); as unsigned) {
       <label class="form-label small fw-bold mb-1" for="watch-only-unsigned">Unsigned PSBT</label>

@@ -34,7 +34,7 @@
  */
 // NgbPagination translates its labels through $localize, which the app's polyfills load.
 import '@angular/localize/init';
-import { Input, Output, ViewChild, provideZonelessChangeDetection, ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
+import { Input, Output, TemplateRef, ViewChild, provideZonelessChangeDetection, ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
@@ -1145,18 +1145,29 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const line = el.querySelector('[data-testid="mint-running"]');
         return line && lineText(line);
       };
+      /** The txids of the pair the page last had checked: commit, reveal. */
+      let sentPair: string[] = [];
+      afterEach(() => { localStorage.clear(); });
       const WAITING = 'Waiting for your wallet. To cancel, reject the request in your wallet.';
 
       /** Clicks Mint and hands back the wallet's side of the open request: the export/paste modal. */
-      async function mintAsked(): Promise<{ el: HTMLElement; unsigned: () => string; sign(psbt: string): void; reject(): void; sends: string[]; open: ReturnType<typeof vi.fn>; failSends(): void }> {
+      async function mintAsked(): Promise<{ el: HTMLElement; unsigned: () => string; sign(psbt: string): void; reject(): void; sends: string[]; open: ReturnType<typeof vi.fn>; failSends(): void; answerSends(answers: (() => Response)[]): void }> {
         stubCoin(SEPARATE.payment, builtCoin({}));
         // Counted from before the page exists: the SDK's transport keeps the `fetch` it is built with.
         const sends: string[] = [];
         let failSends: () => void = () => undefined;
+        let queued: (() => Response)[] = [];
         const answers = globalThis.fetch;
         vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
           if (init?.method !== 'POST') return answers(input, init);
           sends.push(String(input));
+          if (String(input).endsWith('/txs/test')) {
+            sentPair = (JSON.parse(String(init.body)) as string[]).map((raw) => Transaction.fromRaw(hex.decode(raw), {
+              allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true,
+            }).id);
+          }
+          const next = queued.shift();
+          if (next) return next();
           return new Promise<Response>((_, rej) => { failSends = () => rej(new Error('network down')); });
         }));
         const el = await renderedCheckout(SEPARATE);
@@ -1173,7 +1184,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         await vi.waitFor(() => { expect(open).toHaveBeenCalled(); });
         TestBed.tick();
         const component = rendered!.component as unknown as { psbtUnsigned(): { base64: string } };
-        return { el, unsigned: () => component.psbtUnsigned().base64, sign: (psbt) => sign(psbt), reject: () => reject(), sends, open, failSends: () => failSends() };
+        return { el, unsigned: () => component.psbtUnsigned().base64, sign: (psbt) => sign(psbt), reject: () => reject(), sends, open, failSends: () => failSends(), answerSends: (list) => { queued = [...list]; } };
       }
 
       it('the wallet does not answer: every way out is off and the page says how to cancel; it refuses: all are back, nothing was sent', async () => {
@@ -1222,10 +1233,71 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(lineText(mintButton(el)!)).toBe('Sending…');
         expect(closers(el)).toEqual([true, true, true, true]);
 
-        // A failure from here on opens the ways out again, never a second payment.
+        // The check fails, so nothing was sent: every way out is back, and so is Mint.
         failSends();
         await vi.waitFor(() => { expect(told(el)).toBeNull(); });
-        expect(closers(el)).toEqual([false, false, false, true]);
+        expect(closers(el)).toEqual([false, false, false, false]);
+      });
+
+      it('the watch-only window warns not to broadcast in the own wallet, above the PSBT to export', async () => {
+        const { el, reject } = await mintAsked();
+        const template = (rendered!.component as unknown as { psbtSignTemplate(): TemplateRef<unknown> }).psbtSignTemplate();
+        const view = template.createEmbeddedView({});
+        view.detectChanges();
+        const host = document.createElement('div');
+        host.append(...view.rootNodes as Node[]);
+        const warning = host.querySelector('[data-testid="watch-only-sign-only"]')!;
+        expect(lineText(warning)).toBe('Only sign it in your wallet, do not broadcast it there. This page sends it together with '
+          + 'the second transaction, and without that one your inscription is lost.');
+        expect(before(warning, host.querySelector('[data-testid="watch-only-unsigned-psbt"]')!)).toBe(true);
+        view.destroy();
+        reject();
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); });
+      });
+
+      /** Signs a mint whose sends the node answers one after the other, and waits until it has failed. */
+      const failedMint = async (answers: (() => Response)[]) => {
+        const { el, unsigned, sign, sends, answerSends } = await mintAsked();
+        answerSends(answers);
+        const tx = Transaction.fromPSBT(base64.decode(unsigned()));
+        tx.sign(dummy.dummyPrivateKey);
+        sign(base64.encode(tx.toPSBT()));
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); });
+        const mints = rendered!.component as unknown as { mintFailureCode(): string | null };
+        return { code: mints.mintFailureCode(), sends: sends.map((u) => u.replace(/^.*\/api/, '')), mintLocked: mintButton(el)!.disabled };
+      };
+      const accepted = () => json([{ allowed: true }, { allowed: true }]);
+      const refused = (reason: string) => () => json([{ allowed: false, 'reject-reason': reason }, { allowed: false, 'reject-reason': 'missing-inputs' }]);
+      const down = () => new Response('upstream down', { status: 502 });
+
+      it('package-check-unavailable: nothing was sent, Mint takes another click', async () => {
+        expect(await failedMint([down])).toEqual({ code: 'package-check-unavailable', sends: ['/txs/test'], mintLocked: false });
+      });
+
+      it('package-rejected: nothing was sent, Mint takes another click', async () => {
+        expect(await failedMint([refused('min relay fee not met')])).toEqual({ code: 'package-rejected', sends: ['/txs/test'], mintLocked: false });
+      });
+
+      // Sent from the reader's own wallet and mined, the payment is refused with these words too.
+      for (const reason of ['txn-already-known', 'missing-inputs', 'bad-txns-inputs-missingorspent']) {
+        it(`package-rejected because of ${reason}: the payment may be out already, so Mint stays off`, async () => {
+          expect(await failedMint([refused(reason)])).toEqual({ code: 'package-rejected', sends: ['/txs/test'], mintLocked: true });
+        });
+      }
+
+      it('package-not-accepted: every node refused the payment, Mint takes another click', async () => {
+        const answer = () => {
+          const [c, r] = sentPair;
+          return json({ package_msg: 'transaction failed', 'tx-results': {
+            [c]: { txid: c, error: 'min relay fee not met' }, [r]: { txid: r, error: 'missing-inputs' },
+          } });
+        };
+        expect(await failedMint([accepted, answer])).toEqual({ code: 'package-not-accepted', sends: ['/txs/test', '/txs/package'], mintLocked: false });
+      });
+
+      it('reveal-pending: the payment may be out, so Mint stays off', async () => {
+        expect(await failedMint([accepted, down, down, down, down]))
+          .toEqual({ code: 'reveal-pending', sends: ['/txs/test', '/txs/package', '/tx', '/tx', '/tx'], mintLocked: true });
       });
     });
 
