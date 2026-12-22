@@ -1024,6 +1024,34 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       });
     }
 
+    it('a separate payment address, a spent coin picked beside a larger one: the pick keeps its refusal and no badge, the coin that can pay stays "Best fit"', async () => {
+      const spent = builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: OFF_LANDING }] });
+      // The larger coin's inscription comes home as change, so it can pay; by size alone the spent one fits better.
+      const larger = electrsConfirmedUtxoFixture({ txid: 'e'.repeat(64), vout: 0, value: 50_000 });
+      const other = builtCoinAnswers({ outpoint: outpoint(larger), value: larger.value, inscriptions: [{ id: `${'2'.repeat(64)}i0`, offset: OFF_LANDING }] });
+      stubNetwork(SEPARATE.payment, {}, [COIN, larger], {
+        ...routesForCoinAnswers({ ...spent, outspend: OUTSPEND_ANSWERS.block }, urls),
+        ...routesForCoinAnswers(other, urls),
+      });
+      const el = await renderedCheckout(SEPARATE);
+      el.querySelector<HTMLButtonElement>('[data-testid="mint-change-coin"]')?.click();
+      TestBed.tick();
+      const card = (coin: TxnOutput) => el.querySelector(`[data-outpoint="${outpoint(coin)}"]`);
+      const badge = (coin: TxnOutput) => card(coin)?.querySelector('[data-testid^="mint-row-badge-"]')?.textContent?.trim() ?? null;
+      const radio = card(COIN)?.querySelector<HTMLInputElement>('[data-testid^="mint-expert-pick-"]');
+      expect(radio).toBeInstanceOf(HTMLInputElement);
+      radio?.click();
+      await vi.waitFor(() => {
+        TestBed.tick();
+        if (!el.querySelector('[data-testid="mint-refusal"]')) throw new Error('no refusal after the pick');
+      }, { timeout: 10_000, interval: 50 });
+
+      expect(lineText(el.querySelector('[data-testid="mint-refusal"]') ?? el)).toBe('This coin has already been spent, so it is not used.');
+      expect(card(COIN)?.querySelector<HTMLInputElement>('[data-testid^="mint-expert-pick-"]')?.checked).toBe(true);
+      expect([badge(COIN), badge(larger)]).toEqual([null, 'Best fit']);
+      expect(mintButton(el)?.disabled).toBe(true);
+    });
+
     it('the scan names an inscription, ord cannot say on which sat: the SDK\'s intro and statement, one unticked box, Mint disabled', async () => {
       // The scan reads the coin's `/output` and names the inscription; by the
       // read of the sat the new inscription goes onto, ord no longer answers.
@@ -1117,6 +1145,9 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       it('twelve on the sat the cube lands on: the info line has its list', async () => {
         stubCapturedCoin(ONE_ADDRESS.payment, builtCoin({ inscriptions: toTip.map((id) => ({ id, offset: 0 })) }));
         const el = await renderedCheckout(ONE_ADDRESS);
+        // Whether the SDK uses such a coin by itself is not this test's
+        // question: where it waits for a pick, the coin can be picked.
+        el.querySelector<HTMLInputElement>('[data-testid="mint-expert-pick-0"]')?.click();
         await vi.waitFor(() => {
           TestBed.tick();
           if (!el.querySelector('[data-testid="mint-landing-info-line"]')) throw new Error('no info line yet');
