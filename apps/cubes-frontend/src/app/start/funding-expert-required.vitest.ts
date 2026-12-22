@@ -299,6 +299,7 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
     Input({ isSignal: true, alias: 'line', required: true } as never)(AssetLineText.prototype, 'line');
     Input({ isSignal: true, alias: 'line', required: true } as never)(AssetLine.prototype, 'line');
     Input({ isSignal: true, alias: 'testId', required: false } as never)(AssetLine.prototype, 'testId');
+    Input({ isSignal: true, alias: 'complete', required: false } as never)(AssetLine.prototype, 'complete');
   });
 
   afterEach(() => {

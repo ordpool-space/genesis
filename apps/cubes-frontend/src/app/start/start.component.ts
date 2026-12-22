@@ -72,6 +72,7 @@ import { cubeListQueryParams, CubeSort, toCubePage, toCubeSort } from '../servic
 import { CubeSuggestionService } from '../services/cubes-data/cube-suggestion.service';
 import { allSidesFilled, pickSides, SIDE_KEYS, SideValues, suggestionMayReplace } from './suggestion-replaces';
 import { AssetLine } from './asset-line';
+import { SentenceCounts } from './sentence-counts';
 import { CoinCard } from './coin-card';
 import { FundingDroppedSelection } from './funding-dropped-selection';
 import { FundingExpertRequired } from './funding-expert-required';
@@ -216,6 +217,7 @@ function scanForUtxo(
   styleUrl: './start.component.scss',
   imports: [
     AssetLine,
+    SentenceCounts,
     InscriptionListItemComponent,
     CubePreviewComponent,
     CubePreviewTitleComponent,
@@ -473,6 +475,8 @@ export class StartComponent {
   protected readonly mintError = computed(() => this.snap().errorMessage);
   /** The same failure written for the person minting, when the SDK has one. */
   protected readonly mintUserMessage = computed(() => this.snap().userMessage);
+  /** The assets behind every count in that sentence. */
+  protected readonly mintUserMessageCounts = computed(() => this.snap().userMessageCounts);
   /** The SDK's code for the failure, for the console line and the error box's data attribute. */
   protected readonly mintFailureCode = computed(() => this.snap().failureCode);
   protected readonly mintSuccess = computed(() => this.snap().successResult);
@@ -786,9 +790,10 @@ export class StartComponent {
   /**
    * What the cube lands on where that stays the reader's own (a sat that
    * already carries an inscription, a cat or a rare sat), one line each:
-   * information, never a warning and never a gate.
+   * information, never a warning and never a gate. Each line comes with the
+   * assets behind every count in it.
    */
-  protected readonly landingInfo = computed(() => this.snap().landingInfo);
+  protected readonly landingInfo = computed(() => this.snap().landingInfoDetails);
 
   /** What would leave the wallet with this mint, one checkbox each. */
   protected readonly consentRequests = computed(() => this.snap().assetConsentRequests);
@@ -809,13 +814,17 @@ export class StartComponent {
    */
   protected readonly consentIntro = computed(() => {
     const refusal = this.snap().actionInputRefusal;
-    return refusal && isConsentRefusalCode(refusal.code) && this.consentRequests().length > 0 ? refusal.userMessage : null;
+    return refusal && isConsentRefusalCode(refusal.code) && this.consentRequests().length > 0
+      ? { text: refusal.userMessage, counts: refusal.userMessageCounts }
+      : null;
   });
 
   /** A refusal no checkbox can lift: its sentence is the reason the button is off. */
   protected readonly refusalReason = computed(() => {
     const refusal = this.snap().actionInputRefusal;
-    return refusal !== null && this.consentRequests().length === 0 ? refusal.userMessage : null;
+    return refusal !== null && this.consentRequests().length === 0
+      ? { text: refusal.userMessage, counts: refusal.userMessageCounts }
+      : null;
   });
 
   /** A request about the coin paying for the cube, which a different coin avoids. */

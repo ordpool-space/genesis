@@ -228,7 +228,7 @@ interface StartView {
   orch: InscribeMintOrchestrator;
   mint(): Promise<void>;
   fundingReconfirm(): string | null;
-  refusalReason(): string | null;
+  refusalReason(): { text: string } | null;
   droppedSelection(): { txid: string; vout: number; reason: string } | null;
   selectedUtxo(): TxnOutput | null;
   pickerRows(): { utxo: TxnOutput; scan: UtxoScanState }[];
@@ -582,7 +582,7 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
       const snap = component.orch.getSnapshot();
       expect(snap.actionInputRefusal?.code).toBe('funding-sat-unconfirmed');
       expect(snap.assetConsentRequests).toEqual([]);
-      expect(component.refusalReason()).toBe('The coin paying for this inscription carries a cat whose number is not known, '
+      expect(component.refusalReason()?.text).toBe('The coin paying for this inscription carries a cat whose number is not known, '
         + 'and it has no position on the coin, so it is not used.');
       expect(component.noticeView()).toBeNull();
       expect(component.canMint()).toBe(false);

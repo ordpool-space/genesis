@@ -487,7 +487,7 @@
       }
 
       @if (mintState() === 'error' && mintError(); as errorMessage) {
-        <app-mint-error [userMessage]="mintUserMessage()" [errorMessage]="errorMessage" [failureCode]="mintFailureCode()" />
+        <app-mint-error [userMessage]="mintUserMessage()" [userMessageCounts]="mintUserMessageCounts()" [errorMessage]="errorMessage" [failureCode]="mintFailureCode()" />
       }
 
       <!-- The commit is out and paid for, the reveal is not, and only this
@@ -551,7 +551,7 @@
       @if (landingInfo().length > 0) {
         <ul class="form-small form-muted form-landing-info" data-testid="mint-landing-info">
           @for (line of landingInfo(); track $index) {
-            <li data-testid="mint-landing-info-line">{{ line }}</li>
+            <li><span data-testid="mint-landing-info-line">{{ line.text }}</span><app-sentence-counts [counts]="line.counts" /></li>
           }
         </ul>
       }
@@ -561,7 +561,8 @@
       @if (consentRequests().length > 0) {
         <div class="form-section" data-testid="mint-consents">
           @if (consentIntro(); as intro) {
-            <p class="form-small" data-testid="mint-consent-intro">{{ intro }}</p>
+            <p class="form-small" data-testid="mint-consent-intro">{{ intro.text }}</p>
+            <app-sentence-counts class="form-small" [counts]="intro.counts" />
           }
           @for (req of consentRequests(); track req.token; let i = $index) {
             <div class="form-check" [attr.data-testid]="'mint-consent-' + i">
@@ -570,11 +571,12 @@
                      [attr.data-testid]="'mint-consent-input-' + i"
                      [checked]="consentTicks().has(req.token)"
                      (change)="toggleConsent(req.token, box.checked)" />
-              <label class="form-check-label" [for]="'mint-consent-input-' + i">
-                @for (statement of req.statements; track $index) {
-                  <span class="d-block form-statement" data-testid="mint-consent-statement">{{ statement }}</span>
-                }
-              </label>
+              <!-- One label per statement, its lists between them and outside
+                   of them: a click into a list never ticks the box. -->
+              @for (statement of req.statementDetails; track $index) {
+                <label class="form-check-label d-block form-statement" [for]="'mint-consent-input-' + i" data-testid="mint-consent-statement">{{ statement.text }}</label>
+                <app-sentence-counts class="form-small" [counts]="statement.counts" />
+              }
             </div>
           }
           @if (consentOnFunding()) {
@@ -584,7 +586,8 @@
       }
 
       @if (refusalReason(); as reason) {
-        <p class="form-small text-danger" role="alert" data-testid="mint-refusal">{{ reason }}</p>
+        <p class="form-small text-danger" role="alert" data-testid="mint-refusal">{{ reason.text }}</p>
+        <app-sentence-counts class="form-small" [counts]="reason.counts" />
       }
 
       <!-- The button, and directly above it the reason a mint is refused
@@ -593,6 +596,7 @@
       <div class="form-section" data-testid="mint-actions">
         @if (revealVerdict()?.tooHeavy && mintUserMessage(); as reason) {
           <p class="form-small text-danger" data-testid="mint-reveal-too-heavy">{{ reason }}</p>
+          <app-sentence-counts class="form-small" [counts]="mintUserMessageCounts()" />
         }
         <button type="button"
                 data-testid="mint-btn"

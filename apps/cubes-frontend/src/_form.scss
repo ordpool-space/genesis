@@ -426,6 +426,16 @@
   overflow-y: auto;
 }
 
+// The lists under a sentence that counts assets. A sentence that names
+// everything has none, and then takes no gap of the column either.
+app-sentence-counts {
+  display: block;
+
+  &:empty {
+    display: none;
+  }
+}
+
 // The one box: amber, directly above the button. Its parts sit at the small gap.
 .form-notice {
   display: flex;

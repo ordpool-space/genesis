@@ -22,7 +22,10 @@
  *         holding a palindrome sat names each form, linked to the sat, in the notice and the
  *         list; a coin with assets is badged "Best fit", a clean one "Recommended"; a clean
  *         coin that covers is spent silently; a coin with more inscriptions than anyone reads
- *         by name blocks on every wallet, told as a count with the full list behind it; when
+ *         by name blocks on every wallet, told as a count with the full list behind it; every
+ *         count in a statement, the intro and an info line has its own list directly under
+ *         it, one per destination, before the box is ticked; a confirmation gone stale at the
+ *         click leaves an empty box and the new list; when
  *         nothing covers, the SDK's sentence for the case and the address to copy.
  *         LOAD-BEARING: the sibling specs read the component's view model (noticeView,
  *         expertNoticeView), so deleting the notice block or the <app-funding-expert-required>
@@ -72,12 +75,14 @@ import {
   Cat21Service,
   cat21OrdKeyOfCat,
   getDummyKeypair,
+  InscribeMintOrchestrator,
   InsufficientFunds,
   KnownOrdinalWalletType,
   LAST_CONNECTED_WALLET,
   Network,
   parseCatId,
   toScureNetwork,
+  ToldSentence,
   TxnOutput,
   UtxoContentScanner,
   WalletService,
@@ -111,6 +116,7 @@ import { CoinCard } from './coin-card';
 import { FundingDroppedSelection } from './funding-dropped-selection';
 import { FundingExpertRequired } from './funding-expert-required';
 import { MintError } from './mint-error';
+import { SentenceCounts } from './sentence-counts';
 import { SideImageProbeService } from './side-image-probe.service';
 import { StartComponent } from './start.component';
 
@@ -252,8 +258,9 @@ interface StartDriver {
   priceChecking(): boolean;
   effectiveFundingUtxo(): TxnOutput | null;
   fundingExpertRequired(): boolean;
-  landingInfo(): string[];
+  landingInfo(): ToldSentence[];
   insufficientFunds(): InsufficientFunds | null;
+  consentTicks(): ReadonlySet<string>;
   consentRequests(): { token: string; outpoint: string; statements: string[] }[];
   startCheckout(): void;
   mintFormData: { update(fn: (v: Record<string, unknown>) => Record<string, unknown>): void };
@@ -371,6 +378,8 @@ function registerSignalInputs(): void {
     [AssetLineText.prototype, 'line', true],
     [AssetLine.prototype, 'line', true],
     [AssetLine.prototype, 'testId', false],
+    [AssetLine.prototype, 'complete', false],
+    [SentenceCounts.prototype, 'counts', true],
     [CoinCard.prototype, 'view', true],
     [CoinCard.prototype, 'index', true],
     [CoinCard.prototype, 'bucket', true],
@@ -378,6 +387,7 @@ function registerSignalInputs(): void {
     [FundingExpertRequired.prototype, 'view', true],
     [FundingExpertRequired.prototype, 'cause', true],
     [MintError.prototype, 'userMessage', true],
+    [MintError.prototype, 'userMessageCounts', true],
     [MintError.prototype, 'errorMessage', true],
     [MintError.prototype, 'failureCode', false],
   ];
@@ -924,7 +934,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const lines = [...info.querySelectorAll('[data-testid="mint-landing-info-line"]')].map(lineText);
         expect(lines).toEqual([c.line]);
         // The page renders the SDK's sentence as it comes; lineText folds its no-break spaces.
-        expect(lines).toEqual(rendered?.component.landingInfo().map((l) => l.replace(/\s+/g, ' ')));
+        expect(lines).toEqual(rendered?.component.landingInfo().map((l) => l.text.replace(/\s+/g, ' ')));
         // What the info line tells is never also a line of the funding notice.
         const noticeItems = [...el.querySelectorAll('[data-testid="mint-asset-notice-item"]')].map(lineText);
         expect(noticeItems).not.toContain(c.covered);
@@ -1042,6 +1052,113 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       expect(box.checked).toBe(false);
       expect(el.querySelector('[data-testid="mint-refusal"]')).toBeNull();
       expect(mintButton(el)?.disabled).toBe(true);
+    });
+
+    /**
+     * A sentence that counts instead of naming carries one list per count,
+     * directly under it: nobody ticks a box, or reads where assets go, without
+     * being able to look every one of them up.
+     */
+    describe('every count in a sentence has its own list directly under it', () => {
+      const idsFrom = (start: number) => Array.from({ length: 12 }, (_, i) => `${(start + i).toString(16).padStart(64, '0')}i0`);
+      const [toTip, toMiner] = [idsFrom(0x100), idsFrom(0x200)];
+      /** On `COIN` the fee takes the last 461 sats (`OFF_LANDING`). */
+      const TO_MINER = COIN.value - 100;
+
+      /** The lists between `sentence` and the next sentence: each count's button text, and the ids behind it once opened. */
+      function listsUnder(sentence: Element): { count: string; ids: (string | null)[]; hrefs: (string | null)[] }[] {
+        const holder = sentence.nextElementSibling;
+        expect(holder?.tagName.toLowerCase()).toBe('app-sentence-counts');
+        return [...(holder?.querySelectorAll('[data-role="sentence-count"]') ?? [])].map((list) => {
+          const button = list.querySelector<HTMLButtonElement>('[data-role="asset-count"]');
+          expect(button).not.toBeNull();
+          if (button?.getAttribute('aria-expanded') === 'false') button.click();
+          TestBed.tick();
+          const links = [...list.querySelectorAll('[data-role="asset-items"] a')];
+          return { count: lineText(button ?? list), ids: links.map((a) => a.getAttribute('title')), hrefs: links.map((a) => a.getAttribute('href')) };
+        });
+      }
+
+      const twoDestinations = (tip: string[], miner: string[]) => builtCoin({ inscriptions: [
+        ...tip.map((id, i) => ({ id, offset: TO_TIP + i })),
+        ...miner.map((id, i) => ({ id, offset: TO_MINER + i })),
+      ] });
+
+      it('twelve to an address that is not yours, twelve to the miner: two statements, two separate lists, before the box is ticked', async () => {
+        stubCapturedCoin(SEPARATE.payment, twoDestinations(toTip, toMiner));
+        const el = await renderedCheckout(SEPARATE);
+        await pickOnlyCoin(el, 'mint-consents');
+
+        const statements = [...el.querySelectorAll('[data-testid="mint-consent-statement"]')];
+        expect(statements.map(lineText)).toEqual([
+          `I know that 12 inscriptions on this coin go to an address that is not yours (${environment.haushoppeTipAddress}).`,
+          'I know that 12 inscriptions on this coin go to the miner as fee and are lost.',
+        ]);
+        expect(statements.map((s) => listsUnder(s).map(({ count, ids }) => ({ count, ids })))).toEqual([
+          [{ count: '12 inscriptions', ids: toTip }],
+          [{ count: '12 inscriptions', ids: toMiner }],
+        ]);
+        const intro = el.querySelector('[data-testid="mint-consent-intro"]');
+        expect(intro).not.toBeNull();
+        if (!intro) return;
+        expect(lineText(intro)).toBe('The coin paying for this inscription carries 24 inscriptions, which leave your wallet '
+          + 'with this transaction. Confirm them below to use this coin.');
+        const [all, ...others] = listsUnder(intro);
+        expect(others).toEqual([]);
+        expect({ count: all.count, ids: all.ids }).toEqual({ count: '24 inscriptions', ids: [...toTip, ...toMiner] });
+        expect(all.hrefs.map((href, i) => href?.endsWith(`?artifact=${all.ids[i]}`))).toEqual(Array(24).fill(true));
+
+        // Opening lists is reading: the box stays as it was, and no list sits in its label.
+        expect(checkboxes(el).map((b) => b.checked)).toEqual([false]);
+        expect(el.querySelector('label app-sentence-counts')).toBeNull();
+        expect(mintButton(el)?.disabled).toBe(true);
+      });
+
+      it('twelve on the sat the cube lands on: the info line has its list', async () => {
+        stubCapturedCoin(ONE_ADDRESS.payment, builtCoin({ inscriptions: toTip.map((id) => ({ id, offset: 0 })) }));
+        const el = await renderedCheckout(ONE_ADDRESS);
+        await vi.waitFor(() => {
+          TestBed.tick();
+          if (!el.querySelector('[data-testid="mint-landing-info-line"]')) throw new Error('no info line yet');
+        }, { timeout: 10_000, interval: 50 });
+
+        const line = el.querySelector('[data-testid="mint-landing-info-line"]');
+        expect(line).not.toBeNull();
+        if (!line) return;
+        expect(lineText(line)).toContain('12 inscriptions');
+        expect(listsUnder(line).map(({ count, ids }) => ({ count, ids }))).toEqual([{ count: '12 inscriptions', ids: toTip }]);
+      });
+
+      it('a confirmation gone stale at the click: the box is empty again, the new list stands there, and no old token is kept', async () => {
+        stubCapturedCoin(SEPARATE.payment, twoDestinations(toTip, toMiner));
+        const el = await renderedCheckout(SEPARATE);
+        await pickOnlyCoin(el, 'mint-consents');
+        const oldToken = rendered?.component.consentRequests()[0]?.token;
+        await tickOnlyConsent(el);
+        await vi.waitFor(() => {
+          TestBed.tick();
+          if (mintButton(el)?.disabled !== false) throw new Error('Mint still disabled after the tick');
+        }, { timeout: 10_000, interval: 50 });
+
+        // One inscription exchanged for another: the sentence, with its count, reads the same.
+        const exchanged = [...toMiner.slice(0, 11), `${'9'.repeat(64)}i0`];
+        stubCapturedCoin(SEPARATE.payment, twoDestinations(toTip, exchanged));
+        const given = vi.spyOn(InscribeMintOrchestrator.prototype, 'setAssetConsents');
+        mintButton(el)?.click();
+        await vi.waitFor(() => {
+          TestBed.tick();
+          const now = rendered?.component.consentRequests()[0]?.token;
+          if (!now || now === oldToken) throw new Error('no new request yet');
+          if (rendered?.component.priceChecking()) throw new Error('price still being computed');
+        }, { timeout: 10_000, interval: 50 });
+
+        expect(checkboxes(el).map((b) => b.checked)).toEqual([false]);
+        expect([...rendered?.component.consentTicks() ?? ['no component']]).toEqual([]);
+        expect(given.mock.lastCall).toEqual([[]]);
+        const statements = [...el.querySelectorAll('[data-testid="mint-consent-statement"]')];
+        expect(listsUnder(statements[1]).map(({ ids }) => ids)).toEqual([exchanged]);
+        expect(mintButton(el)?.disabled).toBe(true);
+      });
     });
 
     describe('a coin whose contents could not be checked, picked explicitly', () => {

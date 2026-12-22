@@ -13,12 +13,16 @@
  *         a coin whose cat, rare sat or inscription sits on its first sat with nothing else on
  *         it (read from stock ord) is used without a pick, with the SDK's information line and
  *         Mint enabled; an inscription on the coin's last sat goes to the miner as fee, and
- *         after the pick Mint waits for the one box whose statement says so
+ *         after the pick Mint waits for the one box whose statement says so; a coin whose
+ *         inscriptions go twelve to the tip address and twelve to the miner is told as counts,
+ *         and each count opens the list of its own twelve before the box is ticked, on a
+ *         phone too
  */
 import { test, expect, Browser, Locator, Page } from '@playwright/test';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { randomBytes } from '@noble/hashes/utils';
+import { environment } from '../../../src/environments/environment.regtest';
 import { formatRunePile, keepNumbersOnOneLine, shortenIdentifier } from 'ordpool-sdk';
 
 import {
@@ -47,6 +51,15 @@ import {
   waitForElectrsSync,
   installContextErrorGuard,
   launchOfflineBrowser,
+  fundOrdStockWallet,
+  getStockOrdOutputInscriptions,
+  ordStockWalletBatch,
+  ordStockWalletReceive,
+  postTx,
+  sendFromWalletChangeFirst,
+  waitForOrdStockSync,
+  waitForTxConfirmed,
+  writeOrdStockFile,
 } from 'ordpool-sdk/e2e';
 
 /**
@@ -584,6 +597,128 @@ test('funding-warning: a long rune name stays inside its card and the warning at
   fs.mkdirSync(STATE_SHOTS, { recursive: true });
   await page.screenshot({ path: path.resolve(STATE_SHOTS, 'coin-list-long-rune-320.png') });
 
+  errorGuard.assertClean();
+  await context.close();
+});
+
+/** Inscriptions per destination in the case below: more than the SDK names one by one. */
+const PER_DESTINATION = 12;
+/** One inscription every this many sats: twelve of them fit into the tip and into the commit fee. */
+const SPACING = 60;
+/** The rate of the case below: its commit fee is larger than the last twelve inscriptions' span. */
+const TWO_DESTINATIONS_FEE_RATE = 20;
+
+/**
+ * One coin at `address` with twelve inscriptions from `firstAt` on and twelve
+ * on its last sats. ord inscribes both dozens, each on one coin of its own
+ * wallet (`shared-output`), and that wallet spends them between plain coins in
+ * this order, so ord's first-in-first-out assignment puts every one at its
+ * offset. nLockTime 0: 21 would mint a cat on the coin's first sat.
+ */
+async function seedTwoDozens(address: string, valueSats: number, firstAt: number): Promise<{ outpoint: string; first: string[]; last: string[] }> {
+  const wallet = `two-dozens-${process.pid}-${Date.now().toString(36)}`;
+  await fundOrdStockWallet(wallet);
+  const span = PER_DESTINATION * SPACING;
+  const dozen = async (name: string) => {
+    const files = Array.from({ length: PER_DESTINATION }, (_, i) => `/tmp/${wallet}-${name}-${i}.txt`);
+    files.forEach((file, i) => writeOrdStockFile(file, new TextEncoder().encode(`${name} ${i} of ${wallet}`)));
+    const batch = ordStockWalletBatch(wallet, ['mode: shared-output', `postage: ${SPACING}`, 'inscriptions:', ...files.map((f) => `  - file: ${f}`)].join('\n'), 2);
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    await waitForOrdStockSync(tip);
+    return { txid: batch.reveal, vout: 0, value: span, ids: batch.inscriptions.map((i) => i.id) };
+  };
+  const plain = async (value: number) => {
+    const owner = ordStockWalletReceive(wallet);
+    const txid = sendFromWalletChangeFirst(owner, Number((value / 1e8).toFixed(8)));
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    return { txid, vout: 1, value };
+  };
+  const first = await dozen('first');
+  const last = await dozen('last');
+  const feeCoin = 100_000;
+  const inputs = [await plain(firstAt), first, await plain(valueSats - firstAt - 2 * span), last, await plain(feeCoin)];
+  const btcOf = (sats: number) => Number((sats / 1e8).toFixed(8));
+  const raw = rpc('createrawtransaction',
+    JSON.stringify(inputs.map(({ txid, vout }) => ({ txid, vout }))),
+    JSON.stringify([{ [address]: btcOf(valueSats) }, { [ordStockWalletReceive(wallet)]: btcOf(feeCoin - 5_000) }]));
+  const signed = JSON.parse(rpc(`-rpcwallet=${wallet}`, 'signrawtransactionwithwallet', raw)) as { hex: string; complete: boolean };
+  if (!signed.complete) throw new Error(`seedTwoDozens: ${wallet} could not sign every input`);
+  const txid = await postTx(signed.hex);
+  const tip = mineBlocks(1);
+  await waitForElectrsSync(tip);
+  await waitForTxConfirmed(txid);
+  await waitForOrdStockSync(tip);
+  const outpoint = `${txid}:0`;
+  const onCoin = await getStockOrdOutputInscriptions(outpoint);
+  if ([...onCoin].sort().join() !== [...first.ids, ...last.ids].sort().join()) {
+    throw new Error(`seedTwoDozens: stock ord reports ${onCoin.length} inscriptions on ${outpoint}, not the ${2 * PER_DESTINATION} seeded`);
+  }
+  return { outpoint, first: first.ids, last: last.ids };
+}
+
+/**
+ * More than ten assets of one kind are told as a count. Twelve inscriptions
+ * leave to the tip address, twelve more to the miner: each statement's count
+ * opens the twelve it stands for, separately and before the box is ticked,
+ * so nobody confirms the loss of something they cannot look up.
+ */
+test('funding-warning: twelve inscriptions to the tip and twelve to the miner, each count opens its own list before the box', async () => {
+  const account = makeWatchOnlyTestAccount({ seed: randomBytes(32) });
+  // The commit's first 546 sats or more stay under the cube; the tip's 1 000 follow, which hold the first dozen.
+  const coin = await seedTwoDozens(account.addressAt(0), DIRTY_SATS, 600);
+
+  const context = await browser.newContext();
+  const errorGuard = installContextErrorGuard(context);
+  const page: Page = await context.newPage();
+  await page.goto(CUBES_URL, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('[data-testid="page-title"]')).toBeVisible();
+  await connectWatchOnly(page, account.accountExtendedPublicKey);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('[data-testid="page-title"]')).toBeVisible();
+  await openDetails(page, 'configurator-advanced');
+  await fillCubeSides(page, CUBE_SIDE_IDS);
+  await openMintCheckout(page);
+  await page.getByTestId('cube-fee-rate').fill(String(TWO_DESTINATIONS_FEE_RATE));
+
+  const warning = page.getByTestId('mint-expert-required');
+  await expect(warning).toHaveAttribute('data-cause', 'many-assets');
+  await expect(page.getByTestId('mint-btn')).toBeDisabled();
+  await stateShots(page, warning, 'many-assets-warning');
+  await page.locator('[data-testid="mint-expert-details"] label.coin-card input[type="radio"]').first().check();
+
+  const consents = page.getByTestId('mint-consents');
+  await expect(consents).toBeVisible();
+  const box = page.getByTestId('mint-consent-input-0');
+  const statements = [
+    { text: `I know that 12 inscriptions on this coin go to an address that is not yours (${environment.haushoppeTipAddress}).`, ids: coin.first },
+    { text: 'I know that 12 inscriptions on this coin go to the miner as fee and are lost.', ids: coin.last },
+  ];
+  for (const { text, ids } of statements) {
+    const statement = page.getByTestId('mint-consent-statement').filter({ hasText: text });
+    await expect(statement).toHaveCount(1);
+    // The list directly under this statement, not another one's.
+    const lists = statement.locator('xpath=following-sibling::*[1][self::app-sentence-counts]');
+    const count = lists.locator('[data-role="asset-count"]');
+    await expect(count).toHaveText('12\u00a0inscriptions');
+    await count.click();
+    const links = lists.locator('[data-role="asset-items"] a');
+    await expect(links).toHaveCount(PER_DESTINATION);
+    const titles = await links.evaluateAll((all) => all.map((a) => a.getAttribute('title')));
+    expect([...titles].sort(), text).toEqual([...ids].sort());
+  }
+  // Reading the lists confirms nothing.
+  await expect(box).not.toBeChecked();
+  await expect(page.getByTestId('mint-btn')).toBeDisabled();
+  await stateShots(page, consents, 'consent-lists-two-destinations');
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 844 });
+  expect(await assetLinesOutside(page.getByTestId('mint-checkout')), 'an asset line ran out of its box at 320 px').toEqual([]);
+  if (viewport) await page.setViewportSize(viewport);
+
+  await box.check();
+  await expect(page.getByTestId('mint-btn')).toBeEnabled();
   errorGuard.assertClean();
   await context.close();
 });
