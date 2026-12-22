@@ -596,7 +596,6 @@
       <div class="form-section" data-testid="mint-actions">
         @if (revealVerdict()?.tooHeavy && mintUserMessage(); as reason) {
           <p class="form-small text-danger" data-testid="mint-reveal-too-heavy">{{ reason }}</p>
-          <app-sentence-counts class="form-small" [counts]="mintUserMessageCounts()" />
         }
         <button type="button"
                 data-testid="mint-btn"

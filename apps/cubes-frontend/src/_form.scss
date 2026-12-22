@@ -419,10 +419,15 @@
 }
 
 // The list behind a counted line ("1,000 inscriptions"): it scrolls in place,
-// so an open list never pushes the button off the page.
+// so an open list never pushes the button off the page. The frame shows that
+// it scrolls: without it the last visible line reads as the last asset, on a
+// system that hides its scrollbars.
 .asset-items {
   display: block;
   max-height: 12rem;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--bs-border-color);
   overflow-y: auto;
 }
 

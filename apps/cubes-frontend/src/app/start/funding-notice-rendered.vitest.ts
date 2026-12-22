@@ -1129,6 +1129,24 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(listsUnder(line).map(({ count, ids }) => ({ count, ids }))).toEqual([{ count: '12 inscriptions', ids: toTip }]);
       });
 
+      it('twelve that the index cannot find: the refusal no box can lift has its list too', async () => {
+        const coin = builtCoin({ inscriptions: toTip.map((id, i) => ({ id, offset: TO_TIP + i })) });
+        const routes: Record<string, unknown> = routesForCoinAnswers(coin, urls);
+        for (const id of toTip) routes[`${environment.ordApiUrl}/inscription/${id}`] = NOT_FOUND;
+        stubNetwork(SEPARATE.payment, coin as unknown as OutputFixture, [COIN], routes);
+        const el = await renderedCheckout(SEPARATE);
+        await pickOnlyCoin(el, 'mint-refusal');
+
+        const refusal = el.querySelector('[data-testid="mint-refusal"]');
+        expect(refusal).not.toBeNull();
+        if (!refusal) return;
+        expect(lineText(refusal)).toBe('The coin paying for this inscription carries 12 inscriptions, but the index cannot find them right now, '
+          + 'so the coin is not used. Try again in a moment.');
+        expect(listsUnder(refusal).map(({ count, ids }) => ({ count, ids }))).toEqual([{ count: '12 inscriptions', ids: toTip }]);
+        expect(checkboxes(el)).toEqual([]);
+        expect(mintButton(el)?.disabled).toBe(true);
+      });
+
       it('a confirmation gone stale at the click: the box is empty again, the new list stands there, and no old token is kept', async () => {
         stubCapturedCoin(SEPARATE.payment, twoDestinations(toTip, toMiner));
         const el = await renderedCheckout(SEPARATE);
