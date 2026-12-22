@@ -18,6 +18,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CoinCardView, coinCardView, UtxoScanBucket } from 'ordpool-sdk';
 
+import { AssetLine } from './asset-line';
 import { AssetLineText } from './asset-line-text';
 import { CoinCard } from './coin-card';
 
@@ -51,7 +52,7 @@ const views: { name: string; bucket: UtxoScanBucket; view: CoinCardView }[] = [
           inscriptionIds: [INSCRIPTION], catIds: [], cats: [], catSat: null,
           rareSat: { sat: '2500000000', block: 5, rarity: 'uncommon' },
           rareSats: [{ sat: '2500000000', offset: 0, block: 5, kind: 'uncommon' }],
-          incomplete: false,
+          incomplete: false, moreRareSats: false,
           // Three runes: divisibility 2, divisibility 0, and one whose balance
           // could not be read, which says so instead of dropping the amount.
           runeNames: ['UNCOMMON•GOODS', 'ZERO•DIV•RUNE', 'NO•BALANCE•RUNE'],
@@ -112,6 +113,28 @@ const views: { name: string; bucket: UtxoScanBucket; view: CoinCardView }[] = [
       },
     ),
   },
+  {
+    // More inscriptions than anyone reads by name: one counted line, the list behind it.
+    name: 'a coin carrying twelve inscriptions',
+    bucket: 'assets',
+    view: coinCardView(
+      {
+        txid: '78'.repeat(32), vout: 0, value: 60_000, bucket: 'assets',
+        assets: {
+          inscriptionIds: Array.from({ length: 12 }, (_, i) => `${i.toString(16).padStart(64, '0')}i0`),
+          catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false,
+          runeNames: [], runeBalances: null,
+        },
+        status: { confirmed: true },
+      },
+      {
+        feeRate: 5,
+        recommendation: null,
+        pickedOutpoint: null,
+        fee: { txid: '78'.repeat(32), vout: 0, finalFeeSats: 765, vsize: 153, absorbedSubDustSats: 0 },
+      },
+    ),
+  },
 ];
 
 function render(view: CoinCardView, bucket: UtxoScanBucket): ComponentFixture<CoinCard> {
@@ -137,6 +160,8 @@ describe('CoinCard renders coinCardView verbatim', () => {
       Input({ isSignal: true, alias: name, required: true } as never)(CoinCard.prototype, name);
     }
     Input({ isSignal: true, alias: 'line', required: true } as never)(AssetLineText.prototype, 'line');
+    Input({ isSignal: true, alias: 'line', required: true } as never)(AssetLine.prototype, 'line');
+    Input({ isSignal: true, alias: 'testId', required: false } as never)(AssetLine.prototype, 'testId');
   });
 
   for (const { name, bucket, view } of views) {
@@ -155,7 +180,7 @@ describe('CoinCard renders coinCardView verbatim', () => {
       // element (the identifier face) holding the SDK's `parts.short`, after
       // the words of `parts.label`. A cat number is a name and has none.
       const lines = [...root.querySelectorAll('[data-role="content"]')].map((line) => {
-        const target = line.querySelector('a, span');
+        const target = line.querySelector('a, button, span');
         const id = target?.querySelector('[data-role="asset-id"]') ?? null;
         const words = target?.cloneNode(true) as Element | undefined;
         words?.querySelector('[data-role="asset-id"]')?.remove();
@@ -183,6 +208,35 @@ describe('CoinCard renders coinCardView verbatim', () => {
       expect(radio.disabled).toBe(view.disabledReason !== null);
     });
   }
+
+  it('a counted line opens the SDK\'s full list, each asset linked, and never picks the coin', () => {
+    const { view, bucket } = views[views.length - 1];
+    const [line] = view.contentLines;
+    const fixture = render(view, bucket);
+    const root: HTMLElement = fixture.nativeElement;
+    document.body.append(root);
+    let picks = 0;
+    fixture.componentInstance.pick.subscribe(() => picks++);
+    const button = root.querySelector<HTMLButtonElement>('[data-role="asset-count"]');
+    expect(text(button)).toBe('12\u00a0inscriptions');
+    expect(button?.getAttribute('aria-expanded')).toBe('false');
+    expect(root.querySelector('[data-role="asset-items"]')).toBeNull();
+
+    button?.click();
+    fixture.detectChanges();
+    expect(button?.getAttribute('aria-expanded')).toBe('true');
+    const items = [...root.querySelectorAll('[data-role="asset-items"] a')];
+    expect(items).toHaveLength(12);
+    expect(items.map((a) => [text(a), a.getAttribute('title'), a.getAttribute('href')]))
+      .toEqual(line.items?.map((item) => [item.text, item.title, item.href]));
+    expect(picks).toBe(0);
+    expect(root.querySelector<HTMLInputElement>('input[type="radio"]')?.checked).toBe(false);
+
+    button?.click();
+    fixture.detectChanges();
+    expect(root.querySelector('[data-role="asset-items"]')).toBeNull();
+    root.remove();
+  });
 
   it('covers the strings it claims to: every field the views above carry is non-empty somewhere', () => {
     // The cases above are only evidence if between them they exercise each

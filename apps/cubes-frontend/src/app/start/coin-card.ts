@@ -1,5 +1,5 @@
 import { Component, input, output } from '@angular/core';
-import { AssetLineText } from './asset-line-text';
+import { AssetLine } from './asset-line';
 import type { CoinCardView, UtxoScanBucket } from 'ordpool-sdk';
 
 /**
@@ -13,7 +13,7 @@ import type { CoinCardView, UtxoScanBucket } from 'ordpool-sdk';
  */
 @Component({
   selector: 'app-coin-card',
-  imports: [AssetLineText],
+  imports: [AssetLine],
   template: `
     <label class="coin-card"
            [class.coin-card-off]="view().disabledReason !== null"
@@ -39,11 +39,7 @@ import type { CoinCardView, UtxoScanBucket } from 'ordpool-sdk';
         <span class="coin-card-meta" [attr.data-testid]="'mint-expert-assets-' + index()">
           @for (line of view().contentLines; track line.text) {
             <span data-role="content" [class.coin-card-asset]="bucket() === 'assets'">
-              @if (line.href; as href) {
-                <a [href]="href" target="_blank" rel="noopener" [attr.title]="line.title"><app-asset-line-text [line]="line" /></a>
-              } @else {
-                <span [attr.title]="line.title"><app-asset-line-text [line]="line" /></span>
-              }
+              <app-asset-line [line]="line" />
             </span>
           }
         </span>

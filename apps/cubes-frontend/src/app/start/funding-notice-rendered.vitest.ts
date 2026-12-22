@@ -21,7 +21,9 @@
  *         the inscription and the unknown rest; with the rare palindrome check on, a coin
  *         holding a palindrome sat names each form, linked to the sat, in the notice and the
  *         list; a coin with assets is badged "Best fit", a clean one "Recommended"; a clean
- *         coin that covers is spent silently.
+ *         coin that covers is spent silently; a coin with more inscriptions than anyone reads
+ *         by name blocks on every wallet, told as a count with the full list behind it; when
+ *         nothing covers, the SDK's sentence for the case and the address to copy.
  *         LOAD-BEARING: the sibling specs read the component's view model (noticeView,
  *         expertNoticeView), so deleting the notice block or the <app-funding-expert-required>
  *         element from start.component.html leaves them green. This spec is the one that turns
@@ -70,6 +72,7 @@ import {
   Cat21Service,
   cat21OrdKeyOfCat,
   getDummyKeypair,
+  InsufficientFunds,
   KnownOrdinalWalletType,
   LAST_CONNECTED_WALLET,
   Network,
@@ -102,6 +105,7 @@ import { CubePreviewComponent } from '../layout/cube-preview/cube-preview.compon
 import { CubePreviewTitleComponent } from '../layout/cube-preview/cube-preview-title.component';
 import { InscriptionListItemComponent } from '../layout/inscription-list-item/inscription-list-item.component';
 import { ToggleIframeDirective } from '../layout/toggle-iframe.directive';
+import { AssetLine } from './asset-line';
 import { AssetLineText } from './asset-line-text';
 import { CoinCard } from './coin-card';
 import { FundingDroppedSelection } from './funding-dropped-selection';
@@ -249,6 +253,7 @@ interface StartDriver {
   effectiveFundingUtxo(): TxnOutput | null;
   fundingExpertRequired(): boolean;
   landingInfo(): string[];
+  insufficientFunds(): InsufficientFunds | null;
   consentRequests(): { token: string; outpoint: string; statements: string[] }[];
   startCheckout(): void;
   mintFormData: { update(fn: (v: Record<string, unknown>) => Record<string, unknown>): void };
@@ -308,10 +313,10 @@ async function renderedCheckout(
     if (component.fundingScanning()) throw new Error('still scanning');
     if (!component.walletReady()) throw new Error('wallet not restored yet');
     if (component.priceChecking()) throw new Error('price still being computed');
-    // Settled: either a coin resolved for the spend, or the SDK blocked on purpose.
-    // or the SDK refused the coin, with or without a request to confirm.
+    // Settled: a coin resolved for the spend, the SDK blocked on purpose, it refused
+    // the coin (with or without a request to confirm), or nothing covers.
     if (component.effectiveFundingUtxo() === null && !component.fundingExpertRequired()
-      && !el.querySelector('[data-testid="mint-refusal"], [data-testid="mint-consents"]')) {
+      && !el.querySelector('[data-testid="mint-refusal"], [data-testid="mint-consents"], [data-testid="mint-insufficient-funds"]')) {
       throw new Error('funding not resolved yet');
     }
     if (!el.querySelector('[data-testid="mint-btn"]')) throw new Error('no Mint button yet');
@@ -364,6 +369,8 @@ function registerSignalInputs(): void {
     [ToggleIframeDirective.prototype, 'toggleInscriptionId', false],
     [ToggleIframeDirective.prototype, 'previewBase', false],
     [AssetLineText.prototype, 'line', true],
+    [AssetLine.prototype, 'line', true],
+    [AssetLine.prototype, 'testId', false],
     [CoinCard.prototype, 'view', true],
     [CoinCard.prototype, 'index', true],
     [CoinCard.prototype, 'bucket', true],
@@ -538,6 +545,81 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
     expect([...warning.querySelectorAll('[title]')].map((l) => l.getAttribute('title'))).toEqual([INSCRIPTION]);
     expect(before(warning, button)).toBe(true);
     expect(button.disabled).toBe(true);
+  });
+
+  for (const [layout, wallet] of [['a separate payment address', SEPARATE], ['one address for everything', ONE_ADDRESS]] as const) {
+    it(`${layout}, twelve inscriptions on the only coin: the box counts them, opens the full list, and Mint is disabled`, async () => {
+      const ids = Array.from({ length: 12 }, (_, i) => `${(i + 1).toString(16).padStart(64, '0')}i0`);
+      stubCoin(wallet.payment, builtCoin({ inscriptions: ids.map((id, i) => ({ id, offset: OFF_LANDING + i })) }));
+      const el = await renderedCheckout(wallet);
+
+      const box = el.querySelector('[data-testid="mint-expert-required"]');
+      const button = mintButton(el);
+      expect(box).not.toBeNull();
+      expect(button).not.toBeNull();
+      if (!box || !button) return;
+      expect(box.getAttribute('data-cause')).toBe('many-assets');
+      expect(before(box, button)).toBe(true);
+      expect(button.disabled).toBe(true);
+      const count = box.querySelector<HTMLButtonElement>('[data-role="asset-count"]');
+      expect(count ? lineText(count) : null).toBe('12 inscriptions');
+      count?.click();
+      TestBed.tick();
+      expect([...box.querySelectorAll('[data-role="asset-items"] a')].map((a) => a.getAttribute('title'))).toEqual(ids);
+      // The one coin there is, and still no fit for spending.
+      expect(el.querySelector('[data-testid="mint-row-value-0"]')).not.toBeNull();
+      expect(el.querySelector('[data-testid="mint-row-badge-0"]')).toBeNull();
+    });
+  }
+
+  describe('nothing covers: the SDK\'s sentence for the case, word for word, and the address to copy', () => {
+    const small = (digit: string, value: number) => electrsConfirmedUtxoFixture({ txid: digit.repeat(64), vout: 0, value });
+    const cases: { kind: InsufficientFunds['kind']; coins: TxnOutput[]; sentence: (amount: string) => string }[] = [
+      {
+        kind: 'no-coins', coins: [],
+        sentence: (amount) => `There is no bitcoin in your wallet to pay with. Send at least ${amount} sats to ${SEPARATE.payment} to continue.`,
+      },
+      {
+        kind: 'too-little', coins: [small('d', 1_000)],
+        sentence: (amount) => `There is not enough bitcoin in your wallet to pay for this inscription at this fee rate. Send at least ${amount} sats to ${SEPARATE.payment}, or lower the fee rate.`,
+      },
+      {
+        kind: 'no-single-coin', coins: [small('d', 2_000), small('e', 2_000)],
+        sentence: (amount) => `No single coin in your wallet is large enough to pay for this inscription at this fee rate. Send at least ${amount} sats to ${SEPARATE.payment} in one payment, or lower the fee rate.`,
+      },
+    ];
+
+    for (const c of cases) {
+      it(c.kind, async () => {
+        stubNetwork(SEPARATE.payment, Object.fromEntries(c.coins.map((coin) => [outpoint(coin), cleanOutputFixture()])), c.coins);
+        const el = await renderedCheckout(SEPARATE);
+        await vi.waitFor(() => {
+          TestBed.tick();
+          if (!rendered?.component.insufficientFunds()?.requiredSats) throw new Error('the amount is not known yet');
+        }, { timeout: 10_000, interval: 50 });
+
+        const shortfall = rendered?.component.insufficientFunds();
+        expect(shortfall?.kind).toBe(c.kind);
+        const amount = String(shortfall?.requiredSats).replace(/\B(?=(\d{3})+$)/g, ' ');
+        const box = el.querySelector('[data-testid="mint-insufficient-funds"]');
+        const message = box?.querySelector('[data-testid="mint-insufficient-funds-message"]');
+        expect(message?.textContent).toBe(shortfall?.userMessage);
+        expect(lineText(message ?? el)).toBe(c.sentence(amount));
+        // Nothing of the page's own beside the sentence but the copy button.
+        const copy = box?.querySelector<HTMLButtonElement>('[data-testid="mint-copy-payment-address"]');
+        expect(lineText(box ?? el)).toBe(`${c.sentence(amount)}Copy address`);
+        expect(mintButton(el)?.disabled).toBe(true);
+
+        const writeText = vi.fn(async () => undefined);
+        vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+        copy?.click();
+        await vi.waitFor(() => {
+          TestBed.tick();
+          if (lineText(copy ?? el) !== 'Copied') throw new Error('not copied yet');
+        }, { timeout: 10_000, interval: 50 });
+        expect(writeText.mock.calls).toEqual([[SEPARATE.payment]]);
+      });
+    }
   });
 
   it('a coin whose content could not be checked, picked explicitly: the notice says so above Mint', async () => {

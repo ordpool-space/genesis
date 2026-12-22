@@ -71,7 +71,7 @@ import { CubesDataService } from '../services/cubes-data/cubes-data.service';
 import { cubeListQueryParams, CubeSort, toCubePage, toCubeSort } from '../services/cubes-data/cube-order';
 import { CubeSuggestionService } from '../services/cubes-data/cube-suggestion.service';
 import { allSidesFilled, pickSides, SIDE_KEYS, SideValues, suggestionMayReplace } from './suggestion-replaces';
-import { AssetLineText } from './asset-line-text';
+import { AssetLine } from './asset-line';
 import { CoinCard } from './coin-card';
 import { FundingDroppedSelection } from './funding-dropped-selection';
 import { FundingExpertRequired } from './funding-expert-required';
@@ -215,7 +215,7 @@ function scanForUtxo(
   templateUrl: './start.component.html',
   styleUrl: './start.component.scss',
   imports: [
-    AssetLineText,
+    AssetLine,
     InscriptionListItemComponent,
     CubePreviewComponent,
     CubePreviewTitleComponent,
@@ -465,6 +465,10 @@ export class StartComponent {
   protected readonly droppedSelection = computed(() => this.snap().droppedSelection);
   /** The reader picked a coin and the mint spends exactly that coin. */
   protected readonly pickHonoured = computed(() => this.selectedUtxo() !== null && this.droppedSelection() === null);
+  /** What to say when nothing covers (the case, the amount, the address), the SDK's; null otherwise. */
+  protected readonly insufficientFunds = computed(() => this.snap().insufficientFunds);
+  /** The address "Copy address" last put on the clipboard. */
+  protected readonly copiedAddress = signal<string | null>(null);
   /** Orchestrator error message + success result, off the snapshot. */
   protected readonly mintError = computed(() => this.snap().errorMessage);
   /** The same failure written for the person minting, when the SDK has one. */
@@ -582,9 +586,9 @@ export class StartComponent {
    * comfortable default; `asset-notice` = no clean coin covers, the
    * recommended coin's assets are NAMED and the wallet keeps a separate payment
    * address, so the mint proceeds behind a notice listing them;
-   * `expert-required` = no clean coin covers and one of three causes holds
-   * (`expertRequiredCause`): named assets on a one-address wallet, assets the
-   * scan could not name, or content unknown because the scan failed. The SDK
+   * `expert-required` = no clean coin covers and one of four causes holds
+   * (`expertRequiredCause`): named assets on a one-address wallet, more assets
+   * than anyone reads by name, assets the scan could not name, or content unknown because the scan failed. The SDK
    * then refuses to auto-spend and the UI surfaces the picker.
    */
   protected readonly fundingRecommendation = computed(() => this.snap().fundingRecommendation);
@@ -704,7 +708,8 @@ export class StartComponent {
    * assets the scan could not name says so. Null unless the mint is blocked.
    */
   protected readonly expertNoticeView = computed<FundingNoticeView | null>(() => {
-    if (this.fundingExpertCause() !== 'named-assets') return null;
+    const cause = this.fundingExpertCause();
+    if (cause !== 'named-assets' && cause !== 'many-assets') return null;
     const rec = this.fundingRecommendation().recommended;
     return fundingNoticeView(
       rec ? { bucket: rec.bucket, assets: rec.assets } : { bucket: 'failed' },
@@ -1617,6 +1622,16 @@ export class StartComponent {
     this.coinListOpen.set(true);
     queueMicrotask(() =>
       document.querySelector('[data-testid="mint-expert-details"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  }
+
+  /** Puts the address to send bitcoin to on the clipboard. It stands in the sentence too, so a browser that refuses leaves it to select. */
+  protected async copyPaymentAddress(address: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(address);
+      this.copiedAddress.set(address);
+    } catch (err) {
+      console.error('[cubes] the payment address could not be copied', err);
+    }
   }
 
   /** The reader ticks or unticks the checkbox of one request. */

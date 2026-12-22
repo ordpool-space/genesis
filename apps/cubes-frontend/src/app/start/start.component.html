@@ -214,26 +214,23 @@
         <p class="form-muted" data-testid="mint-loading-utxos">Checking your wallet…</p>
       }
 
-      @if (viableRows().length === 0 && mintState() === 'ready') {
-        <!-- Scanning first: the coins are read, what they carry is not. Saying
-             "send some BTC" there names a cause this wallet does not have, and
-             a reader who acts on it pays a transaction to fix nothing. -->
-        @if (fundingScanning()) {
-          <p class="form-muted" data-testid="mint-funding-scanning">
-            Checking what your coins carry…
+      <!-- Nothing covers: the SDK's sentence for this case, word for word (how
+           much to send and where), and the address to copy. While the coins are
+           still being read there is no such sentence: "send bitcoin" would name
+           a cause this wallet does not have, and a reader who acts on it pays a
+           transaction to fix nothing. -->
+      @if (insufficientFunds(); as shortfall) {
+        <div class="alert alert-warning form-notice" role="alert" data-testid="mint-insufficient-funds" [attr.data-kind]="shortfall.kind">
+          <p class="form-statement" data-testid="mint-insufficient-funds-message">{{ shortfall.userMessage }}</p>
+          <p>
+            <button type="button" class="form-link" data-testid="mint-copy-payment-address"
+                    (click)="copyPaymentAddress(shortfall.paymentAddress)">{{ copiedAddress() === shortfall.paymentAddress ? 'Copied' : 'Copy address' }}</button>
           </p>
-        } @else if (simulations().length === 0) {
-          <p class="form-muted" data-testid="mint-no-utxos">
-            Send some BTC to <code>{{ wallet.paymentAddress }}</code> to continue.
-          </p>
-        } @else {
-          <div class="alert alert-warning form-notice" data-testid="mint-insufficient-funds">
-            <p>
-              Your wallet doesn't have enough BTC at
-              <strong>{{ mintFormData().feeRate }}</strong>&nbsp;sat/vB. Add more BTC or lower the fee rate.
-            </p>
-          </div>
-        }
+        </div>
+      } @else if (viableRows().length === 0 && mintState() === 'ready' && fundingScanning()) {
+        <p class="form-muted" data-testid="mint-funding-scanning">
+          Checking what your coins carry…
+        </p>
       }
 
       <!-- Fee rate: the family selector (FORM-CONCEPT "Fee rate"). The
@@ -461,13 +458,7 @@
           @if (notice.assetLines.length > 0) {
           <ul class="form-notice-list" data-testid="mint-asset-notice-list">
             @for (line of notice.assetLines; track line.text) {
-              <li>
-                @if (line.href; as href) {
-                  <a [href]="href" target="_blank" rel="noopener" data-testid="mint-asset-notice-item" [attr.title]="line.title"><app-asset-line-text [line]="line" /></a>
-                } @else {
-                  <span data-testid="mint-asset-notice-item" [attr.title]="line.title"><app-asset-line-text [line]="line" /></span>
-                }
-              </li>
+              <li><app-asset-line [line]="line" testId="mint-asset-notice-item" /></li>
             }
           </ul>
           }

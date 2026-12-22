@@ -87,6 +87,7 @@ import { Transaction } from '@scure/btc-signer';
 
 import { environment } from '../../environments/environment';
 import { bitcoinNetwork, cat21Config } from '../shared/sdk-tokens';
+import { AssetLine } from './asset-line';
 import { AssetLineText } from './asset-line-text';
 import { FundingExpertRequired } from './funding-expert-required';
 import { SideImageProbeService } from './side-image-probe.service';
@@ -296,6 +297,8 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
     Input({ isSignal: true, alias: 'cause', required: true } as never)(FundingExpertRequired.prototype, 'cause');
     Input({ isSignal: true, alias: 'view', required: true } as never)(FundingExpertRequired.prototype, 'view');
     Input({ isSignal: true, alias: 'line', required: true } as never)(AssetLineText.prototype, 'line');
+    Input({ isSignal: true, alias: 'line', required: true } as never)(AssetLine.prototype, 'line');
+    Input({ isSignal: true, alias: 'testId', required: false } as never)(AssetLine.prototype, 'testId');
   });
 
   afterEach(() => {

@@ -65,7 +65,6 @@ import {
   LAST_CONNECTED_WALLET,
   Network,
   parseCatId,
-  RARE_SAT_MAX_RANGES,
   toScureNetwork,
   TxnOutput,
   UtxoContentScanner,
@@ -125,18 +124,18 @@ function inscribedOffLanding(coin: TxnOutput, inscriptionId: string): CapturedCo
   return builtCoinAnswers({ outpoint: outpoint(coin), value: coin.value, inscriptions: [{ id: inscriptionId, offset: OFF_LANDING }] });
 }
 
-/**
- * A coin whose sat ranges are too many for the rare-sat check to run, built
- * from the clean fixture so every other field stays what the classifier
- * expects. Above `RARE_SAT_MAX_RANGES` the rarity is UNKNOWN, never common, so
- * such a coin must not be auto-spent: a rare sat could be sitting on it.
- */
-function tooManyRangesFixture(count: number): OutputFixture {
+/** The first sat of block 2, an uncommon sat. */
+const BLOCK_2_FIRST_SAT = 10_000_000_000;
+
+/** The clean fixture with the given `sat_ranges`, or without any, from both ords. */
+function withSatRanges(ranges: ReadonlyArray<readonly [number, number]> | null): OutputFixture {
   const base = cleanOutputFixture();
-  const ranges = Array.from({ length: count }, (_, i): readonly [number, number] =>
-    [1_002_000_000_001 + i * 2, 1_002_000_000_002 + i * 2]);
-  return { ord: { ...base.ord, sat_ranges: ranges }, cat21Ord: { ...base.cat21Ord, sat_ranges: ranges } };
+  return { ord: { ...base.ord, sat_ranges: ranges }, cat21Ord: { ...base.cat21Ord, sat_ranges: ranges } } as OutputFixture;
 }
+
+/** `count` ranges of one common sat each. */
+const commonRanges = (count: number) => Array.from({ length: count }, (_, i): readonly [number, number] =>
+  [1_002_000_000_001 + i * 2, 1_002_000_000_002 + i * 2]);
 
 /** A Response the SDK's fetch helpers read: status plus a JSON body. */
 function json(body: unknown): Response {
@@ -425,33 +424,36 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
   });
 
   /**
-   * The seam for the SDK's rare-sat cap: the scan port cubes injects is the
-   * SDK's own `UtxoContentScanner`, so the cap decides what this page may
-   * auto-spend. Both ends are asserted, because only the pair shows the cap is
-   * what moved the answer and not something else about the fixture.
+   * The seam for the SDK's rare-sat check: the scan port cubes injects is the
+   * SDK's own `UtxoContentScanner`, so what it reads decides what this page
+   * may auto-spend. An answer without ranges is unknown, never common; any
+   * number of ranges is read to the last one.
    */
-  it('never auto-spends a coin whose rarity the scan could not check', async () => {
-    stubNetwork(SEPARATE.payment, {
-      small: tooManyRangesFixture(RARE_SAT_MAX_RANGES + 1),
-      big: tooManyRangesFixture(RARE_SAT_MAX_RANGES + 1),
-    });
+  it('never auto-spends a coin whose rarity the scan could not check: ord gave no sat ranges', async () => {
+    stubNetwork(SEPARATE.payment, { small: withSatRanges(null), big: withSatRanges(null) });
     const blocked = startComponent(SEPARATE);
     await settled(blocked);
     expect(blocked.fundingExpertCause()).toBe('unknown-content');
     expect(blocked.effectiveFundingUtxo()).toBeNull();
     expect(blocked.canMint()).toBe(false);
+  });
 
-    // One range fewer and the same coins are checked, found common, and spent.
-    TestBed.resetTestingModule();
-    vi.unstubAllGlobals();
-    stubNetwork(SEPARATE.payment, {
-      small: tooManyRangesFixture(RARE_SAT_MAX_RANGES),
-      big: tooManyRangesFixture(RARE_SAT_MAX_RANGES),
-    });
+  it('a coin of 5 000 sat ranges is checked to the end: common ones are spent, a rare sat in the last one is named', async () => {
+    stubNetwork(SEPARATE.payment, { small: withSatRanges(commonRanges(5_000)), big: withSatRanges(commonRanges(5_000)) });
     const spendable = startComponent(SEPARATE);
     await settled(spendable);
     expect(spendable.fundingRecommendation().status).toBe('auto');
     expect(spendable.effectiveFundingUtxo()).toMatchObject({ txid: SMALL.txid, vout: SMALL.vout });
+
+    // The same coins with one more range, which holds the only rare sat.
+    TestBed.resetTestingModule();
+    vi.unstubAllGlobals();
+    const rareAtTheEnd = withSatRanges([...commonRanges(5_000), [BLOCK_2_FIRST_SAT, BLOCK_2_FIRST_SAT + 1]]);
+    stubNetwork(SEPARATE.payment, { small: rareAtTheEnd, big: rareAtTheEnd });
+    const named = startComponent(SEPARATE);
+    await settled(named);
+    expect(named.fundingRecommendation().status).toBe('asset-notice');
+    expect(named.noticeView()?.assetLines.map((l) => l.text.replace(/\s+/g, ' '))).toEqual(['Uncommon sat from block 2']);
   });
 
   /**

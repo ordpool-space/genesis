@@ -418,6 +418,14 @@
   color: var(--bs-warning-text-emphasis);
 }
 
+// The list behind a counted line ("1,000 inscriptions"): it scrolls in place,
+// so an open list never pushes the button off the page.
+.asset-items {
+  display: block;
+  max-height: 12rem;
+  overflow-y: auto;
+}
+
 // The one box: amber, directly above the button. Its parts sit at the small gap.
 .form-notice {
   display: flex;
