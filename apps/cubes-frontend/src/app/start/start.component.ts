@@ -289,8 +289,8 @@ export class StartComponent {
   protected readonly mintRunning = computed(() => this.mintStep() !== 'idle');
   /**
    * The last mint failed before anything was sent, a request rejected in the
-   * wallet above all, so the next click cannot pay twice and Mint stays
-   * available. Once sending has begun, a failure does not unlock it.
+   * wallet above all, or a signed pair the browser could not store, so the
+   * next click cannot pay twice and Mint stays available. Once sending has begun, a failure does not unlock it.
    */
   private readonly stoppedBeforeSending = signal(false);
 
@@ -1573,7 +1573,7 @@ export class StartComponent {
       const result = await this.orch.mint((unsigned) => firstValueFrom(this.psbtPrompt(unsigned)));
       this.pastMints.record(result.commitTxId, result.revealTxId, sides);
     } catch (err) {
-      this.stoppedBeforeSending.set(this.mintStep() === 'wallet');
+      this.stoppedBeforeSending.set(this.mintStep() === 'wallet' || this.signedReveals.storingFailed());
       // The commit may be out and paid for while the reveal is not. Keep the
       // signed reveal and the sides it belongs to, so the reader can send that
       // exact reveal again instead of paying for a second commit.

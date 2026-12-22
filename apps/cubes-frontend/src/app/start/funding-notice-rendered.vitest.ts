@@ -1057,6 +1057,8 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           + 'Free up storage for this site or leave private browsing, then try again.');
         expect(posts).toEqual(['/txs/test']);
         expect(asksBeforeUnload()).toBe(false);
+        // The sentence says "try again", so Mint has to take another click.
+        expect(mintButton(el)?.disabled).toBe(false);
       });
 
       it('while the pair is being sent the browser asks before the page goes, and not before or after', async () => {
