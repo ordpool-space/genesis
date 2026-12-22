@@ -74,6 +74,7 @@ import {
   CapturedCoinAnswers,
   cleanOutputFixture,
   notIndexedOutputFixture,
+  OUTSPEND_ANSWERS,
   OutputFixture,
   routesForCoinAnswers,
 } from 'ordpool-sdk/testing';
@@ -123,7 +124,7 @@ function json(body: unknown): Response {
  * gone. Anything else is a request this spec did not expect and fails loudly.
  */
 function stubNetwork(payment: string, wallet: { coins: TxnOutput[] }, outputs: Record<string, OutputFixture | CapturedCoinAnswers>): void {
-  const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl };
+  const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl, esploraApiUrl: `${environment.mempoolApiUrl}/api` };
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     // A built coin also answers each of its assets' `/inscription` lookups, as it stands at the time of the request.
@@ -137,6 +138,7 @@ function stubNetwork(payment: string, wallet: { coins: TxnOutput[] }, outputs: R
     for (const [op, output] of Object.entries(outputs)) {
       if (url === `${environment.ordApiUrl}/output/${op}`) return json(output.ord);
       if (url === `${environment.cat21OrdApiUrl}/output/${op}`) return json(output.cat21Ord);
+      if (url === `${environment.mempoolApiUrl}/api/tx/${op.replace(':', '/outspend/')}`) return json(OUTSPEND_ANSWERS.unspent);
     }
     throw new Error(`unexpected request in spec: ${url}`);
   }));

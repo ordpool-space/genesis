@@ -86,6 +86,7 @@ import {
   inscribedAt0CoinAnswers,
   builtCoinAnswers,
   notIndexedOutputFixture,
+  OUTSPEND_ANSWERS,
   OutputFixture,
   rareSatOutputFixture,
   routesForCoinAnswers,
@@ -166,6 +167,7 @@ function stubNetwork(
     for (const [op, answer] of Object.entries(byOutpoint)) {
       if (url === `${environment.ordApiUrl}/output/${op}`) return json(answer.ord);
       if (url === `${environment.cat21OrdApiUrl}/output/${op}`) return json(answer.cat21Ord);
+      if (url === `${environment.mempoolApiUrl}/api/tx/${op.replace(':', '/outspend/')}`) return json(OUTSPEND_ANSWERS.unspent);
     }
     // ord's `/rune/<name>` answer (captured, ordpool-sdk), for the etching a rune line links to.
     if (url.startsWith(`${environment.ordApiUrl}/rune/`)) {
@@ -207,7 +209,7 @@ function builtCoin(assets: Pick<Parameters<typeof builtCoinAnswers>[0], 'inscrip
 /** `stubNetwork` for `COIN` alone; a built coin also answers its assets' `/inscription` lookups. */
 function stubCoin(payment: string, content: OutputFixture | CapturedCoinAnswers): void {
   if (!('ordInscriptions' in content)) return stubNetwork(payment, content);
-  const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl };
+  const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl, esploraApiUrl: `${environment.mempoolApiUrl}/api` };
   stubNetwork(payment, content as unknown as OutputFixture, [COIN], routesForCoinAnswers(content, urls));
 }
 
@@ -666,7 +668,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
     const built = coins.map(([coin, digit]) => builtCoinAnswers({
       outpoint: outpoint(coin), value: coin.value, inscriptions: [{ id: `${digit.repeat(64)}i0`, offset: OFF_LANDING }],
     }));
-    const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl };
+    const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl, esploraApiUrl: `${environment.mempoolApiUrl}/api` };
     stubNetwork(
       ONE_ADDRESS.payment,
       Object.fromEntries(built.map((b) => [b.outpoint, b as unknown as OutputFixture])),
@@ -772,7 +774,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
    * position.
    */
   describe('confirmations and landing info, read from the DOM', () => {
-    const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl };
+    const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl, esploraApiUrl: `${environment.mempoolApiUrl}/api` };
 
     /** The captured coin as the wallet's only coin, served with both ords' answers. */
     function stubCapturedCoin(payment: string, answers: CapturedCoinAnswers): void {
@@ -912,11 +914,25 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       expect(mintButton(el)?.disabled).toBe(true);
     });
 
+    for (const [where, outspend] of [['the mempool', OUTSPEND_ANSWERS.mempool], ['a block', OUTSPEND_ANSWERS.block]] as const) {
+      it(`a picked coin that is already spent in ${where}: the SDK's sentence as the reason, no box, Mint disabled`, async () => {
+        const coin = builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: OFF_LANDING }] });
+        stubNetwork(ONE_ADDRESS.payment, coin as unknown as OutputFixture, [COIN], routesForCoinAnswers({ ...coin, outspend }, urls));
+        const el = await renderedCheckout(ONE_ADDRESS);
+        await pickOnlyCoin(el, 'mint-refusal');
+
+        expect(lineText(el.querySelector('[data-testid="mint-refusal"]') ?? el)).toBe('This coin has already been spent, so it is not used.');
+        expect(el.querySelector('[data-testid="mint-consents"]')).toBeNull();
+        expect(checkboxes(el)).toEqual([]);
+        expect(mintButton(el)?.disabled).toBe(true);
+      });
+    }
+
     it('the scan names an inscription, ord cannot say on which sat: the SDK\'s intro and statement, one unticked box, Mint disabled', async () => {
       // The scan reads the coin's `/output` and names the inscription; by the
       // read of the sat the new inscription goes onto, ord no longer answers.
       const coin = builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: OFF_LANDING }] });
-      const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl };
+      const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl, esploraApiUrl: `${environment.mempoolApiUrl}/api` };
       stubNetwork(SEPARATE.payment, coin as unknown as OutputFixture, [COIN], routesForCoinAnswers(coin, urls), [`${environment.ordApiUrl}/output/${outpoint(COIN)}`]);
       const el = await renderedCheckout(SEPARATE);
       await vi.waitFor(() => {

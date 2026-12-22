@@ -77,6 +77,7 @@ import {
   CapturedCoinAnswers,
   cleanOutputFixture,
   notIndexedOutputFixture,
+  OUTSPEND_ANSWERS,
   OutputFixture,
   routesForCoinAnswers,
 } from 'ordpool-sdk/testing';
@@ -142,7 +143,7 @@ function json(body: unknown): Response {
 function stubNetwork(payment: string, output: OutputFixture | CapturedCoinAnswers): void {
   // A built coin also answers each of its assets' `/inscription` lookups.
   const routes = 'ordInscriptions' in output
-    ? routesForCoinAnswers(output, { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl })
+    ? routesForCoinAnswers(output, { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl, esploraApiUrl: `${environment.mempoolApiUrl}/api` })
     : {};
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -151,6 +152,7 @@ function stubNetwork(payment: string, output: OutputFixture | CapturedCoinAnswer
     if (url === `${environment.mempoolApiUrl}/api/v1/fees/precise`) return json(preciseFeesFixture());
     if (url === `${environment.ordApiUrl}/output/${COIN_OUTPOINT}`) return json(output.ord);
     if (url === `${environment.cat21OrdApiUrl}/output/${COIN_OUTPOINT}`) return json(output.cat21Ord);
+    if (url === `${environment.mempoolApiUrl}/api/tx/${COIN.txid}/outspend/${COIN.vout}`) return json(OUTSPEND_ANSWERS.unspent);
     throw new Error(`unexpected request in spec: ${url}`);
   }));
 }

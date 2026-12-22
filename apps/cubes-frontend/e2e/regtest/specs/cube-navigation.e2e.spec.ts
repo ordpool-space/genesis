@@ -111,7 +111,8 @@ async function mintCube(
   n: number,
 ): Promise<string> {
   const scanner = new UtxoContentScanner({
-    mempoolApiUrl: urls.electrs,
+    // The app's own origin: its proxy serves electrs under /api, the form the scanner reads.
+    mempoolApiUrl: urls.app,
     cat21ApiUrl: urls.electrs,
     ordApiUrl: urls.ordStock,
     cat21OrdApiUrl: urls.ord,

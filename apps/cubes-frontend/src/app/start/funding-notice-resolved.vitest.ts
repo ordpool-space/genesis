@@ -77,6 +77,7 @@ import {
   CapturedCoinAnswers,
   runeOutputFixture,
   cleanOutputFixture,
+  OUTSPEND_ANSWERS,
   OutputFixture,
   routesForCoinAnswers,
   runeAnswerFixture,
@@ -176,13 +177,16 @@ function stubNetwork(
     // A built coin also answers each of its assets' `/inscription` lookups.
     for (const fixture of [content.small, content.big]) {
       if (!('ordInscriptions' in fixture)) continue;
-      const routes = routesForCoinAnswers(fixture, { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl });
+      const routes = routesForCoinAnswers(fixture, { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl, esploraApiUrl: `${environment.mempoolApiUrl}/api` });
       if (url in routes) return json(routes[url]);
     }
     if (url === `${environment.ordApiUrl}/output/${outpoint(SMALL)}`) return json(content.small.ord);
     if (url === `${environment.cat21OrdApiUrl}/output/${outpoint(SMALL)}`) return json(content.small.cat21Ord);
     if (url === `${environment.ordApiUrl}/output/${outpoint(BIG)}`) return json(content.big.ord);
     if (url === `${environment.cat21OrdApiUrl}/output/${outpoint(BIG)}`) return json(content.big.cat21Ord);
+    for (const coin of [SMALL, BIG]) {
+      if (url === `${environment.mempoolApiUrl}/api/tx/${coin.txid}/outspend/${coin.vout}`) return json(OUTSPEND_ANSWERS.unspent);
+    }
     // ord's `/rune/<name>` answer (captured, ordpool-sdk), for the etching a rune line links to.
     if (url.startsWith(`${environment.ordApiUrl}/rune/`)) {
       return json(runeAnswerFixture(decodeURIComponent(url.slice(`${environment.ordApiUrl}/rune/`.length))));
