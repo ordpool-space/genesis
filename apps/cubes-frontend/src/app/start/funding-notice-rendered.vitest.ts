@@ -1133,6 +1133,27 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       });
     });
 
+    for (const [layout, wallet] of [['a separate payment address', SEPARATE], ['one address for everything', ONE_ADDRESS]] as const) {
+      for (const [many, count] of [['one inscription', 1], ['twelve inscriptions', 12]] as const) {
+        it(`${layout}, a picked coin with ${many} for the miner, its box not ticked yet: nothing asks for a pick any more`, async () => {
+          const lost = Array.from({ length: count }, (_, i) => ({ id: `${(i + 1).toString(16).padStart(64, '0')}i0`, offset: COIN.value - 100 + i }));
+          stubCoin(wallet.payment, builtCoin({ inscriptions: lost }));
+          const el = await renderedCheckout(wallet);
+          const asksForAPick = () => ['mint-expert-required', 'mint-expert-list-line'].filter((id) => el.querySelector(`[data-testid="${id}"]`));
+          // One named asset on a separate payment address is used without a pick; everything else asks for one first.
+          expect(asksForAPick()).toEqual(wallet === SEPARATE && count === 1 ? [] : ['mint-expert-required', 'mint-expert-list-line']);
+          el.querySelector<HTMLButtonElement>('[data-testid="mint-consent-choose"], [data-testid="mint-change-coin"]')?.click();
+          TestBed.tick();
+          await pickOnlyCoin(el, 'mint-consents');
+
+          expect(checkboxes(el).map((b) => b.checked)).toEqual([false]);
+          expect(asksForAPick()).toEqual([]);
+          expect(el.querySelector<HTMLInputElement>('[data-testid="mint-expert-pick-0"]')?.checked).toBe(true);
+          expect(mintButton(el)?.disabled).toBe(true);
+        });
+      }
+    }
+
     it('a separate payment address, an inscription on the first sat: the same info line, without a pick', async () => {
       stubCapturedCoin(SEPARATE.payment, inscribedAt0CoinAnswers());
       const el = await renderedCheckout(SEPARATE, 'off', 1);
