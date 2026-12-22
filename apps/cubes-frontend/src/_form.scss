@@ -577,3 +577,72 @@ app-sentence-counts {
     opacity: 0.75;
   }
 }
+
+// The window that takes a payment to the reader's own wallet and back: two
+// numbered steps, each with its number in a box left of its content.
+.psbt-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-gap);
+  margin: 0;
+  list-style: none;
+  counter-reset: psbt-step;
+
+  > li {
+    position: relative;
+    padding-left: 2.8rem;
+    counter-increment: psbt-step;
+
+    &::before {
+      content: counter(psbt-step);
+      position: absolute;
+      left: 0;
+      top: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 2rem;
+      height: 2rem;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      font-weight: 700;
+    }
+  }
+
+  h5,
+  p {
+    margin: 0;
+    font-size: var(--form-text-small);
+  }
+
+  h5 {
+    font-size: 1.15rem;
+    line-height: 2rem;
+  }
+
+  p:focus {
+    outline: none;
+  }
+
+  // A margin, not a gap: an empty live region takes no room and stays
+  // rendered, so a screen reader announces what appears in it.
+  > li > * + *:not(div:empty) {
+    margin-top: var(--form-gap-sm);
+  }
+}
+
+// The quiet buttons read as buttons to press: Bootstrap's grey looks locked here.
+.psbt-window .btn-outline-secondary {
+  --bs-btn-color: var(--bs-body-color);
+}
+
+.psbt-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--form-gap-sm);
+}
+
+.psbt-by-hand {
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-gap-sm);
+}

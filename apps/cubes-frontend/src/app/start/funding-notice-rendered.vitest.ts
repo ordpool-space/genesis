@@ -1239,7 +1239,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(closers(el)).toEqual([false, false, false, false]);
       });
 
-      it('the watch-only window warns not to broadcast in the own wallet, above the PSBT to export', async () => {
+      it('the watch-only window exports in step 1, warns there not to broadcast in the own wallet, and takes the signed PSBT in step 2', async () => {
         const { el, reject } = await mintAsked();
         const template = (rendered!.component as unknown as { psbtSignTemplate(): TemplateRef<unknown> }).psbtSignTemplate();
         const view = template.createEmbeddedView({});
@@ -1249,10 +1249,65 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const warning = host.querySelector('[data-testid="watch-only-sign-only"]')!;
         expect(lineText(warning)).toBe('Only sign it in your wallet, do not broadcast it there. This page sends it together with '
           + 'the second transaction, and without that one your inscription is lost.');
-        expect(before(warning, host.querySelector('[data-testid="watch-only-unsigned-psbt"]')!)).toBe(true);
+        const steps = [...host.querySelectorAll('.psbt-steps > li')];
+        expect(steps.map((step) => lineText(step.querySelector('h5')!))).toEqual(['Sign the transaction in your wallet', 'Bring the signed PSBT back']);
+        const ids = (step: Element) => [...step.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid'));
+        expect(steps.map(ids)).toEqual([
+          ['watch-only-download', 'watch-only-copy', 'watch-only-sign-only'],
+          ['watch-only-file', 'watch-only-upload', 'watch-only-signed-psbt'],
+        ]);
         view.destroy();
         reject();
         await vi.waitFor(() => { expect(told(el)).toBeNull(); });
+      });
+
+      it('copies the unsigned PSBT, and shows it to copy by hand when the browser refuses or has no clipboard', async () => {
+        const { unsigned, reject, el } = await mintAsked();
+        const page = rendered!.component as unknown as { psbtSignTemplate(): TemplateRef<unknown>; copyUnsignedPsbt(): Promise<void>; psbtCopyFailed(): boolean };
+        const view = page.psbtSignTemplate().createEmbeddedView({});
+        view.detectChanges();
+        const host = document.createElement('div');
+        host.append(...view.rootNodes as Node[]);
+        const find = <T extends HTMLElement>(id: string) => host.querySelector<T>(`[data-testid="${id}"]`);
+        const shown = () => { view.detectChanges(); const note = find('watch-only-copy-failed'); return [note && lineText(note), find<HTMLTextAreaElement>('watch-only-unsigned-psbt')?.value]; };
+        const byHand = ['Copying did not work. Select the text here and copy it yourself.', unsigned()];
+        const own = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+        const clipboard = (value: unknown) => Object.defineProperty(navigator, 'clipboard', { value, configurable: true });
+        try {
+          const writeText = vi.fn(async (_text: string) => undefined);
+          clipboard({ writeText });
+          find('watch-only-copy')!.click();
+          await vi.waitFor(() => { expect(writeText).toHaveBeenCalledExactlyOnceWith(unsigned()); });
+          expect(shown()).toEqual([null, undefined]);
+
+          clipboard({ writeText: async () => { throw new DOMException('denied', 'NotAllowedError'); } });
+          find('watch-only-copy')!.click();
+          await vi.waitFor(() => { expect(shown()).toEqual(byHand); });
+
+          clipboard({ writeText });
+          find('watch-only-copy')!.click();
+          await vi.waitFor(() => { expect(shown()).toEqual([null, undefined]); });
+
+          clipboard(undefined);
+          find('watch-only-copy')!.click();
+          await vi.waitFor(() => { expect(shown()).toEqual(byHand); });
+
+          // Refused only after the window was closed: the next one opens without the note.
+          clipboard({ writeText });
+          await page.copyUnsignedPsbt();
+          let refuse!: (e: Error) => void;
+          clipboard({ writeText: () => new Promise((_, no) => { refuse = no; }) });
+          const late = page.copyUnsignedPsbt();
+          view.destroy();
+          reject();
+          await vi.waitFor(() => { expect(told(el)).toBeNull(); });
+          refuse(new Error('denied'));
+          await late;
+          expect(page.psbtCopyFailed()).toBe(false);
+        } finally {
+          if (own) Object.defineProperty(navigator, 'clipboard', own);
+          else delete (navigator as { clipboard?: unknown }).clipboard;
+        }
       });
 
       it('takes the signed PSBT as a file, binary or text, shows it in the field, and says when it is none or not signed', async () => {
@@ -1281,7 +1336,11 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const signed = tx.toPSBT();
         const text = base64.encode(signed);
 
+        // The orange button is the next step: the download until a signed PSBT is back.
+        const next = () => [...host.querySelectorAll('.btn-primary')].filter((b) => !(b as HTMLButtonElement).disabled).map((b) => b.getAttribute('data-testid'));
+        expect(next()).toEqual(['watch-only-download']);
         await upload(signed, () => { expect(field()).toBe(text); });
+        expect(next()).toEqual(['watch-only-submit']);
         expect(problem()).toBeNull();
         expect(send().disabled).toBe(false);
 

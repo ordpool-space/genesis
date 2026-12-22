@@ -821,71 +821,79 @@
     <h4 class="modal-title" id="watch-only-sign-title">Sign in your own wallet</h4>
     <button type="button" class="btn-close" aria-label="Close" (click)="cancelSignedPsbt()"></button>
   </div>
-  <div class="modal-body">
-    <p class="small text-muted mb-3" ngbAutofocus tabindex="-1" style="outline: none">
-      Nothing is signed in your browser. Download or copy this unsigned PSBT, open it in
-      your wallet (Sparrow, Electrum, Coldcard, Ledger, Trezor, …), sign it, then upload or
-      paste the signed PSBT here. We finalize and broadcast it.
-    </p>
-    <!-- Wallets offer to broadcast right after signing. The payment alone
-         creates no cube, and this page would not learn that it went out. -->
-    <p class="alert alert-warning form-notice mb-3" data-testid="watch-only-sign-only">
-      Only sign it in your wallet, do not broadcast it there. This page sends it together with the
-      second transaction, and without that one your inscription is lost.
-    </p>
-
-    @if (psbtUnsigned(); as unsigned) {
-      <label class="form-label small fw-bold mb-1" for="watch-only-unsigned">Unsigned PSBT</label>
-      <textarea id="watch-only-unsigned"
-                class="form-control form-control-sm mb-2 font-monospace"
-                rows="3"
-                readonly
-                data-testid="watch-only-unsigned-psbt">{{ unsigned.base64 }}</textarea>
-      <div class="d-flex gap-2 mb-3">
-        <button type="button" class="btn btn-sm btn-outline-secondary"
-                data-testid="watch-only-copy"
-                (click)="copyUnsignedPsbt()">Copy</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary"
+  <ol class="modal-body psbt-steps">
+    <li>
+      <h5>Sign the transaction in your wallet</h5>
+      <p ngbAutofocus tabindex="-1">
+        Download the unsigned PSBT and open it in Sparrow, Electrum, Coldcard, Ledger, Trezor or another wallet.
+      </p>
+      <div class="psbt-buttons">
+        <button type="button" class="btn btn-sm"
+                [class.btn-primary]="!psbtSignedInput()" [class.btn-outline-secondary]="psbtSignedInput()"
                 data-testid="watch-only-download"
                 (click)="downloadUnsignedPsbt()">Download .psbt</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary"
+                data-testid="watch-only-copy"
+                (click)="copyUnsignedPsbt()">Copy as text</button>
       </div>
-    }
-
-    <label class="form-label small fw-bold mb-1" for="watch-only-signed">Signed PSBT</label>
-    <textarea id="watch-only-signed"
-              class="form-control form-control-sm font-monospace"
-              rows="3"
-              autocomplete="off" autocapitalize="off" spellcheck="false"
-              placeholder="Paste the signed PSBT (base64 or hex)…"
-              data-testid="watch-only-signed-psbt"
-              [value]="psbtSignedInput()"
-              (input)="setSignedPsbtInput(signedField.value)"
-              #signedField></textarea>
-    <!-- No accept filter: wallets save signed PSBTs as .psbt, .txt or without an ending. -->
-    <input type="file" hidden data-testid="watch-only-file" (change)="loadSignedPsbtFile(signedFile)" #signedFile>
-    <button type="button" class="btn btn-sm btn-outline-secondary mt-2"
-            data-testid="watch-only-upload"
-            (click)="signedFile.click()">Upload .psbt</button>
-    <div aria-live="polite">
-      @if (psbtFileUnusable()) {
-        <p class="alert alert-warning form-notice mt-3" data-testid="watch-only-problem">
-          This file is not a PSBT. Choose the file your wallet saved after signing.
-        </p>
-      } @else if (psbtProblem() === 'not-a-psbt') {
-        <p class="alert alert-warning form-notice mt-3" data-testid="watch-only-problem">
-          This is not a PSBT. Paste the signed PSBT as base64 or hex, or upload the file.
-        </p>
-      } @else if (psbtProblem() === 'different-transaction') {
-        <p class="alert alert-warning form-notice mt-3" data-testid="watch-only-problem">
-          This is a different transaction than the one you exported. Upload or paste the one you just signed.
-        </p>
-      } @else if (psbtProblem() === 'unsigned') {
-        <p class="alert alert-warning form-notice mt-3" data-testid="watch-only-problem">
-          This PSBT is not signed yet. Sign it in your wallet, then upload or paste the signed one.
-        </p>
-      }
-    </div>
-  </div>
+      <div class="psbt-by-hand" aria-live="polite">
+        @if (psbtCopyFailed() && psbtUnsigned(); as unsigned) {
+          <p class="alert alert-warning form-notice" data-testid="watch-only-copy-failed">
+            Copying did not work. Select the text here and copy it yourself.
+          </p>
+          <textarea class="form-control form-control-sm font-monospace"
+                    rows="3"
+                    readonly
+                    aria-label="Unsigned PSBT"
+                    data-testid="watch-only-unsigned-psbt">{{ unsigned.base64 }}</textarea>
+        }
+      </div>
+      <!-- Wallets offer to broadcast right after signing. The payment alone
+           creates no cube, and this page would not learn that it went out. -->
+      <p class="alert alert-warning form-notice" data-testid="watch-only-sign-only">
+        Only sign it in your wallet, do not broadcast it there. This page sends it together with the
+        second transaction, and without that one your inscription is lost.
+      </p>
+    </li>
+    <li>
+      <h5>Bring the signed PSBT back</h5>
+      <!-- No accept filter: wallets save signed PSBTs as .psbt, .txt or without an ending. -->
+      <input type="file" hidden data-testid="watch-only-file" (change)="loadSignedPsbtFile(signedFile)" #signedFile>
+      <div class="psbt-buttons">
+        <button type="button" class="btn btn-sm btn-outline-secondary"
+                data-testid="watch-only-upload"
+                (click)="signedFile.click()">Upload .psbt</button>
+      </div>
+      <textarea class="form-control form-control-sm font-monospace"
+                rows="3"
+                autocomplete="off" autocapitalize="off" spellcheck="false"
+                aria-label="Signed PSBT"
+                placeholder="or paste it here (base64 or hex)"
+                data-testid="watch-only-signed-psbt"
+                [value]="psbtSignedInput()"
+                (input)="setSignedPsbtInput(signedField.value)"
+                #signedField></textarea>
+      <div aria-live="polite">
+        @if (psbtFileUnusable()) {
+          <p class="alert alert-warning form-notice" data-testid="watch-only-problem">
+            This file is not a PSBT. Choose the file your wallet saved after signing.
+          </p>
+        } @else if (psbtProblem() === 'not-a-psbt') {
+          <p class="alert alert-warning form-notice" data-testid="watch-only-problem">
+            This is not a PSBT. Paste the signed PSBT as base64 or hex, or upload the file.
+          </p>
+        } @else if (psbtProblem() === 'different-transaction') {
+          <p class="alert alert-warning form-notice" data-testid="watch-only-problem">
+            This is a different transaction than the one you exported. Upload or paste the one you just signed.
+          </p>
+        } @else if (psbtProblem() === 'unsigned') {
+          <p class="alert alert-warning form-notice" data-testid="watch-only-problem">
+            This PSBT is not signed yet. Sign it in your wallet, then upload or paste the signed one.
+          </p>
+        }
+      </div>
+    </li>
+  </ol>
   <div class="modal-footer">
     <button type="button" class="btn btn-sm btn-outline-secondary" (click)="cancelSignedPsbt()">Cancel</button>
     <button type="button" class="btn btn-sm btn-primary"

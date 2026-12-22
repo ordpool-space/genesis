@@ -5,7 +5,7 @@
  *         per-run xpub account (makeWatchOnlyTestAccount, ordpool-sdk) signed offline
  * Faked:  nothing in the round trip; in the reload tests, before the reload, the two answers
  *         that keep the pair off the network (the package submit and the single sends)
- * Proves: the watch-only path (paste xpub, export the unsigned PSBT, paste it back signed)
+ * Proves: the watch-only path (paste xpub, download the unsigned PSBT, upload it back signed)
  *         confirms a cube whose ord-indexed body equals getCubeHtml() for the typed sides,
  *         parses back to the typed side ids and the typed title, pays the tip once, and the
  *         mint preview paints dark; with only the commit on the network and the page reloaded, the
@@ -32,6 +32,7 @@ import {
 import {
   connectWatchOnly,
   CUBES_URL,
+  downloadUnsignedPsbt,
   expectMintSuccess,
   fillCubeSides,
   expectedRegtestCubeHtml,
@@ -74,7 +75,7 @@ import {
  *      the same address the coin was sent to.
  *   4. Fill the six sides, open the drawer, click the confirm button.
  *   5. The watch-only modal carries the commit's unsigned PSBT out. Sign it
- *      offline, paste it back, submit.
+ *      offline, upload the signed file, submit.
  *   6. Read the commit and reveal txids off the success panel, mine both.
  *   7. Fetch the inscription from stock ord and byte-compare the content
  *      against the exact bytes the preview said it would inscribe.
@@ -269,17 +270,17 @@ test('watchonly: mint a cube by pasting an xpub → sign the PSBT offline → pa
   await mintBtn.click();
 
   // ─── Step 5: the PSBT goes out, gets signed offline, comes back ─
-  const unsignedBox = cubes.locator('[data-testid="watch-only-unsigned-psbt"]');
-  await expect(unsignedBox).toBeVisible();
-  const unsignedPsbt = (await unsignedBox.inputValue()).trim();
-  expect(unsignedPsbt.length).toBeGreaterThan(0);
+  const unsignedPsbt = await downloadUnsignedPsbt(cubes);
 
   // The offline wallet's half: parse, sign input 0 key-path, re-serialise.
   // None of it is the app's code, which is the whole point of the path.
   const signedPsbt = offline.signExportedPsbt(unsignedPsbt);
   expect(signedPsbt).not.toBe(unsignedPsbt);
 
-  await cubes.locator('[data-testid="watch-only-signed-psbt"]').fill(signedPsbt);
+  const choosing = cubes.waitForEvent('filechooser');
+  await cubes.getByTestId('watch-only-upload').click();
+  await (await choosing).setFiles({ name: 'signed.psbt', mimeType: 'application/octet-stream', buffer: Buffer.from(signedPsbt, 'base64') });
+  await expect(cubes.getByTestId('watch-only-signed-psbt')).toHaveValue(signedPsbt);
   await cubes.locator('[data-testid="watch-only-submit"]').click();
 
   // ─── Step 6: the mint resumes and broadcasts ───────────────────
@@ -402,9 +403,7 @@ async function mintHeldBack(onPackage: (commitHex: string) => void) {
 
   await expect(page.getByTestId('mint-btn')).toBeEnabled();
   await page.getByTestId('mint-btn').click();
-  const unsigned = page.getByTestId('watch-only-unsigned-psbt');
-  await expect(unsigned).toBeVisible();
-  await page.getByTestId('watch-only-signed-psbt').fill(account.signExportedPsbt((await unsigned.inputValue()).trim()));
+  await page.getByTestId('watch-only-signed-psbt').fill(account.signExportedPsbt(await downloadUnsignedPsbt(page)));
   await page.getByTestId('watch-only-submit').click();
   await expect(page.getByTestId('mint-reveal-resend')).toBeVisible();
   const [commitTxId, revealTxId] = pair.map((raw) => (JSON.parse(rpc('decoderawtransaction', raw)) as { txid: string }).txid);

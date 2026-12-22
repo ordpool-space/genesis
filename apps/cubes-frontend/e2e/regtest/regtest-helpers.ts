@@ -554,3 +554,12 @@ export function parseRegtestCube(onChainHtml: string): ReturnType<typeof parseCu
   }
   return parseCube(onChainHtml.replace(regtestInscriptions.cubeRenderer, MAINNET_CUBE_RENDERER_ID));
 }
+
+/** Downloads the unsigned PSBT the watch-only window offers and returns the file's bytes as base64. */
+export async function downloadUnsignedPsbt(page: Page): Promise<string> {
+  const downloading = page.waitForEvent('download');
+  await page.getByTestId('watch-only-download').click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('cube-inscribe-unsigned.psbt');
+  return fs.readFileSync(await download.path()).toString('base64');
+}

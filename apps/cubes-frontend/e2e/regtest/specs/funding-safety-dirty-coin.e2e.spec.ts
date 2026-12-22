@@ -14,6 +14,7 @@ import * as fs from 'node:fs';
 import { randomBytes } from '@noble/hashes/utils';
 
 import {
+  downloadUnsignedPsbt,
   connectWatchOnly,
   CUBES_URL,
   expectMintSuccess,
@@ -245,9 +246,7 @@ for (const asset of ASSETS) {
     await expect(mintBtn).toBeEnabled();
     await mintBtn.click();
 
-    const unsignedBox = page.locator('[data-testid="watch-only-unsigned-psbt"]');
-    await expect(unsignedBox).toBeVisible();
-    const unsignedPsbt = (await unsignedBox.inputValue()).trim();
+    const unsignedPsbt = await downloadUnsignedPsbt(page);
 
     await page.locator('[data-testid="watch-only-signed-psbt"]').fill(account.signExportedPsbt(unsignedPsbt));
     await page.locator('[data-testid="watch-only-submit"]').click();

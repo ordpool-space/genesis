@@ -950,6 +950,8 @@ export class StartComponent {
   /** The field holds the signed version of the exported PSBT, and no complaint about a chosen file stands. */
   protected readonly psbtReady = computed(() =>
     this.psbtSignedInput().trim() !== '' && !this.psbtFileUnusable() && this.psbtProblem() === null);
+  /** The browser refused the clipboard, so the window shows the unsigned PSBT to copy by hand. */
+  protected readonly psbtCopyFailed = signal(false);
   private psbtModalRef: NgbModalRef | undefined;
   private readonly psbtSignTemplate = viewChild.required<TemplateRef<unknown>>('psbtSignModal');
 
@@ -1451,12 +1453,14 @@ export class StartComponent {
    */
   private readonly psbtPrompt = (unsigned: { base64: string; hex: string }): Observable<string> => {
     this.psbtUnsigned.set(unsigned);
+    this.psbtCopyFailed.set(false);
     this.setSignedPsbtInput('');
     const ref = this.modalService.open(this.psbtSignTemplate(), {
       centered: true,
       backdrop: 'static',
       keyboard: false,
       ariaLabelledBy: 'watch-only-sign-title',
+      windowClass: 'psbt-window',
     });
     this.psbtModalRef = ref;
     // bridgeSignedPsbt maps the modal result → trimmed signed PSBT, or a
@@ -1499,10 +1503,14 @@ export class StartComponent {
     else this.setSignedPsbtInput(text);
   }
 
-  copyUnsignedPsbt() {
+  async copyUnsignedPsbt() {
     const unsigned = this.psbtUnsigned();
-    if (!unsigned || typeof navigator === 'undefined' || !navigator.clipboard) return;
-    navigator.clipboard.writeText(unsigned.base64).catch(() => {/* ignore */});
+    if (!unsigned) return;
+    // Outside a secure context the browser offers no clipboard at all.
+    const copied = await (navigator.clipboard?.writeText(unsigned.base64) ?? Promise.reject(new Error('no clipboard')))
+      .then(() => true, () => false);
+    // The window was closed, or belongs to another mint by now.
+    if (this.psbtUnsigned() === unsigned) this.psbtCopyFailed.set(!copied);
   }
 
   downloadUnsignedPsbt() {
