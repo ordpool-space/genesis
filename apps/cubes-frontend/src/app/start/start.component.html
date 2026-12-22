@@ -608,7 +608,7 @@
              request, and what is signed is on its way. -->
         @if (mintRunning()) {
           <p class="form-small" role="status" data-testid="mint-running">
-            @if (mintStep() === 'sending') { Sending your cube. } @else { Waiting for your wallet. To cancel, reject the request in your wallet. }
+            @if (mintStep() === 'sending') { Signed. Sending now, please wait. } @else { Waiting for your wallet. To cancel, reject the request in your wallet. }
           </p>
         }
         <!-- The wallet has not answered for a while: the SDK's sentence says how

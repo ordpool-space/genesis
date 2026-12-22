@@ -1218,7 +1218,8 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         tx.sign(dummy.dummyPrivateKey);
         sign(base64.encode(tx.toPSBT()));
         await vi.waitFor(() => { expect(sends).toHaveLength(1); });
-        expect(told(el)).toBe('Sending your cube.');
+        expect(told(el)).toBe('Signed. Sending now, please wait.');
+        expect(lineText(mintButton(el)!)).toBe('Sending…');
         expect(closers(el)).toEqual([true, true, true, true]);
 
         // A failure from here on opens the ways out again, never a second payment.
