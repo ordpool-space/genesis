@@ -56,6 +56,7 @@ import {
   singleAddressCaveat,
   usesSingleAddress,
   validateInscribeOperation,
+  walletWaiting$,
 } from 'ordpool-sdk';
 import { catchError, debounceTime, finalize, firstValueFrom, Observable, of } from 'rxjs';
 
@@ -280,6 +281,14 @@ export class StartComponent {
     + 'Free up storage for this site or leave private browsing, then try again.';
 
   /**
+   * Where a running mint stands: the wallet is asked, or the signed pair is
+   * being sent. The page cannot take back an open wallet request, so until the
+   * mint has settled nothing here closes the checkout or leaves the page.
+   */
+  protected readonly mintStep = signal<'idle' | 'wallet' | 'sending'>('idle');
+  protected readonly mintRunning = computed(() => this.mintStep() !== 'idle');
+
+  /**
    * The SDK's framework-agnostic inscribe orchestrator (plain class, no
    * Angular). We construct it with our I/O ports and mirror its snapshot into
    * a signal; the SDK owns the select -> fee -> build -> sign -> broadcast flow.
@@ -299,7 +308,15 @@ export class StartComponent {
     // could not be read, as `assetConsentRequests` to confirm.
     catUtxoContent: this.scanner,
     // Commit and reveal go out as one package, dry-run first (SDK rule).
-    transport: this.transport,
+    // The SDK collects every signature before the first of these calls, so the
+    // dry run is the moment the wallet has answered and sending begins.
+    transport: {
+      ...this.transport,
+      testPackage: (hexes) => {
+        if (this.mintStep() === 'wallet') this.mintStep.set('sending');
+        return this.transport.testPackage(hexes);
+      },
+    },
     network: this.deriveNetwork(),
     // How hard to stand in the way when only an asset-bearing coin can fund the
     // mint. 'derive' reads it off the connected wallet's own addresses: a wallet
@@ -467,6 +484,8 @@ export class StartComponent {
   );
   /** Orchestrator state-machine phase, off the snapshot (template branches on it). */
   protected readonly mintState = computed(() => this.snap().state);
+  /** The SDK's sentence while the wallet leaves a signature request unanswered; null otherwise. */
+  protected readonly walletWaiting = toSignal(walletWaiting$, { initialValue: null });
   /** The user's explicit funding pick (expert mode), off the snapshot. */
   protected readonly selectedUtxo = computed(() => this.snap().selectedUtxo);
   /**
@@ -1370,6 +1389,7 @@ export class StartComponent {
   }
 
   craftAnotherCube() {
+    if (this.mintRunning()) return;
     // Close the drawer and remember the current six sides: the suggestion
     // that answers this click may replace exactly these (see
     // suggestionMayReplace), while they stay in place until it lands, so the
@@ -1388,7 +1408,19 @@ export class StartComponent {
   }
 
   cancelCheckout() {
+    if (this.mintRunning()) return;
     this.checkoutOpen.set(false);
+  }
+
+  /**
+   * The router's question before it leaves this page. A running mint would go
+   * on without the page that reports it, so the reader stays and is taken to
+   * the sentence that says how to cancel.
+   */
+  mayLeave(): boolean {
+    if (!this.mintRunning()) return true;
+    document.querySelector('[data-testid="mint-running"]')?.scrollIntoView({ block: 'center' });
+    return false;
   }
 
   /**
@@ -1456,7 +1488,7 @@ export class StartComponent {
   }
 
   async mint() {
-    if (!this.canMint()) return;
+    if (!this.canMint() || this.mintRunning()) return;
     const wallet = this.connectedWallet();
     if (!wallet) return;
 
@@ -1526,6 +1558,7 @@ export class StartComponent {
     this.fundingReconfirm.set(null);
 
     this.signedReveals.storingFailed.set(false);
+    this.mintStep.set('wallet');
     try {
       // The orchestrator's mint() is async and takes a Promise-returning prompt;
       // our `psbtPrompt` bridges the watch-only modal as an Observable, so adapt
@@ -1558,6 +1591,7 @@ export class StartComponent {
       console.warn('[cubes] mint threw:', err);
     } finally {
       this.signedReveals.sending.set(false);
+      this.mintStep.set('idle');
     }
   }
 

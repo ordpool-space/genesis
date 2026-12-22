@@ -91,6 +91,11 @@
   &:hover {
     color: var(--bs-link-hover-color);
   }
+
+  &:disabled {
+    color: var(--bs-secondary-color);
+    text-decoration: none;
+  }
 }
 
 // The primary button spans the column.

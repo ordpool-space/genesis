@@ -40,7 +40,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { of } from 'rxjs';
+import { firstValueFrom, of } from 'rxjs';
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,6 +86,7 @@ import {
   TxnOutput,
   UtxoContentScanner,
   WalletService,
+  WALLET_WAITING_AFTER_MS,
 } from 'ordpool-sdk';
 import {
   cleanOutputFixture,
@@ -122,6 +123,7 @@ import { PastMintsService } from '../services/past-mints.service';
 import { SignedRevealsService } from '../services/signed-reveals.service';
 import { SentenceCounts } from './sentence-counts';
 import { SideImageProbeService } from './side-image-probe.service';
+import { ORDINAL_ROUTES } from '../ordinal.routes';
 import { StartComponent } from './start.component';
 
 const dummy = getDummyKeypair(toScureNetwork(Network.Regtest));
@@ -1131,6 +1133,121 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(service.stranded()).toEqual([]);
         expect(TestBed.inject(PastMintsService).pastMints().map((m) => [m.revealTxId, m.ordinalsAddress])).toEqual([[sent, '']]);
       });
+    });
+
+    describe('while a mint runs, nothing on the page pretends to cancel it', () => {
+      const closers = (el: HTMLElement) => ['mint-cancel', 'mint-close', 'craft-another-cube', 'mint-btn']
+        .map((id) => el.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)?.disabled);
+      const told = (el: HTMLElement) => {
+        TestBed.tick();
+        const line = el.querySelector('[data-testid="mint-running"]');
+        return line && lineText(line);
+      };
+      const WAITING = 'Waiting for your wallet. To cancel, reject the request in your wallet.';
+
+      /** Clicks Mint and hands back the wallet's side of the open request: the export/paste modal. */
+      async function mintAsked(): Promise<{ el: HTMLElement; unsigned: () => string; sign(psbt: string): void; reject(): void; sends: string[] }> {
+        stubCoin(SEPARATE.payment, builtCoin({}));
+        // Counted from before the page exists: the SDK's transport keeps the `fetch` it is built with.
+        const sends: string[] = [];
+        const answers = globalThis.fetch;
+        vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (init?.method !== 'POST') return answers(input, init);
+          sends.push(String(input));
+          return new Promise<Response>(() => undefined);
+        }));
+        const el = await renderedCheckout(SEPARATE);
+        let sign: (psbt: string) => void = () => undefined;
+        let reject: () => void = () => undefined;
+        const open = TestBed.inject(NgbModal).open as unknown as ReturnType<typeof vi.fn>;
+        open.mockImplementation(() => ({
+          result: new Promise((res, rej) => { sign = res; reject = () => rej(new Error('dismissed')); }),
+          dismiss: vi.fn(),
+        }));
+        expect(closers(el)).toEqual([false, false, false, false]);
+        expect(told(el)).toBeNull();
+        mintButton(el)!.click();
+        await vi.waitFor(() => { expect(open).toHaveBeenCalled(); });
+        TestBed.tick();
+        const component = rendered!.component as unknown as { psbtUnsigned(): { base64: string } };
+        return { el, unsigned: () => component.psbtUnsigned().base64, sign: (psbt) => sign(psbt), reject: () => reject(), sends };
+      }
+
+      it('the wallet does not answer: every way out is off and the page says how to cancel; it refuses: all are back, nothing was sent', async () => {
+        const { el, reject, sends } = await mintAsked();
+        expect(told(el)).toBe(WAITING);
+        expect(closers(el)).toEqual([true, true, true, true]);
+
+        // The shuffle links close the checkout by a click handler of their own, and a route change takes the page away.
+        (rendered!.component as unknown as { craftAnotherCube(): void }).craftAnotherCube();
+        TestBed.tick();
+        expect(el.querySelector('[data-testid="mint-checkout"]')).not.toBeNull();
+        const start = rendered!.component as unknown as StartComponent;
+        const scrolled = vi.fn();
+        Object.defineProperty(el.querySelector('[data-testid="mint-running"]')!, 'scrollIntoView', { value: scrolled });
+        document.body.append(el);
+        for (const route of ORDINAL_ROUTES.filter((r) => r.component === StartComponent)) {
+          expect(route.canDeactivate?.map((guard) => (guard as (c: StartComponent) => boolean)(start)), route.path).toEqual([false]);
+        }
+        expect(scrolled).toHaveBeenCalled();
+
+        reject();
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); });
+        expect(closers(el).slice(0, 3)).toEqual([false, false, false]);
+        expect(start.mayLeave()).toBe(true);
+        expect(sends).toEqual([]);
+        el.querySelector<HTMLButtonElement>('[data-testid="mint-cancel"]')!.click();
+        TestBed.tick();
+        expect(el.querySelector('[data-testid="mint-checkout"]')).toBeNull();
+      });
+
+      it('the wallet signed: the page says it is sending, without the way to cancel, and every way out stays off', async () => {
+        const { el, unsigned, sign, sends } = await mintAsked();
+        const tx = Transaction.fromPSBT(base64.decode(unsigned()));
+        tx.sign(dummy.dummyPrivateKey);
+        sign(base64.encode(tx.toPSBT()));
+        await vi.waitFor(() => { expect(sends).toHaveLength(1); });
+        expect(told(el)).toBe('Sending your cube.');
+        expect(closers(el)).toEqual([true, true, true, true]);
+      });
+    });
+
+    it('a wallet that leaves the signature request unanswered: the sentence appears after the SDK\'s wait and goes with the answer', async () => {
+      stubCoin(SEPARATE.payment, builtCoin({}));
+      const el = await renderedCheckout(SEPARATE);
+      const sentence = () => {
+        TestBed.tick();
+        return el.querySelector('[data-testid="mint-wallet-waiting"]');
+      };
+      // A real request through the SDK's Unisat signer; only the extension is a stand-in that stays silent.
+      let refuse: (reason: Error) => void = () => undefined;
+      vi.stubGlobal('unisat', { signMessage: () => new Promise((_, reject) => { refuse = reject; }) });
+      const map = new Map([[LAST_CONNECTED_WALLET, JSON.stringify({
+        type: KnownOrdinalWalletType.unisat,
+        ordinalsAddress: SEPARATE.ordinals, ordinalsPublicKey: hex.encode(dummy.dummyPublicKey),
+        paymentAddress: SEPARATE.ordinals, paymentPublicKey: hex.encode(dummy.dummyPublicKey),
+        signingSupported: true,
+      })]]);
+      const wallets = new WalletService({
+        storage: { getValue: (k) => map.get(k) ?? null, setValue: (k, v) => { map.set(k, v); }, removeItem: (k) => { map.delete(k); } },
+        network: Network.Regtest,
+      });
+      await vi.waitFor(() => { if (!wallets.connectedWallet$.value) throw new Error('wallet not restored yet'); });
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const answer = firstValueFrom(wallets.signMessage({ address: SEPARATE.ordinals, message: 'cube', network: Network.Regtest })).catch((err: unknown) => err);
+        vi.advanceTimersByTime(WALLET_WAITING_AFTER_MS - 1);
+        expect(sentence()).toBeNull();
+        vi.advanceTimersByTime(1);
+        expect(lineText(sentence()!)).toMatch(/^Still waiting for Unisat\. If no Unisat window is open, reload this page and start again\.$/i);
+        expect(before(mintButton(el)!, sentence()!)).toBe(true);
+        refuse(new Error('User rejected the request.'));
+        expect(await answer).toBeInstanceOf(Error);
+        expect(sentence()).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     for (const [layout, wallet] of [['a separate payment address', SEPARATE], ['one address for everything', ONE_ADDRESS]] as const) {

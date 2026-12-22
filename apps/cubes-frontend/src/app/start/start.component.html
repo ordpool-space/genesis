@@ -62,6 +62,7 @@
         <button type="button"
                 class="btn btn-outline-light text-nowrap"
                 data-testid="craft-another-cube"
+                [disabled]="mintRunning()"
                 (click)="craftAnotherCube()">
           <i class="bi bi-arrow-clockwise"></i>
           Craft another cube
@@ -200,7 +201,8 @@
     <div class="form-section">
       <div class="form-head">
         <h3 class="form-title" data-testid="mint-checkout-title">Checkout</h3>
-        <button type="button" class="btn-close" aria-label="Cancel" (click)="cancelCheckout()"></button>
+        <button type="button" class="btn-close" aria-label="Cancel" data-testid="mint-close"
+                [disabled]="mintRunning()" (click)="cancelCheckout()"></button>
       </div>
 
       <!--
@@ -586,9 +588,11 @@
                 data-testid="mint-btn"
                 class="btn btn-primary form-button"
                 (click)="mint()"
-                [disabled]="!canMint() || mintState() === 'minting'"
-                [attr.aria-busy]="mintState() === 'minting'">
-          @if (mintState() === 'minting') {
+                [disabled]="!canMint() || mintRunning()"
+                [attr.aria-busy]="mintRunning()">
+          @if (mintStep() === 'sending') {
+            Sending…
+          } @else if (mintRunning()) {
             Waiting for your wallet to confirm…
           } @else if (priceChecking()) {
             <!-- Never the old amount while a new one is being worked out: a
@@ -600,7 +604,20 @@
             Mint
           }
         </button>
-        <p><button type="button" class="form-link" data-testid="mint-cancel" (click)="cancelCheckout()">Cancel</button></p>
+        <!-- Cancel is off while the mint runs: only the wallet can refuse its own
+             request, and what is signed is on its way. -->
+        @if (mintRunning()) {
+          <p class="form-small" role="status" data-testid="mint-running">
+            @if (mintStep() === 'sending') { Sending your cube. } @else { Waiting for your wallet. To cancel, reject the request in your wallet. }
+          </p>
+        }
+        <!-- The wallet has not answered for a while: the SDK's sentence says how
+             to go on. The request stays open, so a late answer still counts. -->
+        @if (walletWaiting(); as waiting) {
+          <p class="form-small" role="status" data-testid="mint-wallet-waiting">{{ waiting.text }}</p>
+        }
+        <p><button type="button" class="form-link" data-testid="mint-cancel"
+                   [disabled]="mintRunning()" (click)="cancelCheckout()">Cancel</button></p>
       </div>
     }
   </section>

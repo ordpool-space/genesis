@@ -55,3 +55,12 @@ button:disabled {
   pointer-events: all !important;
 }
 
+// A locked button has to look locked: Bootstrap only dims the orange, which on
+// this dark page still reads as a button to press.
+.btn-primary {
+  --bs-btn-disabled-bg: var(--bs-secondary-bg);
+  --bs-btn-disabled-border-color: var(--bs-border-color);
+  --bs-btn-disabled-color: var(--bs-secondary-color);
+  --bs-btn-disabled-opacity: 1;
+}
+
