@@ -13,6 +13,18 @@
   too late (until cube&nbsp;10,000)!
 </p>
 
+<!-- With the checkout closed the box stands above the form, so a reader who
+     comes back to an unfinished mint sees it first. -->
+<ng-template #revealResend>
+  @if (revealToShow(); as pending) {
+    <app-reveal-resend [reveal]="pending.error" [state]="revealResendState()" [failed]="revealResendError() !== null"
+                       [kept]="signedReveals.holds(pending.error.revealTxId)" (resend)="resendReveal()" />
+  }
+</ng-template>
+@if (!checkoutOpen()) {
+  <ng-container [ngTemplateOutlet]="revealResend" />
+}
+
 <h2 class="mt-5" id="mint">Craft your cube</h2>
 
 @let suggestion = suggestionResource.value();
@@ -488,44 +500,13 @@
       }
 
       @if (mintState() === 'error' && mintError(); as errorMessage) {
-        <app-mint-error [userMessage]="mintUserMessage()" [userMessageCounts]="mintUserMessageCounts()" [errorMessage]="errorMessage" [failureCode]="mintFailureCode()" />
+        <app-mint-error [userMessage]="signedReveals.storingFailed() ? notStored : mintUserMessage()" [userMessageCounts]="mintUserMessageCounts()" [errorMessage]="errorMessage" [failureCode]="mintFailureCode()" />
       }
 
-      <!-- The commit is out and paid for, the reveal is not, and only this
-           signed reveal creates the cube that commit paid for. Minting again
-           builds a fresh commit and abandons this one, so the resend is the
-           only action that does not cost a second commit. Keyed on the kept
-           reveal alone, never on the mint state: the state machine moves on
-           whenever the form is touched, and the one control that saves the
-           reader's money must not disappear with it. -->
-      @if (revealPending()) {
-        <div class="alert alert-warning form-notice" role="alert" data-testid="mint-reveal-resend">
-          @if (revealResendState() === 'sent') {
-            <p data-testid="mint-reveal-resend-sent">
-              ✅ The inscription transaction is on its way. It shows up under
-              <strong>My cubes</strong> once a miner picks it up.
-            </p>
-          } @else {
-            <p>
-              Your payment went out, the inscription transaction did not. Send it
-              again: it is already signed, so this costs nothing more.
-            </p>
-            <p>
-              <button type="button" class="btn btn-sm btn-primary"
-                      data-testid="mint-reveal-resend-btn"
-                      [disabled]="revealResendState() === 'sending'"
-                      (click)="resendReveal()">
-                {{ revealResendState() === 'sending' ? 'Sending…' : 'Send the inscription again' }}
-              </button>
-            </p>
-            @if (revealResendError()) {
-              <p data-testid="mint-reveal-resend-error">
-                The Bitcoin node did not take it. Keep this page open and try again.
-              </p>
-            }
-          }
-        </div>
-      }
+      <!-- Keyed on the kept reveal alone, never on the mint state: the state
+           machine moves on whenever the form is touched, and the one control
+           that saves the reader's money must not disappear with it. -->
+      <ng-container [ngTemplateOutlet]="revealResend" />
       @if (mintGateError(); as msg) {
         <div class="alert alert-danger form-notice" role="alert" data-testid="mint-gate-error">
           <span data-testid="mint-gate-error-message">❌ {{ msg }}</span>

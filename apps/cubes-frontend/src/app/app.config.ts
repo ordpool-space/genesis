@@ -1,10 +1,11 @@
 import { provideHttpClient } from '@angular/common/http';
-import { ApplicationConfig, inject, provideZonelessChangeDetection } from '@angular/core';
+import { ApplicationConfig, inject, provideAppInitializer, provideZonelessChangeDetection } from '@angular/core';
 import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
 import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
 import { Cat21SdkConfig, Cat21Service, Network, StorageLike, UtxoContentScanner, WalletService } from 'ordpool-sdk';
 
 import { environment } from '../environments/environment';
+import { SignedRevealsService } from './services/signed-reveals.service';
 import { ORDINAL_ROUTES } from './ordinal.routes';
 import { bitcoinNetwork, cat21Config } from './shared/sdk-tokens';
 
@@ -80,6 +81,11 @@ export const appConfig: ApplicationConfig = {
     { provide: Cat21Service, useFactory: () => new Cat21Service(inject(cat21Config), inject(bitcoinNetwork)) },
     { provide: UtxoContentScanner, useFactory: () => new UtxoContentScanner(inject(cat21Config)) },
     { provide: WalletService, useFactory: () => new WalletService({ storage: browserLocalStorage, network: inject(bitcoinNetwork) }) },
+    // Beside the start-up, never in its way: a mint whose page was closed too early is finished now.
+    provideAppInitializer(() => {
+      inject(SignedRevealsService).sendMissing()
+        .catch((err: unknown) => console.error('[cubes] stored signed transactions could not be checked:', err));
+    }),
     provideRouter(
       ORDINAL_ROUTES,
       withComponentInputBinding(),

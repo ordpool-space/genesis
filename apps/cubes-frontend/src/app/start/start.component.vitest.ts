@@ -59,6 +59,7 @@ import { CubeSuggestionService } from '../services/cubes-data/cube-suggestion.se
 import { InscriptionLookupService } from '../services/inscription-lookup.service';
 import { PastMintsService } from '../services/past-mints.service';
 import { PriceService } from '../services/price.service';
+import { bitcoinNetwork } from '../shared/sdk-tokens';
 import { StartComponent } from './start.component';
 
 /** These specs never reach a broadcast; any send is a test bug. */
@@ -214,6 +215,7 @@ describe('StartComponent: watch-only mint wiring', () => {
             ),
           },
         },
+        { provide: bitcoinNetwork, useValue: Network.Regtest },
         { provide: Cat21Service, useValue: cat21 },
         { provide: UtxoContentScanner, useValue: { states$: new BehaviorSubject(new Map()), autoScan: vi.fn(), reset: vi.fn(), scan: vi.fn(() => of(undefined)), classify: vi.fn(() => Promise.resolve('clean')) } },
         { provide: CubesDataService, useValue: { getCursor: () => of({}), getInscriptions: () => of({ inscriptions: [], totalInscriptions: 0, currentPage: 1, itemsPerPage: 12 }) } },

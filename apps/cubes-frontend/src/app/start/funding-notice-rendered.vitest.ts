@@ -34,7 +34,7 @@
  */
 // NgbPagination translates its labels through $localize, which the app's polyfills load.
 import '@angular/localize/init';
-import { Input, Output, provideZonelessChangeDetection, ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
+import { Input, Output, ViewChild, provideZonelessChangeDetection, ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
@@ -102,7 +102,8 @@ import {
   runeAnswerFixture,
 } from 'ordpool-sdk/testing';
 import { electrsConfirmedUtxoFixture, preciseFeesFixture } from 'ordpool-sdk/testing';
-import { hex } from '@scure/base';
+import { base64, hex } from '@scure/base';
+import { Transaction } from '@scure/btc-signer';
 
 import { environment } from '../../environments/environment';
 import { bitcoinNetwork, cat21Config } from '../shared/sdk-tokens';
@@ -116,6 +117,8 @@ import { CoinCard } from './coin-card';
 import { FundingDroppedSelection } from './funding-dropped-selection';
 import { FundingExpertRequired } from './funding-expert-required';
 import { MintError } from './mint-error';
+import { RevealResend } from './reveal-resend';
+import { SignedRevealsService } from '../services/signed-reveals.service';
 import { SentenceCounts } from './sentence-counts';
 import { SideImageProbeService } from './side-image-probe.service';
 import { StartComponent } from './start.component';
@@ -391,15 +394,22 @@ function registerSignalInputs(): void {
     [MintError.prototype, 'userMessageCounts', true],
     [MintError.prototype, 'errorMessage', true],
     [MintError.prototype, 'failureCode', false],
+    [RevealResend.prototype, 'reveal', true],
+    [RevealResend.prototype, 'state', true],
+    [RevealResend.prototype, 'failed', true],
+    [RevealResend.prototype, 'kept', true],
   ];
   for (const [proto, name, required, alias] of signalInputs) {
     Input({ isSignal: true, alias: alias ?? name, required } as never)(proto, name);
   }
+  // `viewChild()` likewise: the export/paste modal's template.
+  ViewChild('psbtSignModal', { isSignal: true } as never)(StartComponent.prototype, 'psbtSignTemplate');
   // `output()` likewise: without this the parent's `(pick)` listens for a DOM event nobody fires.
   const outputs: [object, string][] = [
     [CoinCard.prototype, 'pick'],
     [CoinCard.prototype, 'scan'],
     [FundingExpertRequired.prototype, 'chooseCoin'],
+    [RevealResend.prototype, 'resend'],
   ];
   for (const [proto, name] of outputs) {
     Output(name)(proto, name);
@@ -982,6 +992,109 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         if (mintButton(el)?.disabled !== false) throw new Error('Mint still disabled after the box');
       }, { timeout: 10_000, interval: 50 });
       expect(infoLines()).toEqual([catStays]);
+    });
+
+    describe('the second transaction of a mint', () => {
+      const asksBeforeUnload = () => {
+        const event = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      const box = (el: HTMLElement) => {
+        TestBed.tick();
+        return el.querySelector('[data-testid="mint-reveal-resend"]');
+      };
+      /** Answers the node's POSTs with `post`, from before the page exists. */
+      const stubPosts = (post: (path: string) => Promise<Response>) => {
+        stubCoin(SEPARATE.payment, builtCoin({}));
+        const answers = globalThis.fetch;
+        const posts: string[] = [];
+        vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+          if (init?.method !== 'POST') return answers(input, init);
+          const path = String(input).replace(`${environment.mempoolApiUrl}/api`, '');
+          posts.push(path);
+          return post(path);
+        }));
+        return posts;
+      };
+      /** Clicks Mint and signs the exported PSBT with the watch-only account's key. */
+      const mintAndSign = async (el: HTMLElement) => {
+        const open = TestBed.inject(NgbModal).open as unknown as ReturnType<typeof vi.fn>;
+        const component = rendered!.component as unknown as { psbtUnsigned(): { base64: string } };
+        open.mockImplementation(() => ({
+          result: Promise.resolve().then(() => {
+            const tx = Transaction.fromPSBT(base64.decode(component.psbtUnsigned().base64));
+            tx.sign(dummy.dummyPrivateKey);
+            return base64.encode(tx.toPSBT());
+          }),
+          dismiss: vi.fn(),
+        }));
+        mintButton(el)!.click();
+        await vi.waitFor(() => { expect(open).toHaveBeenCalled(); });
+      };
+      afterEach(() => { localStorage.clear(); });
+
+      it('the browser cannot store it: the page says so and nothing is sent', async () => {
+        const posts = stubPosts(async () => json([{ allowed: true }, { allowed: true }]));
+        const el = await renderedCheckout(SEPARATE);
+        const setItem = Storage.prototype.setItem;
+        const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+          if (k.startsWith('cube_signed_reveals')) throw new DOMException('full', 'QuotaExceededError');
+          setItem.call(this, k, v);
+        });
+        await mintAndSign(el);
+        const message = await vi.waitFor(() => {
+          TestBed.tick();
+          const found = el.querySelector('[data-testid="mint-error-message"]');
+          if (!found) throw new Error('no failure shown yet');
+          return lineText(found);
+        });
+        full.mockRestore();
+        expect(message).toBe('❌ Your browser could not save the second transaction, so nothing was sent. '
+          + 'Free up storage for this site or leave private browsing, then try again.');
+        expect(posts).toEqual(['/txs/test']);
+        expect(asksBeforeUnload()).toBe(false);
+      });
+
+      it('while the pair is being sent the browser asks before the page goes, and not before or after', async () => {
+        let fail: () => void = () => undefined;
+        const posts = stubPosts((path) => path === '/txs/test'
+          ? Promise.resolve(json([{ allowed: true }, { allowed: true }]))
+          : new Promise((_, reject) => { fail = () => reject(new Error('down')); }));
+        const el = await renderedCheckout(SEPARATE);
+        expect(asksBeforeUnload()).toBe(false);
+        await mintAndSign(el);
+        await vi.waitFor(() => { expect(posts).toEqual(['/txs/test', '/txs/package']); });
+        expect(asksBeforeUnload()).toBe(true);
+        for (let sends = 2; sends < 5; sends++) {
+          fail();
+          await vi.waitFor(() => { expect(posts).toHaveLength(sends + 1); });
+        }
+        fail();
+        await vi.waitFor(() => { expect(box(el)).not.toBeNull(); });
+        expect(asksBeforeUnload()).toBe(false);
+      });
+
+      it('left behind by an earlier visit: the box stands above the form with the checkout closed, and sends it', async () => {
+        // The sent cube appears under "My cubes", whose preview waits for the viewport.
+        vi.stubGlobal('IntersectionObserver', class { observe(): void { /* never in view */ } disconnect(): void { /* nothing held */ } unobserve(): void { /* nothing held */ } });
+        const sent = 'd'.repeat(64);
+        const posts = stubPosts(async () => new Response(sent));
+        const el = await renderedCheckout(SEPARATE);
+        const service = TestBed.inject(SignedRevealsService);
+        service.stranded.set([{ commitTxId: 'e'.repeat(64), revealTxId: sent, revealHex: 'beef' }]);
+        el.querySelector<HTMLButtonElement>('[data-testid="mint-cancel"]')!.click();
+        const shown = box(el)!;
+        expect(el.querySelectorAll('[data-testid="mint-reveal-resend"]')).toHaveLength(1);
+        expect(before(shown, el.querySelector('#mint')!)).toBe(true);
+        const commit = shown.querySelector<HTMLAnchorElement>('[data-testid="mint-reveal-resend-commit"]')!;
+        expect([commit.href, commit.target, commit.rel]).toEqual([`https://ordpool.space/tx/${'e'.repeat(64)}`, '_blank', 'noopener']);
+
+        shown.querySelector<HTMLButtonElement>('[data-testid="mint-reveal-resend-btn"]')!.click();
+        await vi.waitFor(() => { expect(box(el)?.querySelector('[data-testid="mint-reveal-resend-sent"]')).toBeTruthy(); });
+        expect(posts).toEqual(['/tx']);
+        expect(service.stranded()).toEqual([]);
+      });
     });
 
     it('a separate payment address, an inscription on the first sat: the same info line, without a pick', async () => {

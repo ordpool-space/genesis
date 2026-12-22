@@ -3,11 +3,13 @@
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
  *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend); no wallet extension, a
  *         per-run xpub account (makeWatchOnlyTestAccount, ordpool-sdk) signed offline
- * Faked:  nothing
+ * Faked:  nothing in the round trip; in the reload test the two answers that keep the reveal
+ *         off the network (the package submit and the single sends)
  * Proves: the watch-only path (paste xpub, export the unsigned PSBT, paste it back signed)
  *         confirms a cube whose ord-indexed body equals getCubeHtml() for the typed sides,
  *         parses back to the typed side ids and the typed title, pays the tip once, and the
- *         mint preview paints dark
+ *         mint preview paints dark; with only the commit on the network and the page reloaded, the
+ *         stored reveal goes out by itself and confirms
  */
 import { test, expect, Browser, Page } from '@playwright/test';
 import { randomBytes } from '@noble/hashes/utils';
@@ -361,4 +363,62 @@ test('watchonly: mint a cube by pasting an xpub → sign the PSBT offline → pa
   expect(parsedTitle).toBe(CUBE_TITLE);
 
   errorGuard.assertClean();
+});
+
+test('watchonly: the commit is out, the reveal is not, the page is reloaded → the stored reveal goes out and confirms', async () => {
+  errorGuard.resetPerTest();
+  const account = makeWatchOnlyTestAccount({ seed: randomBytes(32) });
+  await fundCommonSats(account.addressAt(0), FUND_AMOUNT_BTC);
+  await waitForUtxoAt(account.addressAt(0), FUND_SATS);
+
+  const context = await browser.newContext();
+  const guard = installContextErrorGuard(context);
+  const page = await context.newPage();
+  await page.goto(CUBES_URL);
+  await connectWatchOnly(page, account.accountExtendedPublicKey);
+  await openDetails(page, 'configurator-advanced');
+  await fillCubeSides(page, CUBE_SIDE_IDS);
+  await openMintCheckout(page);
+
+  // The node takes the commit and never hears of the reveal: the commit goes in
+  // by itself over RPC, and every send the page makes ends without an answer.
+  let pair: string[] = [];
+  await page.route('**/api/txs/package', async (route) => {
+    pair = route.request().postDataJSON() as string[];
+    rpc('sendrawtransaction', pair[0]);
+    await route.fulfill({ status: 502, body: 'no answer' });
+  });
+  await page.route('**/api/tx', (route) => route.fulfill({ status: 502, body: 'no answer' }));
+  guard.expectBrowserError(/Failed to load resource: the server responded with a status of 502/, 'the sends this test leaves unanswered');
+  guard.expectBrowserError(/\[cubes\] mint failed/, 'the mint whose reveal this test holds back');
+
+  await expect(page.getByTestId('mint-btn')).toBeEnabled();
+  await page.getByTestId('mint-btn').click();
+  const unsigned = page.getByTestId('watch-only-unsigned-psbt');
+  await expect(unsigned).toBeVisible();
+  await page.getByTestId('watch-only-signed-psbt').fill(account.signExportedPsbt((await unsigned.inputValue()).trim()));
+  await page.getByTestId('watch-only-submit').click();
+  await expect(page.getByTestId('mint-reveal-resend')).toBeVisible();
+  const [commitTxId, revealTxId] = pair.map((raw) => (JSON.parse(rpc('decoderawtransaction', raw)) as { txid: string }).txid);
+  const mempool = () => JSON.parse(rpc('getrawmempool')) as string[];
+  expect(mempool()).toContain(commitTxId);
+  expect(mempool()).not.toContain(revealTxId);
+  // electrs has to know the commit, or the reloaded page rightly finds neither.
+  await expect.poll(async () => (await page.request.get(`${CUBES_URL}api/tx/${commitTxId}/status`)).status()).toBe(200);
+
+  // The page goes, and with it everything it held in memory.
+  await page.unrouteAll();
+  guard.expectBrowserError(/Failed to load resource: the server responded with a status of 404/, 'the lookup of the reveal the network does not have');
+  await page.reload();
+  await expect.poll(mempool).toContain(revealTxId);
+  await expect(page.getByTestId('mint-reveal-resend')).toHaveCount(0);
+
+  await waitForElectrsSync(mineBlocks(1));
+  const revealTx = await waitForTxConfirmed(revealTxId);
+  expectTipPaid(await waitForTxConfirmed(commitTxId), revealTx);
+  await waitForOrdStockSync(Number(rpc('getblockcount').trim()));
+  const parsed = parseRegtestCube(new TextDecoder().decode((await getStockOrdContent(`${revealTxId}i0`)).bytes));
+  expect(parsed!.filter((t) => /^Side \d$/.test(t.trait_type)).map((t) => t.value).sort()).toEqual([...CUBE_SIDE_IDS].sort());
+  guard.assertClean();
+  await context.close();
 });

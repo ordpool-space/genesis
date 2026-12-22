@@ -1,4 +1,4 @@
-import { DatePipe, SlicePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet, SlicePipe } from '@angular/common';
 import { Component, computed, DestroyRef, effect, inject, input, signal, TemplateRef, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { form, max, min, pattern, required, schema, FormField } from '@angular/forms/signals';
@@ -40,7 +40,6 @@ import {
   UtxoScanState,
   WalletService,
   bucketOf,
-  esploraInscribeTransport,
   ExpertRequiredCause,
   expertRequiredCause,
   expertRequiredListDetails,
@@ -73,6 +72,8 @@ import { cubeListQueryParams, CubeSort, toCubePage, toCubeSort } from '../servic
 import { CubeSuggestionService } from '../services/cubes-data/cube-suggestion.service';
 import { allSidesFilled, pickSides, SIDE_KEYS, SideValues, suggestionMayReplace } from './suggestion-replaces';
 import { AssetLine } from './asset-line';
+import { RevealResend } from './reveal-resend';
+import { RevealToSend, SignedRevealsService } from '../services/signed-reveals.service';
 import { SentenceCounts } from './sentence-counts';
 import { CoinCard } from './coin-card';
 import { FundingDroppedSelection } from './funding-dropped-selection';
@@ -227,15 +228,18 @@ function scanForUtxo(
     RouterLink,
     FormField,
     DatePipe,
+    NgTemplateOutlet,
     SlicePipe,
     ShortIdPipe,
     CoinCard,
     FundingDroppedSelection,
     FundingExpertRequired,
     MintError,
+    RevealResend,
   ],
   host: {
     '(window:keydown)': 'onKeydown($event)',
+    '(window:beforeunload)': 'askBeforeUnload($event)',
   },
 })
 export class StartComponent {
@@ -263,12 +267,17 @@ export class StartComponent {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
+  protected readonly signedReveals = inject(SignedRevealsService);
+
   /**
-   * Where commit and reveal go out. A field rather than an inline argument,
-   * because a reveal resend sends the same signed reveal over the same
-   * transport the mint used.
+   * Where commit and reveal go out: stored in this browser first, then sent. A
+   * reveal resend sends the same signed reveal over the same transport.
    */
-  private readonly transport = esploraInscribeTransport([`${this.cat21.mempoolApiUrl}/api`]);
+  private readonly transport = this.signedReveals.transport;
+
+  /** Instead of the SDK's sentence when the browser would not store the signed pair. */
+  protected readonly notStored = 'Your browser could not save the second transaction, so nothing was sent. '
+    + 'Free up storage for this site or leave private browsing, then try again.';
 
   /**
    * The SDK's framework-agnostic inscribe orchestrator (plain class, no
@@ -864,12 +873,16 @@ export class StartComponent {
    *
    * Only this signed reveal creates the inscription the commit already paid
    * for: a fresh mint attempt builds a new commit with a new ephemeral key and
-   * leaves the first commit's postage and reveal fee behind. Held for the life
-   * of the page, which is what the SDK's own message asks the reader to do, and
-   * never written to storage: the recovery carries the reveal's one-time
-   * private key.
+   * leaves the first commit's postage and reveal fee behind. The signed bytes are
+   * also in `SignedRevealsService`; the reveal's one-time key never is.
    */
-  protected readonly revealPending = signal<{ error: InscribeRevealPendingError; sides: string[] } | null>(null);
+  protected readonly revealPending = signal<{ error: RevealToSend; sides: string[] } | null>(null);
+
+  /** The reveal the box offers to send: this page's own, else one an earlier visit left behind. */
+  protected readonly revealToShow = computed(() => {
+    const [stranded] = this.signedReveals.stranded();
+    return this.revealPending() ?? (stranded ? { error: stranded, sides: [] } : null);
+  });
 
   /** Where the resend stands: `sent` once a node holds the reveal. */
   protected readonly revealResendState = signal<'idle' | 'sending' | 'sent' | 'failed'>('idle');
@@ -1368,6 +1381,11 @@ export class StartComponent {
     this.suggestionResource.reload();
   }
 
+  /** The browser's own question before the page goes while a signed pair is being sent. */
+  protected askBeforeUnload(event: BeforeUnloadEvent): void {
+    if (this.signedReveals.sending() || this.revealResendState() === 'sending') event.preventDefault();
+  }
+
   cancelCheckout() {
     this.checkoutOpen.set(false);
   }
@@ -1506,6 +1524,7 @@ export class StartComponent {
     this.revealResendError.set(null);
     this.fundingReconfirm.set(null);
 
+    this.signedReveals.storingFailed.set(false);
     try {
       // The orchestrator's mint() is async and takes a Promise-returning prompt;
       // our `psbtPrompt` bridges the watch-only modal as an Observable, so adapt
@@ -1536,6 +1555,8 @@ export class StartComponent {
       }
 
       console.warn('[cubes] mint threw:', err);
+    } finally {
+      this.signedReveals.sending.set(false);
     }
   }
 
@@ -1549,8 +1570,9 @@ export class StartComponent {
    * resend path.
    */
   async resendReveal(): Promise<void> {
-    const pending = this.revealPending();
+    const pending = this.revealToShow();
     if (!pending || this.revealResendState() === 'sending') return;
+    this.revealPending.set(pending);
     this.revealResendState.set('sending');
     this.revealResendError.set(null);
     try {
@@ -1570,7 +1592,8 @@ export class StartComponent {
   }
 
   /** The reveal is in a mempool: record the mint so the cube shows up as one. */
-  private revealSent(pending: { error: InscribeRevealPendingError; sides: string[] }): void {
+  private revealSent(pending: { error: RevealToSend; sides: string[] }): void {
+    this.signedReveals.stranded.update((list) => list.filter((r) => r.revealTxId !== pending.error.revealTxId));
     this.revealResendState.set('sent');
     this.revealResendError.set(null);
     this.pastMints.record(pending.error.commitTxId, pending.error.revealTxId, pending.sides);
