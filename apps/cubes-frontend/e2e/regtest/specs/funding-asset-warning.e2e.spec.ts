@@ -671,7 +671,13 @@ test('funding-warning: twelve inscriptions to the tip and twelve to the miner, e
   // The commit's first 546 sats or more stay under the cube; the tip's 1 000 follow, which hold the first dozen.
   const coin = await seedTwoDozens(account.addressAt(0), DIRTY_SATS, 600);
 
-  const context = await browser.newContext();
+  // Headless Playwright hides every scrollbar; people see them, and the lists
+  // rely on theirs.
+  const withScrollbars = await launchOfflineBrowser({
+    name: 'funding-warning-scrollbars',
+    options: { ignoreDefaultArgs: ['--hide-scrollbars'] },
+  });
+  const context = await withScrollbars.newContext();
   const errorGuard = installContextErrorGuard(context);
   const page: Page = await context.newPage();
   await page.goto(CUBES_URL, { waitUntil: 'domcontentloaded' });
@@ -732,5 +738,5 @@ test('funding-warning: twelve inscriptions to the tip and twelve to the miner, e
   await box.check();
   await expect(page.getByTestId('mint-btn')).toBeEnabled();
   errorGuard.assertClean();
-  await context.close();
+  await withScrollbars.close();
 });

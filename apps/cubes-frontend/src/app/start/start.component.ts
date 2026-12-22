@@ -696,11 +696,12 @@ export class StartComponent {
   protected readonly noticeView = computed<FundingNoticeView | null>(() => {
     const panel = this.fundingPanel();
     const coin = this.snap().resolvedFundingUtxo;
-    if (panel.kind !== 'notice' || !coin) return null;
+    const status = this.resolvedFundingStatus();
+    if (panel.kind !== 'notice' || !coin || !status) return null;
     return fundingNoticeView(
       { bucket: coin.bucket, assets: coin.assets, landingCovered: coin.landingCovered },
       {
-        status: 'asset-notice',
+        status,
         runeEtchingTxid: this.runeEtchingTxid,
         topology: this.oneAddressWallet() ? 'one-address-for-everything' : 'separate-payment-address',
       },
@@ -715,13 +716,13 @@ export class StartComponent {
    */
   protected readonly expertNoticeView = computed<FundingNoticeView | null>(() => {
     const cause = this.fundingExpertCause();
-    if (cause !== 'named-assets' && cause !== 'many-assets') return null;
+    const status = this.resolvedFundingStatus();
+    if ((cause !== 'named-assets' && cause !== 'many-assets') || !status) return null;
     const rec = this.fundingRecommendation().recommended;
     return fundingNoticeView(
       rec ? { bucket: rec.bucket, assets: rec.assets } : { bucket: 'failed' },
       {
-        // Shown only while the mint waits for a pick, so the heading asks for one.
-        status: 'expert-required',
+        status,
         runeEtchingTxid: this.runeEtchingTxid,
         topology: this.oneAddressWallet() ? 'one-address-for-everything' : 'separate-payment-address',
       },
