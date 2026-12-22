@@ -601,6 +601,14 @@ export class StartComponent {
    */
   protected readonly effectiveFundingUtxo = computed<TxnOutput | null>(() => this.snap().resolvedFundingUtxo);
 
+  /**
+   * The coin whose card is checked: the reader's own pick, also while the SDK
+   * refuses it or asks for a confirmation and so resolves no coin to spend;
+   * without a pick (or once the SDK dropped it) the coin the mint spends.
+   */
+  private readonly pickedCoin = computed<TxnOutput | null>(() =>
+    this.pickHonoured() ? this.selectedUtxo() : this.effectiveFundingUtxo());
+
   /** The SDK's verdict for that coin, off the snapshot. `null` before the first recompute. */
   private readonly resolvedFundingStatus = computed(() => this.snap().resolvedFundingStatus);
 
@@ -934,7 +942,7 @@ export class StartComponent {
    */
   protected readonly coinCards = computed<{ row: PickerRow; view: CoinCardView }[]>(() => {
     const rec = this.fundingRecommendation();
-    const eff = this.effectiveFundingUtxo();
+    const picked = this.pickedCoin();
     const rate = this.mintFormData().feeRate;
     const fees = this.snap().candidateFees;
     return this.pickerRows().map((row) => {
@@ -954,7 +962,7 @@ export class StartComponent {
             feeRate: isRelayableFeeRate(rate) ? rate : null,
             // A recommendation the landing check refuses outright is never badged (`recommendedUsable`).
             recommendation: { status: rec.status, recommended: this.snap().recommendedUsable ? (rec.recommended ?? null) : null },
-            pickedOutpoint: eff ? outpointKey(eff) : null,
+            pickedOutpoint: picked ? outpointKey(picked) : null,
             fee: fees.find((f) => f.txid === row.utxo.txid && f.vout === row.utxo.vout) ?? null,
             runeEtchingTxid: this.runeEtchingTxid,
           },
@@ -1609,12 +1617,6 @@ export class StartComponent {
     this.coinListOpen.set(true);
     queueMicrotask(() =>
       document.querySelector('[data-testid="mint-expert-details"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
-  }
-
-  /** The card whose radio is checked: the coin this mint spends, picked or recommended. */
-  protected isPicked(row: PickerRow): boolean {
-    const eff = this.effectiveFundingUtxo();
-    return !!eff && eff.txid === row.utxo.txid && eff.vout === row.utxo.vout;
   }
 
   /** The reader ticks or unticks the checkbox of one request. */

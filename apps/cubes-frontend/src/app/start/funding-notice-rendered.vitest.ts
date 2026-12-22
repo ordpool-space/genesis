@@ -919,9 +919,13 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const coin = builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: OFF_LANDING }] });
         stubNetwork(ONE_ADDRESS.payment, coin as unknown as OutputFixture, [COIN], routesForCoinAnswers({ ...coin, outspend }, urls));
         const el = await renderedCheckout(ONE_ADDRESS);
+        const badge = () => el.querySelector('[data-testid="mint-row-badge-0"]')?.textContent?.trim() ?? null;
         await pickOnlyCoin(el, 'mint-refusal');
 
         expect(lineText(el.querySelector('[data-testid="mint-refusal"]') ?? el)).toBe('This coin has already been spent, so it is not used.');
+        // The refused coin is still the reader's pick: checked, and no longer badged as not picked.
+        expect(el.querySelector<HTMLInputElement>('[data-testid="mint-expert-pick-0"]')?.checked).toBe(true);
+        expect(badge()).toBeNull();
         expect(el.querySelector('[data-testid="mint-consents"]')).toBeNull();
         expect(checkboxes(el)).toEqual([]);
         expect(mintButton(el)?.disabled).toBe(true);
