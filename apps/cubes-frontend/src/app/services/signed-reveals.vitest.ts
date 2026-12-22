@@ -8,7 +8,6 @@
  *         missing reveal; the one-time key is never written
  */
 import '@angular/compiler';
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { hex } from '@scure/base';
 import { Transaction } from '@scure/btc-signer';
@@ -18,7 +17,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { bitcoinNetwork } from '../shared/sdk-tokens';
-import { PastMint, PastMintsService } from './past-mints.service';
+import { PastMintsService } from './past-mints.service';
 import { SignedRevealsService } from './signed-reveals.service';
 
 const NODE = 'http://node.test';
@@ -42,7 +41,23 @@ function pairOf(n: number): SignedCommitAndReveal {
   };
 }
 
-type Where = 'missing' | 'mempool' | 'confirmed';
+type Where = 'missing' | 'mempool' | 'confirmed' | 'unanswered' | 'no status';
+
+/**
+ * A lookup's answer as api.ordpool.space gave it on 2026-12-22: `/status` says
+ * `{"confirmed":false}` for a transaction nobody knows, only the transaction
+ * itself is a 404. The confirmed one was
+ * b3a240a576ccdbcac272d363a1bbfe213f90e14e5331f902035839f1aaa88639.
+ */
+function lookup(txid: string, at: Where, statusOnly: boolean): Response {
+  if (at === 'unanswered') return new Response('upstream down', { status: 502 });
+  if (at === 'no status') return new Response('{}');
+  const status = at === 'confirmed'
+    ? { block_hash: '00000000000000000000dc579939c28edcb6b56dc5e8bbc8a2e98ec4e295a18b', block_height: 981176, block_time: 1797945704, confirmed: true }
+    : { confirmed: false };
+  if (statusOnly) return new Response(JSON.stringify(status));
+  return at === 'missing' ? new Response('Transaction not found', { status: 404 }) : new Response(JSON.stringify({ txid, status }));
+}
 
 /** A node that knows where each transaction is and what it does with a package or a single send. */
 function stubNode() {
@@ -58,11 +73,10 @@ function stubNode() {
   };
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(`${NODE}/api`, '');
-    const status = /^\/tx\/([0-9a-f]{64})\/status$/.exec(path);
+    const status = /^\/tx\/([0-9a-f]{64})(\/status)?$/.exec(path);
     if (status) {
       node.beforeStatus();
-      const at = node.where.get(status[1]) ?? 'missing';
-      return at === 'missing' ? new Response('not found', { status: 404 }) : new Response(JSON.stringify({ confirmed: at === 'confirmed' }));
+      return lookup(status[1], node.where.get(status[1]) ?? 'missing', status[2] !== undefined);
     }
     node.calls.push(path);
     if (path === '/txs/test') return new Response(JSON.stringify(node.check(JSON.parse(String(init?.body)))));
@@ -78,11 +92,10 @@ function stubNode() {
 function load(): { service: SignedRevealsService; recorded: string[] } {
   TestBed.resetTestingModule();
   const recorded: string[] = [];
-  const pastMints = signal<PastMint[]>([]);
   TestBed.configureTestingModule({ providers: [
     { provide: bitcoinNetwork, useValue: Network.Regtest },
     { provide: Cat21Service, useValue: { mempoolApiUrl: NODE } },
-    { provide: PastMintsService, useValue: { pastMints, record: (_c: string, reveal: string) => recorded.push(reveal) } },
+    { provide: PastMintsService, useValue: { recordFromStorage: (_c: string, reveal: string) => recorded.push(reveal) } },
   ] });
   return { service: TestBed.inject(SignedRevealsService), recorded };
 }
@@ -191,6 +204,82 @@ describe('the signed reveal is kept in the browser until it confirms', () => {
       expect(node.calls).toEqual(['/txs/test', '/txs/test', '/tx']);
       expect(service.storingFailed()).toBe(false);
       expect(logged).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  for (const at of ['mempool', 'confirmed'] as const) {
+    it(`the reveal arrived after all (${at}): nothing is sent again, and the cube is listed`, async () => {
+      const node = stubNode();
+      const pair = pairOf(1);
+      await broadcastCommitAndReveal(load().service.transport, pair).catch(() => undefined);
+      node.where.set(pair.commitTxId, at).set(pair.revealTxId, at);
+      node.calls.length = 0;
+      const next = load();
+      await next.service.sendMissing();
+      expect(node.calls).toEqual([]);
+      expect(next.recorded).toEqual([pair.revealTxId]);
+      expect(stored().map((r) => r.status)).toEqual([at === 'mempool' ? 'pending' : 'confirmed']);
+    });
+  }
+
+  for (const answer of ['unanswered', 'no status'] as const) it(`a status the node does not give (${answer}) claims nothing: not sent, not listed, still kept`, async () => {
+    const node = stubNode();
+    const pair = pairOf(1);
+    await broadcastCommitAndReveal(load().service.transport, pair).catch(() => undefined);
+    node.where.set(pair.commitTxId, 'mempool').set(pair.revealTxId, answer);
+    node.calls.length = 0;
+    const next = load();
+    await next.service.sendMissing();
+    expect([node.calls, next.recorded, next.service.stranded()]).toEqual([[], [], []]);
+    expect(revealsStored()).toEqual([pair.revealTxId]);
+  });
+
+  it('the new status cannot be stored: a reveal the node refused still reaches the page', async () => {
+    const node = stubNode();
+    const pair = pairOf(1);
+    await broadcastCommitAndReveal(load().service.transport, pair).catch(() => undefined);
+    node.where.set(pair.commitTxId, 'mempool');
+    const next = load();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await next.service.sendMissing();
+    expect(next.service.stranded().map((r) => r.revealTxId)).toEqual([pair.revealTxId]);
+    expect(logged).toHaveBeenCalledTimes(1);
+  });
+
+  describe('stored text that cannot be read', () => {
+    const aside = () => Object.keys(localStorage).filter((k) => k.startsWith(`${KEY}_unreadable_`)).map((k) => localStorage.getItem(k));
+
+    for (const [what, spoil] of [
+      ['broken text', (raw: string) => raw.slice(0, -5)],
+      ['one entry of a version this app does not know', (raw: string) => raw.replace('"v":1', '"v":2')],
+    ] as const) {
+      it(`${what}: is set aside before the next mint is stored over it`, async () => {
+        stubNode();
+        await broadcastCommitAndReveal(load().service.transport, pairOf(1)).catch(() => undefined);
+        const spoiled = spoil(localStorage.getItem(KEY)!);
+        localStorage.setItem(KEY, spoiled);
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await broadcastCommitAndReveal(load().service.transport, pairOf(2)).catch(() => undefined);
+        expect(aside()).toEqual([spoiled]);
+        expect(revealsStored()).toEqual([pairOf(2).revealTxId]);
+        expect(logged).toHaveBeenCalledTimes(1);
+      });
+    }
+
+    it('cannot be set aside: it stays, and nothing is sent', async () => {
+      const node = stubNode();
+      localStorage.setItem(KEY, '{broken');
+      const setItem = Storage.prototype.setItem;
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+        if (k !== KEY) throw new DOMException('full', 'QuotaExceededError');
+        setItem.call(this, k, v);
+      });
+      const { service } = load();
+      await broadcastCommitAndReveal(service.transport, pairOf(1)).catch(() => undefined);
+      expect(node.calls).toEqual(['/txs/test']);
+      expect(service.storingFailed()).toBe(true);
+      expect(localStorage.getItem(KEY)).toBe('{broken');
     });
   });
 

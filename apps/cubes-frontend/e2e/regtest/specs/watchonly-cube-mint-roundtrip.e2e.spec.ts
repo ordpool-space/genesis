@@ -404,7 +404,8 @@ test('watchonly: the commit is out, the reveal is not, the page is reloaded → 
   expect(mempool()).toContain(commitTxId);
   expect(mempool()).not.toContain(revealTxId);
   // electrs has to know the commit, or the reloaded page rightly finds neither.
-  await expect.poll(async () => (await page.request.get(`${CUBES_URL}api/tx/${commitTxId}/status`)).status()).toBe(200);
+  // The transaction itself: its `/status` answers 200 for an unknown one too.
+  await expect.poll(async () => (await page.request.get(`${CUBES_URL}api/tx/${commitTxId}`)).status()).toBe(200);
 
   // The page goes, and with it everything it held in memory.
   await page.unrouteAll();

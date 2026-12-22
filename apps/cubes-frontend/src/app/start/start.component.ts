@@ -875,13 +875,14 @@ export class StartComponent {
    * for: a fresh mint attempt builds a new commit with a new ephemeral key and
    * leaves the first commit's postage and reveal fee behind. The signed bytes are
    * also in `SignedRevealsService`; the reveal's one-time key never is.
+   * `sides` is null for a reveal an earlier visit left behind.
    */
-  protected readonly revealPending = signal<{ error: RevealToSend; sides: string[] } | null>(null);
+  protected readonly revealPending = signal<{ error: RevealToSend; sides: string[] | null } | null>(null);
 
   /** The reveal the box offers to send: this page's own, else one an earlier visit left behind. */
   protected readonly revealToShow = computed(() => {
     const [stranded] = this.signedReveals.stranded();
-    return this.revealPending() ?? (stranded ? { error: stranded, sides: [] } : null);
+    return this.revealPending() ?? (stranded ? { error: stranded, sides: null } : null);
   });
 
   /** Where the resend stands: `sent` once a node holds the reveal. */
@@ -1592,11 +1593,12 @@ export class StartComponent {
   }
 
   /** The reveal is in a mempool: record the mint so the cube shows up as one. */
-  private revealSent(pending: { error: RevealToSend; sides: string[] }): void {
-    this.signedReveals.stranded.update((list) => list.filter((r) => r.revealTxId !== pending.error.revealTxId));
+  private revealSent({ error, sides }: { error: RevealToSend; sides: string[] | null }): void {
+    this.signedReveals.stranded.update((list) => list.filter((r) => r.revealTxId !== error.revealTxId));
     this.revealResendState.set('sent');
     this.revealResendError.set(null);
-    this.pastMints.record(pending.error.commitTxId, pending.error.revealTxId, pending.sides);
+    if (sides) this.pastMints.record(error.commitTxId, error.revealTxId, sides);
+    else this.pastMints.recordFromStorage(error.commitTxId, error.revealTxId);
   }
 
   /**

@@ -252,6 +252,19 @@ describe('PastMintsService: myCubes derivation', () => {
     expect(svc.myCubes()).toEqual([]);
   });
 
+  it('a mint finished from storage shows for whichever wallet is connected, and once', () => {
+    const { svc, wallet, cubes } = freshBed();
+    cubes.setCubes([]);
+    wallet.connectedWallet$.next({ ordinalsAddress: 'bc1pwallet-b', paymentAddress: 'bc1qb' });
+    svc.recordFromStorage('c1', 'reveal-from-a');
+    svc.recordFromStorage('c1', 'reveal-from-a');
+    for (const ordinalsAddress of ['bc1pwallet-b', 'bc1pwallet-a']) {
+      wallet.connectedWallet$.next({ ordinalsAddress, paymentAddress: 'bc1qx' });
+      TestBed.tick();
+      expect(svc.myCubes().map((c) => c.revealTxId)).toEqual(['reveal-from-a']);
+    }
+  });
+
   it('indexReady stays false until cubes.json emits (finding #13)', async () => {
     // Local stub that doesn't emit until we tell it to: the shared
     // CubesDataServiceStub uses a BehaviorSubject that emits [] on

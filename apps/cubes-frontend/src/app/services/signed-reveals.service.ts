@@ -4,7 +4,6 @@ import { hex } from '@scure/base';
 import {
   Cat21Service,
   esploraInscribeTransport,
-  esploraTxStatus,
   type InscribeBroadcastTransport,
   type InscribeHistoryRecord,
   type InscribeHistoryStorage,
@@ -13,6 +12,7 @@ import {
   readInscribeHistory,
   recordInscribe,
   refreshInscribeHistory,
+  type TxChainStatus,
 } from 'ordpool-sdk';
 
 import { bitcoinNetwork } from '../shared/sdk-tokens';
@@ -23,6 +23,9 @@ const CONFIRMED_KEPT = 10;
 
 /** Core's reject reason for a transaction it already holds. */
 const ALREADY_IN_MEMPOOL = 'txn-already-in-mempool';
+
+/** How long a status lookup may take before it counts as unanswered. */
+const STATUS_TIMEOUT_MS = 15_000;
 
 /** A signed reveal the network does not have although its commit is out. */
 export interface RevealToSend {
@@ -36,6 +39,24 @@ function txidOf(rawHex: string): string {
   return Transaction.fromRaw(hex.decode(rawHex), {
     allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true,
   }).id;
+}
+
+/** What storage holds: the records that can be read, and the raw text when any of it cannot. */
+interface Stored {
+  records: InscribeHistoryRecord[];
+  unreadable: string | null;
+}
+
+function parseStored(raw: string | null): Stored {
+  if (raw === null) return { records: [], unreadable: null };
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return { records: [], unreadable: raw };
+  }
+  const records = readInscribeHistory(value);
+  return { records, unreadable: Array.isArray(value) && value.length === records.length ? null : raw };
 }
 
 /** `kept` and `incoming` as one list: a confirmed reveal stays confirmed, otherwise the newer observation counts. */
@@ -79,6 +100,22 @@ export class SignedRevealsService {
   private readonly storage: InscribeHistoryStorage = {
     load: () => this.read(),
     save: (history) => this.write(history),
+  };
+
+  /**
+   * Storage for a lookup: the pairs are stored already and only their last
+   * known status is updated, so a write the browser refuses must not keep the
+   * page from offering the reveals it could not send.
+   */
+  private readonly lookupStorage: InscribeHistoryStorage = {
+    load: () => this.read(),
+    save: (history) => {
+      try {
+        this.write(history);
+      } catch (err) {
+        console.error('[cubes] the status of the signed transactions could not be stored:', err);
+      }
+    },
   };
 
   /**
@@ -132,46 +169,70 @@ export class SignedRevealsService {
   async sendMissing(): Promise<void> {
     if (!this.read().some((r) => r.status !== 'confirmed')) return;
     const { history, results } = await refreshInscribeHistory(
-      this.storage,
-      { txStatus: esploraTxStatus([this.endpoint]), sendTransaction: (rawHex) => this.node.sendTransaction(rawHex) },
+      this.lookupStorage,
+      { txStatus: (txid) => this.txStatus(txid), sendTransaction: (rawHex) => this.node.sendTransaction(rawHex) },
       Infinity,
     );
     // A page closed before its mint had settled never listed the cube under "My cubes".
     for (const { commit, reveal } of history) {
       const result = results[commit.txid];
-      const onItsWay = result?.resend === 'sent' || result?.decision.why === 'reveal-in-mempool';
-      if (onItsWay && !this.pastMints.pastMints().some((m) => m.revealTxId === reveal.txid)) {
-        this.pastMints.record(commit.txid, reveal.txid);
-      }
+      const onItsWay = result?.resend === 'sent' || result?.decision.why === 'reveal-in-mempool'
+        || result?.decision.why === 'reveal-confirmed';
+      if (onItsWay) this.pastMints.recordFromStorage(commit.txid, reveal.txid);
     }
     this.stranded.set(history
       .filter((r) => results[r.commit.txid]?.resend === 'failed')
       .map((r) => ({ commitTxId: r.commit.txid, revealTxId: r.reveal.txid, revealHex: r.reveal.hex })));
   }
 
-  /** Whether this browser holds the reveal, so closing the page does not lose it. */
+  /**
+   * Where the network has a transaction. Asks for the transaction itself:
+   * `/tx/<txid>/status` answers `{"confirmed":false}` for an unknown one too,
+   * so only the 404 of `/tx/<txid>` says it is missing. Anything else that is
+   * not a clear answer rejects, which the SDK reads as "ask again later".
+   */
+  private async txStatus(txid: string): Promise<TxChainStatus> {
+    const res = await fetch(`${this.endpoint}/tx/${txid}`, { signal: AbortSignal.timeout(STATUS_TIMEOUT_MS) });
+    if (res.status === 404) return 'missing';
+    if (!res.ok) throw new Error(`status of ${txid} unavailable: HTTP ${res.status}`);
+    const tx = await res.json() as { status?: { confirmed?: unknown } } | null;
+    const confirmed = tx?.status?.confirmed;
+    if (typeof confirmed !== 'boolean') throw new Error(`status of ${txid} unavailable: the answer carries none`);
+    return confirmed ? 'confirmed' : 'mempool';
+  }
+
+  /**
+   * Whether this browser holds the reveal, so closing the page does not lose
+   * it. Storage that cannot be read holds nothing the reader could rely on.
+   */
   holds(revealTxId: string): boolean {
-    return this.read().some((r) => r.reveal.txid === revealTxId);
+    try {
+      return this.read().some((r) => r.reveal.txid === revealTxId);
+    } catch {
+      return false;
+    }
   }
 
   private read(): InscribeHistoryRecord[] {
-    const raw = localStorage.getItem(this.storageKey);
-    if (raw === null) return [];
-    try {
-      return readInscribeHistory(JSON.parse(raw));
-    } catch (err) {
-      console.error('[cubes] the stored signed transactions are unreadable:', err);
-      return [];
-    }
+    return parseStored(localStorage.getItem(this.storageKey)).records;
   }
 
   /**
    * Writes `history` over what is stored now, not over what was loaded: a
    * lookup takes seconds, and a mint in this or another tab may have been
    * stored meanwhile. Only confirmed records give way when space runs out.
+   * Text that cannot be read may still hold a signed reveal, so it is set
+   * aside under a key of its own first; where that fails, nothing is written.
    */
   private write(history: readonly InscribeHistoryRecord[]): void {
-    let list: InscribeHistoryRecord[] = merged(this.read(), history);
+    const { records, unreadable } = parseStored(localStorage.getItem(this.storageKey));
+    if (unreadable !== null) {
+      const aside = `${this.storageKey}_unreadable_${crypto.randomUUID()}`;
+      localStorage.setItem(aside, unreadable);
+      if (localStorage.getItem(aside) !== unreadable) throw new Error('the browser did not keep the unreadable signed transactions');
+      console.error(`[cubes] stored signed transactions could not be read; their text is kept under ${aside}`);
+    }
+    let list: InscribeHistoryRecord[] = merged(records, history);
     const confirmed = list.filter((r) => r.status === 'confirmed');
     const dropped = new Set(confirmed.slice(CONFIRMED_KEPT));
     list = list.filter((r) => !dropped.has(r));

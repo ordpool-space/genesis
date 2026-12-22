@@ -118,6 +118,7 @@ import { FundingDroppedSelection } from './funding-dropped-selection';
 import { FundingExpertRequired } from './funding-expert-required';
 import { MintError } from './mint-error';
 import { RevealResend } from './reveal-resend';
+import { PastMintsService } from '../services/past-mints.service';
 import { SignedRevealsService } from '../services/signed-reveals.service';
 import { SentenceCounts } from './sentence-counts';
 import { SideImageProbeService } from './side-image-probe.service';
@@ -1075,6 +1076,40 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(asksBeforeUnload()).toBe(false);
       });
 
+      it('the commit is out and the storage is locked: the box still stands, and asks to keep the page open', async () => {
+        // First the pair is checked, then the reveal alone, then it is sent.
+        const answers = [
+          json([{ allowed: false, 'reject-reason': 'txn-already-in-mempool' }, { allowed: false, 'reject-reason': 'missing-inputs' }]),
+          json([{ allowed: true }]),
+        ];
+        const posts = stubPosts(async () => answers.shift() ?? new Response('refused', { status: 400 }));
+        const el = await renderedCheckout(SEPARATE);
+        const locked = (method: 'getItem' | 'setItem') => {
+          const real = Storage.prototype[method] as (this: Storage, ...args: string[]) => string | null;
+          vi.spyOn(Storage.prototype, method).mockImplementation(function (this: Storage, ...args: string[]) {
+            if (args[0].startsWith('cube_signed_reveals')) throw new DOMException('denied', 'SecurityError');
+            return real.apply(this, args);
+          } as never);
+        };
+        locked('getItem');
+        locked('setItem');
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await mintAndSign(el);
+        await vi.waitFor(() => { expect(box(el)).not.toBeNull(); });
+        expect(posts.slice(0, 3)).toEqual(['/txs/test', '/txs/test', '/tx']);
+        box(el)!.querySelector<HTMLButtonElement>('[data-testid="mint-reveal-resend-btn"]')!.click();
+        const failed = await vi.waitFor(() => {
+          const line = box(el)?.querySelector('[data-testid="mint-reveal-resend-error"]');
+          if (!line) throw new Error('no answer yet');
+          return lineText(line);
+        });
+        expect(failed).toBe('The Bitcoin node did not take it. Keep this page open and try again.');
+        expect(logged.mock.calls.map(([text]) => String(text).split(':')[0])).toEqual([
+          '[cubes] the signed reveal could not be stored', '[cubes] mint failed (reveal-pending)', '[cubes] reveal resend refused',
+        ]);
+        vi.restoreAllMocks();
+      });
+
       it('left behind by an earlier visit: the box stands above the form with the checkout closed, and sends it', async () => {
         // The sent cube appears under "My cubes", whose preview waits for the viewport.
         vi.stubGlobal('IntersectionObserver', class { observe(): void { /* never in view */ } disconnect(): void { /* nothing held */ } unobserve(): void { /* nothing held */ } });
@@ -1094,6 +1129,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         await vi.waitFor(() => { expect(box(el)?.querySelector('[data-testid="mint-reveal-resend-sent"]')).toBeTruthy(); });
         expect(posts).toEqual(['/tx']);
         expect(service.stranded()).toEqual([]);
+        expect(TestBed.inject(PastMintsService).pastMints().map((m) => [m.revealTxId, m.ordinalsAddress])).toEqual([[sent, '']]);
       });
     });
 
