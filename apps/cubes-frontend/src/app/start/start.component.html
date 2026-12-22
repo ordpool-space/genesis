@@ -565,18 +565,21 @@
             <app-sentence-counts class="form-small" [counts]="intro.counts" />
           }
           @for (req of consentRequests(); track req.token; let i = $index) {
-            <div class="form-check" [attr.data-testid]="'mint-consent-' + i">
-              <input #box type="checkbox" class="form-check-input"
-                     [id]="'mint-consent-input-' + i"
-                     [attr.data-testid]="'mint-consent-input-' + i"
-                     [checked]="consentTicks().has(req.token)"
-                     (change)="toggleConsent(req.token, box.checked)" />
+            <div class="form-check form-consent" [attr.data-testid]="'mint-consent-' + i">
               <!-- One label per statement, its lists between them and outside
                    of them: a click into a list never ticks the box. -->
               @for (statement of req.statementDetails; track $index) {
                 <label class="form-check-label d-block form-statement" [for]="'mint-consent-input-' + i" data-testid="mint-consent-statement">{{ statement.text }}</label>
                 <app-sentence-counts class="form-small" [counts]="statement.counts" />
               }
+              <!-- Last in the document, so a keyboard or a screen reader passes
+                   every statement and list before the box; the grid draws it
+                   left of the first statement. -->
+              <input #box type="checkbox" class="form-check-input"
+                     [id]="'mint-consent-input-' + i"
+                     [attr.data-testid]="'mint-consent-input-' + i"
+                     [checked]="consentTicks().has(req.token)"
+                     (change)="toggleConsent(req.token, box.checked)" />
             </div>
           }
           @if (consentOnFunding()) {

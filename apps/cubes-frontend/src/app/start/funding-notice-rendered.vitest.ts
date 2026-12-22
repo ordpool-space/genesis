@@ -260,6 +260,7 @@ interface StartDriver {
   fundingExpertRequired(): boolean;
   landingInfo(): ToldSentence[];
   insufficientFunds(): InsufficientFunds | null;
+  orch: { refreshUtxos(): Promise<unknown> };
   consentTicks(): ReadonlySet<string>;
   consentRequests(): { token: string; outpoint: string; statements: string[] }[];
   startCheckout(): void;
@@ -1052,6 +1053,43 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       expect(mintButton(el)?.disabled).toBe(true);
     });
 
+    it('one address, the picked coin left the wallet and the one left keeps its inscription on the landing sat: the drop is told, the info line stands, Mint is on', async () => {
+      const picked = electrsConfirmedUtxoFixture({ txid: 'e'.repeat(64), vout: 0, value: 50_000 });
+      const staying = builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: 0 }] });
+      // Without a pick the mint uses the smaller coin, so picking the larger one is a choice of the reader's own.
+      const larger = builtCoinAnswers({ outpoint: outpoint(picked), value: picked.value, inscriptions: [{ id: `${'2'.repeat(64)}i0`, offset: 0 }] });
+      const coins: TxnOutput[] = [COIN, picked];
+      stubNetwork(ONE_ADDRESS.payment, {}, coins, { ...routesForCoinAnswers(staying, urls), ...routesForCoinAnswers(larger, urls) });
+      const el = await renderedCheckout(ONE_ADDRESS);
+      el.querySelector<HTMLButtonElement>('[data-testid="mint-change-coin"]')?.click();
+      TestBed.tick();
+      const radio = (coin: TxnOutput) => el.querySelector<HTMLInputElement>(`[data-outpoint="${outpoint(coin)}"] [data-testid^="mint-expert-pick-"]`);
+      expect([radio(COIN)?.checked, radio(picked)?.checked]).toEqual([true, false]);
+      radio(picked)?.click();
+      await vi.waitFor(() => {
+        TestBed.tick();
+        if (!radio(picked)?.checked || mintButton(el)?.disabled !== false) throw new Error('the pick is not used yet');
+      }, { timeout: 10_000, interval: 50 });
+      expect(el.querySelector('app-funding-dropped-selection')).toBeNull();
+
+      // Spent elsewhere: the wallet's next read no longer lists the picked coin.
+      coins.splice(coins.indexOf(picked), 1);
+      await rendered?.component.orch.refreshUtxos();
+      await vi.waitFor(() => {
+        TestBed.tick();
+        if (!el.querySelector('app-funding-dropped-selection') || mintButton(el)?.disabled !== false) throw new Error('not settled after the drop');
+      }, { timeout: 10_000, interval: 50 });
+
+      expect(lineText(el.querySelector('app-funding-dropped-selection') ?? el)).toBe('The coin you picked is no longer in the wallet, so it was replaced.');
+      const lines = [...el.querySelectorAll('[data-testid="mint-landing-info-line"]')].map(lineText);
+      expect(lines.join(' ')).toContain(`Inscription ${INSCRIPTION.slice(0, 8)}…${INSCRIPTION.slice(-8)}`);
+      expect(lines).toEqual(
+        rendered?.component.landingInfo().map((l) => l.text.replace(/\s+/g, ' ')));
+      expect(radio(COIN)?.checked).toBe(true);
+      expect(checkboxes(el)).toEqual([]);
+      expect(mintButton(el)?.disabled).toBe(false);
+    });
+
     it('the scan names an inscription, ord cannot say on which sat: the SDK\'s intro and statement, one unticked box, Mint disabled', async () => {
       // The scan reads the coin's `/output` and names the inscription; by the
       // read of the sat the new inscription goes onto, ord no longer answers.
@@ -1139,6 +1177,11 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         // Opening lists is reading: the box stays as it was, and no list sits in its label.
         expect(checkboxes(el).map((b) => b.checked)).toEqual([false]);
         expect(el.querySelector('label app-sentence-counts')).toBeNull();
+        // A keyboard or a screen reader passes every statement and list before the box.
+        const consent = el.querySelector('[data-testid="mint-consent-0"]');
+        const inOrder = [...(consent?.querySelectorAll('[data-testid="mint-consent-statement"], [data-role="asset-items"], input') ?? [])];
+        expect(inOrder.map((n) => n.tagName === 'INPUT' ? 'box' : n.getAttribute('data-role') ? 'list' : 'statement'))
+          .toEqual(['statement', 'list', 'statement', 'list', 'box']);
         expect(mintButton(el)?.disabled).toBe(true);
       });
 

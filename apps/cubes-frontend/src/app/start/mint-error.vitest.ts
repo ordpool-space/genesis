@@ -79,13 +79,15 @@ describe('MintError: the reader gets a sentence, the console gets the raw text',
       { label: 'more than 1 rare sat', kind: 'rare-sat', items: [rareSat(77)], complete: false },
     ]);
     const lists = [...el.querySelectorAll('[data-role="sentence-count"]')];
-    expect(lists.map((l) => l.textContent?.trim())).toEqual(['11 rare sats', 'more than 1 rare sat']);
+    expect(lists.map((l) => l.querySelector('[data-role="asset-count"]')?.textContent?.trim())).toEqual(['11 rare sats', 'more than 1 rare sat']);
+    // The note stands there before anything is opened, so nobody takes the count for the whole.
+    const notes = () => lists.map((l) => l.querySelector('[data-role="asset-items-incomplete"]')?.textContent ?? null);
+    expect(notes()).toEqual([null, 'This coin carries more rare sats than listed here.']);
     for (const l of lists) l.querySelector<HTMLButtonElement>('[data-role="asset-count"]')?.click();
     TestBed.tick();
     expect(lists.map((l) => [...l.querySelectorAll('[data-role="asset-items"] a')].map((a) => a.getAttribute('href')?.split('/').pop())))
       .toEqual([Array.from({ length: 11 }, (_, i) => String(i + 1)), ['77']]);
-    expect(lists.map((l) => l.querySelector('[data-role="asset-items-incomplete"]')?.textContent ?? null))
-      .toEqual([null, 'This coin carries more rare sats than listed here.']);
+    expect(notes()).toEqual([null, 'This coin carries more rare sats than listed here.']);
   });
 
   it('stands in with a neutral sentence when the SDK has none', () => {

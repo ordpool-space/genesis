@@ -19,10 +19,10 @@ import { AssetLineText } from './asset-line-text';
       <button type="button" class="form-link" data-role="asset-count"
               [attr.data-testid]="testId()" [attr.title]="line().title" [attr.aria-expanded]="open()"
               (click)="open.set(!open()); $event.preventDefault()"><app-asset-line-text [line]="line()" /></button>
+      @if (!complete()) {
+        <span class="d-block" data-role="asset-items-incomplete">This coin carries more rare sats than listed here.</span>
+      }
       @if (open()) {
-        @if (!complete()) {
-          <span class="d-block" data-role="asset-items-incomplete">This coin carries more rare sats than listed here.</span>
-        }
         <span class="asset-items" role="list" data-role="asset-items">
           @for (item of items; track $index) {
             <span class="d-block" role="listitem">
@@ -47,8 +47,8 @@ export class AssetLine {
   /** The test id of the line's link, text or button; none by default. */
   readonly testId = input<string | null>(null);
   /**
-   * False when the coin carries more than `items` lists: the open list says
-   * so. Only rare sats are ever listed in part (`SentenceCount.complete`).
+   * False when the coin carries more than `items` lists: the line says so,
+   * also while the list is closed. Only rare sats are ever listed in part (`SentenceCount.complete`).
    */
   readonly complete = input(true);
 
