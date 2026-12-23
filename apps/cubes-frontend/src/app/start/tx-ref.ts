@@ -1,6 +1,6 @@
-import { Component, input, signal } from '@angular/core';
+import { Component, input } from '@angular/core';
 
-import { ShortId } from '../layout/short-id';
+import { CopyId } from '../layout/copy-id';
 import { ShortIdPipe } from '../layout/short-id.pipe';
 
 /**
@@ -11,11 +11,10 @@ import { ShortIdPipe } from '../layout/short-id.pipe';
  */
 @Component({
   selector: 'app-tx-ref',
-  imports: [ShortId, ShortIdPipe],
+  imports: [CopyId, ShortIdPipe],
   template: `
     @if (copy()) {
-      @if (label()) { {{ label() }}&nbsp;}<app-short-id [value]="txid()" [(open)]="open" />
-      <button type="button" class="form-link" data-role="copy" (click)="copyId()">{{ copied() ? 'Copied' : 'Copy' }}</button>
+      @if (label()) { {{ label() }}&nbsp;}<app-copy-id [value]="txid()" />
     } @else {
       <a [href]="'https://ordpool.space/tx/' + txid()" target="_blank" rel="noopener" [title]="txid()">@if (label()) {{{ label() }}&nbsp;}{{ txid() | shortId }}</a>
     }
@@ -26,15 +25,4 @@ export class TxRef {
   /** What the id belongs to, in front of it. */
   readonly label = input('');
   readonly copy = input(false);
-
-  protected readonly open = signal(false);
-  protected readonly copied = signal(false);
-
-  protected async copyId(): Promise<void> {
-    // Outside a secure context the browser offers no clipboard at all.
-    this.copied.set(await (navigator.clipboard?.writeText(this.txid()) ?? Promise.reject(new Error('no clipboard')))
-      .then(() => true, () => false));
-    // To copy by hand the whole id has to be there.
-    if (!this.copied()) this.open.set(true);
-  }
 }

@@ -189,29 +189,11 @@
     }
     <div class="mb-2">
       <div class="small text-muted">Ordinals address</div>
-      <div class="d-flex align-items-center gap-2">
-        <code class="small text-truncate" data-testid="wallet-popover-ordinals-address" [title]="wallet.ordinalsAddress">
-          {{ wallet.ordinalsAddress | shortId }}
-        </code>
-        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
-                (click)="copyToClipboard(wallet.ordinalsAddress)"
-                title="Copy ordinals address">
-          <i class="bi bi-clipboard"></i>
-        </button>
-      </div>
+      <div class="small" data-testid="wallet-popover-ordinals-address" [title]="wallet.ordinalsAddress"><app-copy-id [value]="wallet.ordinalsAddress" what="ordinals address" /></div>
     </div>
     <div class="mb-3">
       <div class="small text-muted">Payment address</div>
-      <div class="d-flex align-items-center gap-2">
-        <code class="small text-truncate" data-testid="wallet-popover-payment-address" [title]="wallet.paymentAddress">
-          {{ wallet.paymentAddress | shortId }}
-        </code>
-        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
-                (click)="copyToClipboard(wallet.paymentAddress)"
-                title="Copy payment address">
-          <i class="bi bi-clipboard"></i>
-        </button>
-      </div>
+      <div class="small" data-testid="wallet-popover-payment-address" [title]="wallet.paymentAddress"><app-copy-id [value]="wallet.paymentAddress" what="payment address" /></div>
     </div>
     <button type="button"
             class="btn btn-outline-danger btn-sm w-100 text-nowrap"

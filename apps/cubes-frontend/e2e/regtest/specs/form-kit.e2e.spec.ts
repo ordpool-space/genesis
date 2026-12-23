@@ -28,6 +28,7 @@ import { COST_LINE_LABELS, FEE_TIER_LABELS, feeRateInputError, feeTierMarkerPosi
 import { connectDialogViolations, costLineReading, feeStripReading, ledgerFitReading, ledgerSum, formColumnViolations, ledgerSizeViolations, ledgerTextEdgeViolations, numberBreaks } from '../form-alignment';
 import {
   openWalletPopover,
+  readWalletPopoverAddress,
   connectWatchOnly,
   CUBES_URL,
   fillCubeSides,
@@ -167,13 +168,23 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
     expect(connected[width].right, `the connected header button runs past the screen at ${width} px`).toBeLessThanOrEqual(width);
   }
 
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   // The menu under that button lies above the banner cube: its buttons take a
   // click on every width, and Disconnect brings "Connect" back.
   for (const width of [390, 1280] as const) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     await openWalletPopover(page);
     const menu = page.locator('.wallet-popover');
-    for (const button of await menu.getByRole('button').all()) await button.click({ trial: true });
+    // Plain clicks: Playwright refuses one that would land on something above the button.
+    for (const field of ['wallet-popover-ordinals-address', 'wallet-popover-payment-address'] as const) {
+      const address = await readWalletPopoverAddress(page, field);
+      await page.evaluate(() => navigator.clipboard.writeText('nothing copied yet'));
+      await page.getByTestId(field).locator('[data-role="copy"]').click();
+      await expect(page.getByTestId(field).locator('[data-role="copy"]')).toHaveText('Copied');
+      expect(await page.evaluate(() => navigator.clipboard.readText()), `${field} on the clipboard at ${width} px`).toBe(address);
+      expect(address).toMatch(/^bcrt1p[a-z0-9]{58}$/);
+    }
+    await page.getByTestId('wallet-disconnect').click({ trial: true });
     const box = await menu.boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= width, `the wallet menu at ${width} px: ${JSON.stringify(box)}`).toBe(true);
     if (width === 1280) await stateShots(page, menu, 'wallet-menu');

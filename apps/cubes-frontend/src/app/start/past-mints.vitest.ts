@@ -25,6 +25,7 @@ import { MintStatusService, type MintTxStatus } from '../services/mint-status.se
 import { type MyCube, PastMintsService } from '../services/past-mints.service';
 import { REAL_CUBES } from '../services/testing/real-cubes.fixture';
 import { PastMints } from './past-mints';
+import { CopyId } from '../layout/copy-id';
 import { ShortId } from '../layout/short-id';
 import { TxRef } from './tx-ref';
 
@@ -88,7 +89,7 @@ describe('Your past mints', () => {
   beforeAll(async () => {
     // JIT cannot see signal inputs and queries before the class is instantiated; the Angular CLI adds the same decorators.
     for (const [proto, name, required] of [
-      [TxRef.prototype, 'txid', true], [TxRef.prototype, 'label', false], [TxRef.prototype, 'copy', false], [ShortId.prototype, 'value', true], [ShortId.prototype, 'open', false],
+      [TxRef.prototype, 'txid', true], [TxRef.prototype, 'label', false], [TxRef.prototype, 'copy', false], [CopyId.prototype, 'value', true], [CopyId.prototype, 'what', false], [ShortId.prototype, 'value', true], [ShortId.prototype, 'open', false],
       [ToggleIframeDirective.prototype, 'toggleInscriptionId', false], [ToggleIframeDirective.prototype, 'previewBase', false], [ToggleIframeDirective.prototype, 'cubeHtml', false],
     ] as const) Input({ isSignal: true, alias: name, required } as never)(proto, name);
     Output('openChange')(ShortId.prototype, 'open');

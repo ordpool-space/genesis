@@ -306,6 +306,12 @@
   overflow-wrap: anywhere;
 }
 
+// The gap belongs to the id: at a line's end it vanishes, so a button that
+// wraps below an opened id starts on the left edge.
+app-short-id:has(+ .form-link) .short-id {
+  margin-right: 0.5rem;
+}
+
 .form-id {
   font-family: var(--bs-font-monospace);
 }

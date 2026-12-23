@@ -124,6 +124,7 @@ import { MintHistoryService } from '../services/mint-history.service';
 import { PastMintsService } from '../services/past-mints.service';
 import { SentenceCounts } from './sentence-counts';
 import { Moment } from '../layout/moment';
+import { CopyId } from '../layout/copy-id';
 import { ShortId } from '../layout/short-id';
 import { SideImageProbeService } from './side-image-probe.service';
 import { ORDINAL_ROUTES } from '../ordinal.routes';
@@ -404,6 +405,8 @@ function registerSignalInputs(): void {
     [TxRef.prototype, 'txid', true],
     [TxRef.prototype, 'label', false],
     [TxRef.prototype, 'copy', false],
+    [CopyId.prototype, 'value', true],
+    [CopyId.prototype, 'what', false],
     [ShortId.prototype, 'value', true],
     [ShortId.prototype, 'open', false],
     [Moment.prototype, 'seconds', true],
@@ -417,7 +420,7 @@ function registerSignalInputs(): void {
   // `output()` likewise: without this the parent's `(pick)` listens for a DOM event nobody fires.
   const outputs: [object, string][] = [
     [CoinCard.prototype, 'pick'],
-        [CoinCard.prototype, 'scan'],
+    [CoinCard.prototype, 'scan'],
     [FundingExpertRequired.prototype, 'chooseCoin'],
   ];
   for (const [proto, name] of outputs) {

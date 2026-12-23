@@ -14,7 +14,7 @@ import {
 import { cat21Config } from '../../shared/sdk-tokens';
 
 import { environment } from '../../../environments/environment';
-import { ShortIdPipe } from '../short-id.pipe';
+import { CopyId } from '../copy-id';
 
 /**
  * Always-visible wallet-connect widget for the app-shell header.
@@ -36,7 +36,7 @@ import { ShortIdPipe } from '../short-id.pipe';
   selector: 'app-wallet-connect',
   templateUrl: './wallet-connect.component.html',
   styleUrls: ['./wallet-connect.component.scss'],
-  imports: [NgbPopoverModule, ShortIdPipe],
+  imports: [NgbPopoverModule, CopyId],
 })
 export class WalletConnectComponent {
   private readonly walletService = inject(WalletService);
@@ -260,10 +260,5 @@ export class WalletConnectComponent {
   disconnect(popover: NgbPopover): void {
     popover.close();
     this.walletService.disconnectWallet();
-  }
-
-  copyToClipboard(text: string): void {
-    if (!text || typeof navigator === 'undefined' || !navigator.clipboard) return;
-    navigator.clipboard.writeText(text).catch(() => {/* ignore */});
   }
 }

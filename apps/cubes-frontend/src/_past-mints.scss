@@ -180,10 +180,6 @@ a.past-mint-title {
   align-self: center;
 }
 
-app-short-id + .form-link {
-  margin-left: 0.5rem;
-}
-
 // On a phone the picture is small beside the name, and what there is to read
 // goes over the whole width below both.
 @media (max-width: 575.98px) {
