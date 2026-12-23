@@ -237,7 +237,14 @@ test('mint a cube via xverse: fill form → sign in wallet → broadcast → ord
   // data-testid="mint-payment-address"). Same pattern cat21.space uses.
   const paymentAddrLocator = cubes.locator('[data-testid="mint-payment-address"]');
   await expect(paymentAddrLocator).toBeVisible();
-  const paymentAddr = (await paymentAddrLocator.getAttribute('aria-label'))?.trim() ?? '';
+  // Shortened as text; a tap shows the whole address, a second one shortens it again.
+  const shownAddress = paymentAddrLocator.getByRole('button');
+  await expect(shownAddress).toHaveText(/^\S{8}…\S{8}$/);
+  await shownAddress.click();
+  await expect(shownAddress).toHaveText((await paymentAddrLocator.getAttribute('title')) ?? '');
+  await shownAddress.click();
+  await expect(shownAddress).toHaveText(/^\S{8}…\S{8}$/);
+  const paymentAddr = (await paymentAddrLocator.getAttribute('title'))?.trim() ?? '';
   expect(paymentAddr).toMatch(/^bcrt1q|^bcrt1p|^m[a-zA-Z0-9]/);
   console.log(`[cube-mint] payment address: ${paymentAddr}`);
 
@@ -290,7 +297,7 @@ test('mint a cube via xverse: fill form → sign in wallet → broadcast → ord
   //   different one would hold no funds and the mint would wait on a
   //   UTXO that does not exist. If they differ, fund the new one too and
   //   reload once more so the orchestrator's utxos$ re-fires.
-  const paymentAddrAfterReload = (await paymentAddrLocator.getAttribute('aria-label'))?.trim() ?? '';
+  const paymentAddrAfterReload = (await paymentAddrLocator.getAttribute('title'))?.trim() ?? '';
   console.log(`[cube-mint] payment address after reload: ${paymentAddrAfterReload}`);
   if (paymentAddrAfterReload !== paymentAddr) {
     console.log(`[cube-mint] address changed across reload: ${paymentAddr} -> ${paymentAddrAfterReload}, refunding`);
@@ -405,7 +412,7 @@ test('mint a cube via xverse: fill form → sign in wallet → broadcast → ord
   const myList = cubes.getByTestId('my-cubes-list');
   await expect(myList).toBeVisible();
   // The reveal txid shortened in the middle, the full txid in title.
-  const revealShort = `${revealTxId.slice(0, 6)}...${revealTxId.slice(-6)}`;
+  const revealShort = `${revealTxId.slice(0, 8)}…${revealTxId.slice(-8)}`;
   await expect(cubes.locator('[data-testid="mint-reveal-txid"]')).toHaveText(revealShort);
   await expect(cubes.locator('[data-testid="mint-reveal-txid"]')).toHaveAttribute('title', revealTxId);
   const listed = myList.locator(`[data-testid="my-cube"][data-reveal="${revealTxId}"]`);

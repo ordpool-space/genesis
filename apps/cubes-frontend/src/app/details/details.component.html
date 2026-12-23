@@ -30,7 +30,7 @@
       rel="noopener"
       [title]="insc.inscriptionId"
     >
-      ◉ {{ insc.inscriptionId | shortenAddress }}
+      ◉ {{ insc.inscriptionId | shortId }}
     </a>
   </div>
 
@@ -44,8 +44,8 @@
       {{ insc.blockHeight }}
     </a>
     @if (insc.timestamp) {
-      <span class="text-muted ms-2" data-testid="details-block-utc">
-        (mined {{ (insc.timestamp * 1000) | date:'yyyy-MM-dd HH:mm':'UTC' }} UTC)
+      <span class="text-muted ms-2" data-testid="details-block-time">
+        (mined <span class="text-nowrap"><app-moment [seconds]="insc.timestamp" />)</span>
       </span>
     }
   </div>
@@ -59,7 +59,7 @@
         rel="noopener"
         [title]="firstOwner"
       >
-        ◉ {{ firstOwner | shortenAddress }}
+        ◉ {{ firstOwner | shortId }}
       </a>
     </div>
   }
@@ -131,7 +131,7 @@
         <td class="ps-2">
           @if (attribute.trait_type.includes('Side')) {
             <a [href]="environment.ordinalsExplorerDetails + attribute.value" target="_blank" rel="noopener" [title]="attribute.value">
-              ◉ {{ attribute.value | shortenAddress }}
+              ◉ {{ attribute.value | shortId }}
             </a>
           } @else {
             {{ attribute.value }}

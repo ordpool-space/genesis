@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { DISCARD_EXPORT_CONFIRMATION, entryBelongsTo, HISTORY_ACTION_LABELS, type HistoryAction, WalletService } from 'ordpool-sdk';
@@ -8,6 +8,7 @@ import { from } from 'rxjs';
 
 import { environment } from '../../environments/environment';
 import { ToggleIframeDirective } from '../layout/toggle-iframe.directive';
+import { ClockService } from '../services/clock.service';
 import { cubesInReveals } from '../services/cube-in-reveal';
 import { MintHistoryService } from '../services/mint-history.service';
 import { MintStatusService } from '../services/mint-status.service';
@@ -17,7 +18,6 @@ import { pastMintCards, shownWithoutWallet, uncheckedSentence } from './past-min
 import { TxRef } from './tx-ref';
 
 /** How often the clock behind "today" moves on. */
-const CLOCK_MS = 30_000;
 
 /** Tiles in a row of the grid, as `_past-mints.scss` lays them out. */
 const columnsNow = (): number => (window.innerWidth >= 992 ? 4 : window.innerWidth >= 768 ? 3 : 2);
@@ -47,7 +47,7 @@ export class PastMints {
   protected readonly discardWarning = DISCARD_EXPORT_CONFIRMATION;
 
   protected readonly wallet = toSignal(this.wallets.connectedWallet$, { initialValue: null });
-  private readonly now = signal(new Date());
+  private readonly clock = inject(ClockService);
   protected readonly columnsNow = columnsNow;
   protected readonly columns = signal(columnsNow());
   protected readonly showAll = signal(false);
@@ -76,7 +76,7 @@ export class PastMints {
       indexed: this.pastMints.indexedByReveal(),
       cubeIn: (revealHex) => this.cubeIn(revealHex),
       statusOf: (txid) => this.mintStatus.statusOf(txid)(),
-      now: this.now(),
+      now: this.clock.now(),
     });
   });
   protected readonly unchecked = computed(() => uncheckedSentence(this.cards()));
@@ -102,11 +102,6 @@ export class PastMints {
   protected readonly discarding = signal<string | null>(null);
   protected readonly failed = signal<{ txid: string; text: string } | null>(null);
   private readonly keepButton = viewChild<ElementRef<HTMLButtonElement>>('keepButton');
-
-  constructor() {
-    const clock = setInterval(() => this.now.set(new Date()), CLOCK_MS);
-    inject(DestroyRef).onDestroy(() => clearInterval(clock));
-  }
 
   protected act(action: HistoryAction, txid: string): void {
     switch (action) {

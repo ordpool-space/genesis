@@ -191,7 +191,7 @@
       <div class="small text-muted">Ordinals address</div>
       <div class="d-flex align-items-center gap-2">
         <code class="small text-truncate" data-testid="wallet-popover-ordinals-address" [title]="wallet.ordinalsAddress">
-          {{ shortAddress(wallet.ordinalsAddress) }}
+          {{ wallet.ordinalsAddress | shortId }}
         </code>
         <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
                 (click)="copyToClipboard(wallet.ordinalsAddress)"
@@ -204,7 +204,7 @@
       <div class="small text-muted">Payment address</div>
       <div class="d-flex align-items-center gap-2">
         <code class="small text-truncate" data-testid="wallet-popover-payment-address" [title]="wallet.paymentAddress">
-          {{ shortAddress(wallet.paymentAddress) }}
+          {{ wallet.paymentAddress | shortId }}
         </code>
         <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
                 (click)="copyToClipboard(wallet.paymentAddress)"

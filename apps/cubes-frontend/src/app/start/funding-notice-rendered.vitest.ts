@@ -123,6 +123,8 @@ import { TxRef } from './tx-ref';
 import { MintHistoryService } from '../services/mint-history.service';
 import { PastMintsService } from '../services/past-mints.service';
 import { SentenceCounts } from './sentence-counts';
+import { Moment } from '../layout/moment';
+import { ShortId } from '../layout/short-id';
 import { SideImageProbeService } from './side-image-probe.service';
 import { ORDINAL_ROUTES } from '../ordinal.routes';
 import { StartComponent } from './start.component';
@@ -402,6 +404,9 @@ function registerSignalInputs(): void {
     [TxRef.prototype, 'txid', true],
     [TxRef.prototype, 'label', false],
     [TxRef.prototype, 'copy', false],
+    [ShortId.prototype, 'value', true],
+    [ShortId.prototype, 'open', false],
+    [Moment.prototype, 'seconds', true],
   ];
   for (const [proto, name, required, alias] of signalInputs) {
     Input({ isSignal: true, alias: alias ?? name, required } as never)(proto, name);
@@ -412,12 +417,13 @@ function registerSignalInputs(): void {
   // `output()` likewise: without this the parent's `(pick)` listens for a DOM event nobody fires.
   const outputs: [object, string][] = [
     [CoinCard.prototype, 'pick'],
-    [CoinCard.prototype, 'scan'],
+        [CoinCard.prototype, 'scan'],
     [FundingExpertRequired.prototype, 'chooseCoin'],
   ];
   for (const [proto, name] of outputs) {
     Output(name)(proto, name);
   }
+  Output('openChange')(ShortId.prototype, 'open');
 }
 
 const mintButton = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('[data-testid="mint-btn"]');
@@ -1012,6 +1018,22 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         setItem.call(this, k, v);
       });
     };
+
+    it('the paying address and the coin are shortened, whole in the tooltip, and open on a tap', async () => {
+      stubCoin(SEPARATE.payment, builtCoin({}));
+      const el = await renderedCheckout(SEPARATE);
+      for (const [testId, whole, short] of [
+        ['mint-payment-address', SEPARATE.payment, `${SEPARATE.payment.slice(0, 8)}…${SEPARATE.payment.slice(-8)}`],
+        ['mint-found-funds-source', outpoint(COIN), 'cccccccc…cccccccc:0'],
+      ]) {
+        const holder = el.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!;
+        const id = holder.querySelector('button')!;
+        expect([holder.title, id.title, lineText(id)]).toEqual([whole, whole, short]);
+        id.click();
+        TestBed.tick();
+        expect(lineText(id)).toBe(whole);
+      }
+    });
 
     describe('while a mint runs, nothing on the page pretends to cancel it', () => {
       const closers = (el: HTMLElement) => ['mint-cancel', 'mint-close', 'craft-another-cube', 'mint-btn']

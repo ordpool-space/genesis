@@ -290,6 +290,22 @@
 // An identifier (an inscription id, an outpoint, an address, a txid), the
 // thing a person compares character by character: the monospace face at the
 // size of the text around it, no size of its own (HQ FORM-CONCEPT.md).
+// `app-short-id`: a shortened id that a tap opens to the whole one, which then
+// wraps wherever its line ends.
+.short-id {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.short-id-open {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .form-id {
   font-family: var(--bs-font-monospace);
 }

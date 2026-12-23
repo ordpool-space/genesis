@@ -1,9 +1,9 @@
-import { DatePipe } from '@angular/common';
 import { Component, computed, inject, input } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 
 import { environment } from '../../environments/environment';
-import { ShortenAddressPipe } from '../layout/shorten-address.pipe';
+import { Moment } from '../layout/moment';
+import { ShortIdPipe } from '../layout/short-id.pipe';
 import { ToggleIframeDirective } from '../layout/toggle-iframe.directive';
 import { CubesDataService } from '../services/cubes-data/cubes-data.service';
 import { CHROME_CURSE_LABEL, chromeCurseExplanation, curseLabel } from '../services/cubes-data/rarity-labels';
@@ -17,9 +17,9 @@ import { shouldIgnoreListKey } from '../shared/utils/list-key';
   templateUrl: './details.component.html',
   styleUrls: ['./details.component.scss'],
   imports: [
-    DatePipe,
+    Moment,
     RouterLink,
-    ShortenAddressPipe,
+    ShortIdPipe,
     ToggleIframeDirective,
   ],
   host: {

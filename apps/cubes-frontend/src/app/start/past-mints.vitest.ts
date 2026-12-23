@@ -9,7 +9,7 @@
  *         always opens to the whole one, and "today" turns into the date at midnight
  */
 import '@angular/localize/init';
-import { Input, provideZonelessChangeDetection, signal, ViewChild, ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
+import { Input, Output, provideZonelessChangeDetection, signal, ViewChild, ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { DISCARD_EXPORT_CONFIRMATION, historyEntryTxid, historySentence, type HistoryFinding, type InscribeHistoryEntry, WalletService } from 'ordpool-sdk';
@@ -25,6 +25,7 @@ import { MintStatusService, type MintTxStatus } from '../services/mint-status.se
 import { type MyCube, PastMintsService } from '../services/past-mints.service';
 import { REAL_CUBES } from '../services/testing/real-cubes.fixture';
 import { PastMints } from './past-mints';
+import { ShortId } from '../layout/short-id';
 import { TxRef } from './tx-ref';
 
 const WALLET = { ordinalsAddress: 'bcrt1pord', paymentAddress: 'bcrt1qpay' };
@@ -87,9 +88,10 @@ describe('Your past mints', () => {
   beforeAll(async () => {
     // JIT cannot see signal inputs and queries before the class is instantiated; the Angular CLI adds the same decorators.
     for (const [proto, name, required] of [
-      [TxRef.prototype, 'txid', true], [TxRef.prototype, 'label', false], [TxRef.prototype, 'copy', false],
+      [TxRef.prototype, 'txid', true], [TxRef.prototype, 'label', false], [TxRef.prototype, 'copy', false], [ShortId.prototype, 'value', true], [ShortId.prototype, 'open', false],
       [ToggleIframeDirective.prototype, 'toggleInscriptionId', false], [ToggleIframeDirective.prototype, 'previewBase', false], [ToggleIframeDirective.prototype, 'cubeHtml', false],
     ] as const) Input({ isSignal: true, alias: name, required } as never)(proto, name);
+    Output('openChange')(ShortId.prototype, 'open');
     ViewChild('keepButton', { isSignal: true } as never)(PastMints.prototype, 'keepButton');
     const here = dirname(fileURLToPath(import.meta.url));
     await resolveComponentResources(async (url: string) => readFileSync(join(here, url), 'utf8'));

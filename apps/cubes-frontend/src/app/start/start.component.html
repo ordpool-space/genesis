@@ -203,9 +203,8 @@
       @if (connectedWallet(); as wallet) {
         <p class="form-small form-muted" data-testid="wallet-connected">
           Paying from your wallet
-          (<span class="font-monospace text-nowrap" data-testid="mint-payment-address"
-                 [attr.aria-label]="wallet.paymentAddress"
-                 [title]="wallet.paymentAddress">{{ connectedAddressShort() }}</span>).
+          <span class="font-monospace" data-testid="mint-payment-address"
+                 [title]="wallet.paymentAddress"><app-short-id [value]="wallet.paymentAddress" /></span>
         </p>
       }
     </div>
@@ -388,7 +387,7 @@
                   <div class="ledger-row ledger-wide">
                     <span class="ledger-label" data-testid="mint-paid-from-label">{{ ledgerLabels.paidFrom }}</span>
                     <span class="ledger-value ledger-paid-from" data-testid="mint-paid-from">
-                      <span class="form-id" data-testid="mint-found-funds-source" [title]="sel.txid + ':' + sel.vout">{{ short(sel.txid) }}:{{ sel.vout }}</span>&ngsp;<button type="button" class="form-link" data-testid="mint-change-coin" (click)="openCoinList()">{{ costLineLabels.changeCoin }}</button>
+                      <span class="form-id" data-testid="mint-found-funds-source" [title]="sel.txid + ':' + sel.vout"><app-short-id [value]="sel.txid + ':' + sel.vout" /></span>&ngsp;<button type="button" class="form-link" data-testid="mint-change-coin" (click)="openCoinList()">{{ costLineLabels.changeCoin }}</button>
                     </span>
                   </div>
                 </div>
@@ -718,11 +717,11 @@
   }
 
   <p class="mb-3">
-    Here you see all <span data-testid="minted-cubes-total">{{ inscriptionsList.totalInscriptions }}</span>&nbsp;cubes that have been inscribed so far.
+    Here you see all <span data-testid="minted-cubes-total">{{ count(inscriptionsList.totalInscriptions) }}</span>&nbsp;cubes that have been inscribed so far.
     @let cursor = cursorResource.value();
     @if (cursor?.lastScannedBlockHeight; as h) {
       Indexed up to block&nbsp;<a [href]="'https://ordpool.space/block/' + h" target="_blank" rel="noopener">#{{ h }}</a>@if (cursor?.lastScannedBlockTimestamp; as ts) {
-        <span class="text-muted" data-testid="cursor-block-utc"> (mined {{ (ts * 1000) | date:'yyyy-MM-dd HH:mm':'UTC' }} UTC)</span>
+        <span class="text-muted text-nowrap" data-testid="cursor-block-time"> (mined&nbsp;<app-moment [seconds]="ts" />)</span>
       }.
     }
   </p>

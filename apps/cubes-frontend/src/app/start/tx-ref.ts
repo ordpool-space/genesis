@@ -1,5 +1,7 @@
-import { Component, computed, input, signal } from '@angular/core';
-import { shortenIdentifier } from 'ordpool-sdk';
+import { Component, input, signal } from '@angular/core';
+
+import { ShortId } from '../layout/short-id';
+import { ShortIdPipe } from '../layout/short-id.pipe';
 
 /**
  * A transaction id shortened the family's way. `copy` is for one the explorer
@@ -9,13 +11,13 @@ import { shortenIdentifier } from 'ordpool-sdk';
  */
 @Component({
   selector: 'app-tx-ref',
+  imports: [ShortId, ShortIdPipe],
   template: `
     @if (copy()) {
-      @if (label()) { {{ label() }}&nbsp;}<button type="button" class="tx-ref-id" [class.tx-ref-open]="open()" [title]="txid()"
-              [attr.aria-label]="txid()" [attr.aria-expanded]="open()" data-role="id" (click)="open.set(!open())">{{ open() ? txid() : short() }}</button>
+      @if (label()) { {{ label() }}&nbsp;}<app-short-id [value]="txid()" [(open)]="open" />
       <button type="button" class="form-link" data-role="copy" (click)="copyId()">{{ copied() ? 'Copied' : 'Copy' }}</button>
     } @else {
-      <a [href]="'https://ordpool.space/tx/' + txid()" target="_blank" rel="noopener" [title]="txid()">@if (label()) {{{ label() }}&nbsp;}{{ short() }}</a>
+      <a [href]="'https://ordpool.space/tx/' + txid()" target="_blank" rel="noopener" [title]="txid()">@if (label()) {{{ label() }}&nbsp;}{{ txid() | shortId }}</a>
     }
   `,
 })
@@ -25,7 +27,6 @@ export class TxRef {
   readonly label = input('');
   readonly copy = input(false);
 
-  protected readonly short = computed(() => shortenIdentifier(this.txid()));
   protected readonly open = signal(false);
   protected readonly copied = signal(false);
 

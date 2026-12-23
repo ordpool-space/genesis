@@ -14,6 +14,7 @@ import {
 import { cat21Config } from '../../shared/sdk-tokens';
 
 import { environment } from '../../../environments/environment';
+import { ShortIdPipe } from '../short-id.pipe';
 
 /**
  * Always-visible wallet-connect widget for the app-shell header.
@@ -35,7 +36,7 @@ import { environment } from '../../../environments/environment';
   selector: 'app-wallet-connect',
   templateUrl: './wallet-connect.component.html',
   styleUrls: ['./wallet-connect.component.scss'],
-  imports: [NgbPopoverModule],
+  imports: [NgbPopoverModule, ShortIdPipe],
 })
 export class WalletConnectComponent {
   private readonly walletService = inject(WalletService);
@@ -121,12 +122,6 @@ export class WalletConnectComponent {
     effect(() => {
       if (this.connectedWallet()) this.closeModal();
     });
-  }
-
-  /** First 6 + last 4 chars for the compact address label. */
-  protected shortAddress(addr: string | undefined | null): string {
-    if (!addr) return '';
-    return addr.length > 12 ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : addr;
   }
 
   open(): void {

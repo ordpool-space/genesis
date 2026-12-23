@@ -180,21 +180,8 @@ a.past-mint-title {
   align-self: center;
 }
 
-.tx-ref-id {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
-
-.tx-ref-id + .form-link {
+app-short-id + .form-link {
   margin-left: 0.5rem;
-}
-
-.tx-ref-open {
-  overflow-wrap: anywhere;
 }
 
 // On a phone the picture is small beside the name, and what there is to read

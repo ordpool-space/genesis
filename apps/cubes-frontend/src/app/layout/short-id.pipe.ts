@@ -1,18 +1,18 @@
 import { Pipe, PipeTransform } from '@angular/core';
-import { shortenId } from 'ordpool-sdk';
+import { shortenOutpoint } from 'ordpool-sdk';
 
 /**
- * A txid, outpoint half or inscription id shortened in the middle
- * (`abc123...def456`), the family rule for an identifier in running text, a
- * notice or a picker row. The element that shows it carries the full value in
- * `title`, and a link or copy button keeps using the full value.
+ * A txid, outpoint, inscription id or address the family's way: eight
+ * characters from each end, the output number whole. The element that shows it
+ * carries the full value in `title` and is a link to the page that shows it;
+ * text without a link is `app-short-id`, which opens on a tap.
  *
  * Not for an address someone sends to: that one is shown whole, because the
  * hidden middle is exactly where a lookalike differs.
  */
-@Pipe({ name: 'shortId', standalone: true })
+@Pipe({ name: 'shortId' })
 export class ShortIdPipe implements PipeTransform {
   transform(value: string | null | undefined): string {
-    return shortenId(value ?? '');
+    return shortenOutpoint(value ?? '');
   }
 }

@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, computed, DestroyRef, effect, inject, input, signal, TemplateRef, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { form, max, min, pattern, required, schema, FormField } from '@angular/forms/signals';
@@ -26,7 +25,6 @@ import {
   isFundingSelectionChangedError,
   isRelayableFeeRate,
   outpointKey,
-  shortenIdentifier,
   toAssetDetail,
   InscribeSnapshot,
   InscribeUtxoSimulation,
@@ -51,7 +49,7 @@ import {
   type ToldSentence,
   formatFiatAmount,
   formatSatAmount,
-  formatSats,
+  formatCount,
   formatSatsWithUsd,
   feeRateInputError,
   FEE_RATE_INPUT_MAX_SAT_PER_VBYTE,
@@ -71,6 +69,8 @@ import { CubePreviewComponent } from '../layout/cube-preview/cube-preview.compon
 import { CubePreviewTitleComponent } from '../layout/cube-preview/cube-preview-title.component';
 import { InscriptionListItemComponent } from '../layout/inscription-list-item/inscription-list-item.component';
 import { ToggleIframeDirective } from '../layout/toggle-iframe.directive';
+import { Moment } from '../layout/moment';
+import { ShortId } from '../layout/short-id';
 import { ShortIdPipe } from '../layout/short-id.pipe';
 import { getCubeHtml, isCubeWarningHtml } from '../services/cube-html';
 import { CubesDataService } from '../services/cubes-data/cubes-data.service';
@@ -236,7 +236,8 @@ function scanForUtxo(
     NgbPagination,
     RouterLink,
     FormField,
-    DatePipe,
+    Moment,
+    ShortId,
     ShortIdPipe,
     CoinCard,
     FundingDroppedSelection,
@@ -1069,22 +1070,16 @@ export class StartComponent {
   protected readonly totalVsize = computed<number | null>(() => this.selectedRow()?.simulation.combinedVsize ?? null);
 
   /**
-   * A count in the checkout (sats without fiat, vbytes, weight units) grouped
-   * the way the money shape groups sats (`formatSats`), so every number in the
-   * checkout carries the same thousands separator.
+   * A count (sats without fiat, vbytes, weight units, cubes), grouped by the
+   * SDK the way it groups sats.
    */
   protected count(n: number): string {
-    return formatSats(n);
+    return formatCount(n);
   }
 
   /** A sat amount as every family surface writes it (`formatSatAmount`): "21 000 sats". */
   protected sat(n: number): string {
     return formatSatAmount(n);
-  }
-
-  /** An identifier shortened the family's way (`shortenIdentifier`), the full value in `title`. */
-  protected short(id: string): string {
-    return shortenIdentifier(id);
   }
 
   /**
@@ -1159,12 +1154,6 @@ export class StartComponent {
   protected readonly priceBeforeCheckoutLabel = computed<string>(() => {
     const price = this.priceBeforeCheckout();
     return price === null ? '' : formatSatsWithUsd(price.sats, this.btcUsdResource.value() ?? null);
-  });
-
-  /** Short middle-ellipsis form of the connected payment address. */
-  protected readonly connectedAddressShort = computed<string>(() => {
-    const addr = this.connectedWallet()?.paymentAddress ?? '';
-    return addr.length > 12 ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : addr;
   });
 
   /** True while the user has clicked Mint but the connect flow hasn't
