@@ -46,10 +46,10 @@ describe('PriceService', () => {
     expect(await rate).toBeNull();
   });
 
-  it('returns a positive USD rate as it is', async () => {
+  it('returns a positive USD rate as it is, with its time', async () => {
     const rate = firstValueFrom(svc.getBtcUsd());
     httpMock.expectOne(PRICES_URL).flush({ ...COLD_START, time: 1795975204, USD: 60_002 });
-    expect(await rate).toBe(60_002);
+    expect(await rate).toEqual({ usd: 60_002, time: 1795975204 });
   });
 
   it('reads a failed request as no rate', async () => {

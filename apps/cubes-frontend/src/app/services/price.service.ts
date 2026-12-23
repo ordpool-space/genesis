@@ -10,6 +10,9 @@ interface PriceResponse {
   EUR?: number;
 }
 
+/** What a bitcoin costs in dollars, and since when (Unix seconds). */
+export interface BtcUsd { usd: number; time: number }
+
 /**
  * Cheap `sat → USD` conversion for the mint cost readout.
  *
@@ -25,7 +28,7 @@ export class PriceService {
   private readonly http = inject(HttpClient);
   private readonly base = environment.mempoolApiUrl;
 
-  getBtcUsd(): Observable<number | null> {
+  getBtcUsd(): Observable<BtcUsd | null> {
     return this.http.get<PriceResponse>(`${this.base}/api/v1/prices`).pipe(
       // Upstream (ordpool-backend price-updater) seeds `USD: -1` on
       // cold start and can transiently return 0 / non-number values
@@ -33,7 +36,7 @@ export class PriceService {
       // finite number as "no price".
       map((p) => {
         const v = p?.USD;
-        return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+        return typeof v === 'number' && Number.isFinite(v) && v > 0 && Number.isFinite(p.time) ? { usd: v, time: p.time! } : null;
       }),
       catchError(() => of(null)),
     );

@@ -551,9 +551,10 @@ test('form-kit: with a BTC rate the fiat amounts render, and the cost line and t
   const page: Page = await context.newPage();
   // Regtest has no rate, so /api/v1/prices is answered with ordpool.space's
   // own captured answer (ordpool-sdk's ordpoolPricesFixture), a fresh body
-  // per request. The rate is read once on load, so a new rate needs a reload.
+  // per request, dated now: a rate older than 3 hours counts as none. The next
+  // request is minutes away, so a new rate needs a reload.
   let usdRate = ordpoolPricesFixture().body.USD;
-  await page.route('**/api/v1/prices', (route) => route.fulfill({ json: { ...ordpoolPricesFixture().body, USD: usdRate } }));
+  await page.route('**/api/v1/prices', (route) => route.fulfill({ json: { ...ordpoolPricesFixture().body, USD: usdRate, time: Math.floor(Date.now() / 1000) } }));
 
   await page.goto(CUBES_URL, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('[data-testid="page-title"]')).toBeVisible();

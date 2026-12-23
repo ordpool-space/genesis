@@ -169,7 +169,7 @@ function startComponent(feeRate: number, btcUsd?: number, connected = true): { c
   };
   TestBed.configureTestingModule({
     providers: [
-      ...(btcUsd === undefined ? [] : [{ provide: PriceService, useValue: { getBtcUsd: () => of(btcUsd) } }]),
+      ...(btcUsd === undefined ? [] : [{ provide: PriceService, useValue: { getBtcUsd: () => of(btcUsd === null ? null : { usd: btcUsd, time: Date.now() / 1000 }) } }]),
       provideZonelessChangeDetection(),
       provideRouter([]),
       provideHttpClient(),

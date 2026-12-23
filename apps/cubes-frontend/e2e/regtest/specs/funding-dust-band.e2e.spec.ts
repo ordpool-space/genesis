@@ -146,9 +146,10 @@ test('funding-dust-band: a coin just above the requirement says it over-pays, an
   const page: Page = await context.newPage();
   // Regtest has no rate: /api/v1/prices answers with ordpool.space's own
   // captured answer (ordpool-sdk's ordpoolPricesFixture), so the leftover row
-  // carries its fiat amount as it does in production.
+  // carries its fiat amount as it does in production. Dated now, because a
+  // rate older than 3 hours counts as none.
   const usdRate = ordpoolPricesFixture().body.USD;
-  await page.route('**/api/v1/prices', (route) => route.fulfill({ json: ordpoolPricesFixture().body }));
+  await page.route('**/api/v1/prices', (route) => route.fulfill({ json: { ...ordpoolPricesFixture().body, time: Math.floor(Date.now() / 1000) } }));
 
   await page.goto(CUBES_URL, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('[data-testid="page-title"]')).toBeVisible();

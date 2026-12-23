@@ -85,6 +85,7 @@ import { SentenceCounts } from './sentence-counts';
 import { CoinCard } from './coin-card';
 import { FundingDroppedSelection } from './funding-dropped-selection';
 import { FundingExpertRequired } from './funding-expert-required';
+import { liveBtcUsd } from './live-btc-usd';
 import { ledgerRemainder } from './ledger-remainder';
 import { MintError } from './mint-error';
 import { RuneEtchingService } from './rune-etching.service';
@@ -95,7 +96,6 @@ import { InscriptionLookupService } from '../services/inscription-lookup.service
 import { MintStatusService } from '../services/mint-status.service';
 import { inscriptionNumberFromInput } from './inscription-number-input';
 import { PastMintsService } from '../services/past-mints.service';
-import { PriceService } from '../services/price.service';
 import { rxResourceFixed } from '../shared/utils/rx-resource-fixed';
 import { shouldIgnoreListKey } from '../shared/utils/list-key';
 import { bridgeSignedPsbt } from './watch-only-sign-bridge';
@@ -266,7 +266,6 @@ export class StartComponent {
   private readonly cubeSuggestionService = inject(CubeSuggestionService);
   private readonly inscriptionLookup = inject(InscriptionLookupService);
   protected readonly mintStatus = inject(MintStatusService);
-  private readonly priceService = inject(PriceService);
 
   /** Witness-capable preview base (ordpool-backend) for the success panel +
    *  "My cubes": renders a cube from the mempool before it confirms. */
@@ -378,18 +377,8 @@ export class StartComponent {
     stream: () => this.cubesData.getCursor(),
   });
 
-  /**
-   * BTC/USD price for the cost readouts. Null on error / regtest.
-   * The `priceRefreshTick` params dep drives a 5-minute refetch, so
-   * an all-day-tab keeps a fresh rate and a transient first-fetch
-   * null clears on the next tick instead of hiding the USD suffix
-   * for the whole session.
-   */
-  private readonly priceRefreshTick = signal(0);
-  protected readonly btcUsdResource = rxResourceFixed({
-    params: () => ({ tick: this.priceRefreshTick() }),
-    stream: () => this.priceService.getBtcUsd(),
-  });
+  /** The dollar rate beside every amount; null without one. */
+  protected readonly btcUsd = liveBtcUsd();
 
   /**
    * The list's order and page live in the query string (`?sort=newest&page=3`),
@@ -1097,11 +1086,11 @@ export class StartComponent {
    * Whether Details has a fiat column: only with a live rate. Without one the
    * column is dropped, so its gap does not hold the numbers off the right edge.
    */
-  protected readonly hasFiat = computed(() => this.btcUsdResource.value() != null);
+  protected readonly hasFiat = computed(() => this.btcUsd() !== null);
 
   /** A Details amount's fiat cell: the SDK's figure at the live rate, empty without one. */
   protected fiat(sats: number): string {
-    return formatFiatAmount(sats, this.btcUsdResource.value() ?? null, { currency: 'USD' }) ?? '';
+    return formatFiatAmount(sats, this.btcUsd(), { currency: 'USD' }) ?? '';
   }
 
   /** The cost line's sat half, "3 000 sats"; empty until a coin is simulated. */
@@ -1114,7 +1103,7 @@ export class StartComponent {
   protected readonly totalSpendFiatText = computed<string>(() => {
     const sats = this.totalSpendSats();
     if (sats == null) return '';
-    const fiat = formatFiatAmount(sats, this.btcUsdResource.value() ?? null, { currency: 'USD' });
+    const fiat = formatFiatAmount(sats, this.btcUsd(), { currency: 'USD' });
     return fiat === null ? '' : `(${fiat})`;
   });
 
@@ -1122,7 +1111,7 @@ export class StartComponent {
   protected readonly totalSpendLabel = computed<string>(() => {
     const sats = this.totalSpendSats();
     if (sats == null) return '';
-    return formatSatsWithUsd(sats, this.btcUsdResource.value() ?? null);
+    return formatSatsWithUsd(sats, this.btcUsd());
   });
 
   /** The cube HTML for the current form, memoised so the parseCube
@@ -1154,7 +1143,7 @@ export class StartComponent {
   });
   protected readonly priceBeforeCheckoutLabel = computed<string>(() => {
     const price = this.priceBeforeCheckout();
-    return price === null ? '' : formatSatsWithUsd(price.sats, this.btcUsdResource.value() ?? null);
+    return price === null ? '' : formatSatsWithUsd(price.sats, this.btcUsd());
   });
 
   /** True while the user has clicked Mint but the connect flow hasn't
@@ -1168,15 +1157,6 @@ export class StartComponent {
   private lastWalletAddress: string | null = null;
 
   constructor() {
-    // Nudge the BTC/USD price every 5 min. Bare `rxResourceFixed` fires
-    // its stream once per params-change; without this heartbeat the
-    // rate goes stale on a long-lived tab, and a first-fetch null
-    // hides the USD suffix for the rest of the session.
-    const priceIntervalId = setInterval(() => {
-      this.priceRefreshTick.update((n) => n + 1);
-    }, 5 * 60 * 1000);
-    this.destroyRef.onDestroy(() => clearInterval(priceIntervalId));
-
     // Mirror the orchestrator's snapshot into `snap`. subscribe() fires
     // immediately + on every change; the returned unsubscribe fn ties to the
     // component lifetime.
