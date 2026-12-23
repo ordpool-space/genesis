@@ -49,16 +49,21 @@ const PHONE_VIEWPORT = { width: 390, height: 844 };
  * because the question it answers is whether a first-time visitor sees what
  * to do. The page keeps its scroll position only as far as the layout allows,
  * so call it where the next assertions do not measure positions.
+ *
+ * `cube` is the iframe of a cube that belongs in the picture. The width change
+ * moves it out of view and back, and it is drawn anew after that.
  */
-export async function stateShots(page: Page, target: Locator, name: string): Promise<void> {
+export async function stateShots(page: Page, target: Locator, name: string, cube?: Locator): Promise<void> {
   const before = page.viewportSize();
   if (!before) throw new Error('stateShots needs a fixed viewport to restore, and this page has none');
   fs.mkdirSync(STATE_SHOTS, { recursive: true });
   await target.scrollIntoViewIfNeeded();
+  await cubeDrawn(cube);
   await page.screenshot({ path: path.resolve(STATE_SHOTS, `${name}-desktop.png`) });
   await page.setViewportSize(PHONE_VIEWPORT);
   try {
     await target.scrollIntoViewIfNeeded();
+    await cubeDrawn(cube);
     await page.screenshot({ path: path.resolve(STATE_SHOTS, `${name}-390.png`) });
     // No horizontal scroll on a phone (HQ FORM-CONCEPT.md, "How a screen is
     // accepted"): a row wider than the screen hides what sits at its end.
@@ -84,6 +89,24 @@ export async function stateShots(page: Page, target: Locator, name: string): Pro
   } finally {
     await page.setViewportSize(before);
   }
+}
+
+/**
+ * Waits until the cube in this iframe is drawn. The page swaps the iframe for a
+ * fresh one when it leaves and enters the view, so the box around it is
+ * scrolled to, and the scene counts only in an iframe that is still there after
+ * two of its frames.
+ */
+async function cubeDrawn(cube?: Locator): Promise<void> {
+  if (!cube) return;
+  const twoFrames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  await cube.locator('..').scrollIntoViewIfNeeded();
+  await cube.page().evaluate(twoFrames);
+  await expect(async () => {
+    const shown = await cube.elementHandle({ timeout: 1_000 });
+    await cube.contentFrame().locator('canvas').evaluate(twoFrames, undefined, { timeout: 5_000 });
+    expect(await shown!.evaluate((frame) => frame.isConnected)).toBe(true); // why !: elementHandle throws where it finds nothing
+  }).toPass({ timeout: 30_000 });
 }
 
 /** When `configurator-advanced` was last opened, per page, for `fillCubeSides`. */

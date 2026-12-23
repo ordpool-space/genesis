@@ -421,7 +421,16 @@ test('mint a cube via xverse: fill form → sign in wallet → broadcast → ord
   const success = cubes.locator('[data-testid="mint-success"]');
   fs.mkdirSync(STATE_SHOTS, { recursive: true });
   await success.screenshot({ path: path.resolve(STATE_SHOTS, 'mint-success.png') });
-  await stateShots(cubes, success, 'mint-success');
+  await stateShots(cubes, success, 'mint-success', success.getByTestId('mint-success-preview'));
+  // The status stays inside its box on narrow phones too.
+  const desktop = cubes.viewportSize()!; // why: stateShots above throws without a fixed viewport
+  for (const width of [320, 360, 390]) {
+    await cubes.setViewportSize({ width, height: 844 });
+    const room = await success.getByTestId('mint-status-badge').evaluate((line) =>
+      line.getBoundingClientRect().right - line.querySelector('.badge')!.getBoundingClientRect().right);
+    expect(room, `the status label at ${width} px`).toBeGreaterThanOrEqual(0);
+  }
+  await cubes.setViewportSize(desktop);
   await myList.screenshot({ path: path.resolve(STATE_SHOTS, 'my-cubes-list.png') });
   await stateShots(cubes, myList, 'my-cubes-list');
   // A just-minted, not-yet-mined item waits for its block; it flips to
