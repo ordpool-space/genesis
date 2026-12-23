@@ -27,6 +27,7 @@ import {
 import { COST_LINE_LABELS, FEE_TIER_LABELS, feeRateInputError, feeTierMarkerPosition, formatFiatAmount, LEDGER_LABELS, matchFeeTiers, parseFeeRateInput } from 'ordpool-sdk';
 import { connectDialogViolations, costLineReading, feeStripReading, ledgerFitReading, ledgerSum, formColumnViolations, ledgerSizeViolations, ledgerTextEdgeViolations, numberBreaks } from '../form-alignment';
 import {
+  openWalletPopover,
   connectWatchOnly,
   CUBES_URL,
   fillCubeSides,
@@ -165,6 +166,25 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
     expect(connected[width].overlap, `the connected header button overlaps the wordmark at ${width} px`).toBeLessThanOrEqual(0);
     expect(connected[width].right, `the connected header button runs past the screen at ${width} px`).toBeLessThanOrEqual(width);
   }
+
+  // The menu under that button lies above the banner cube: its buttons take a
+  // click on every width, and Disconnect brings "Connect" back.
+  for (const width of [390, 1280] as const) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await openWalletPopover(page);
+    const menu = page.locator('.wallet-popover');
+    for (const button of await menu.getByRole('button').all()) await button.click({ trial: true });
+    const box = await menu.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= width, `the wallet menu at ${width} px: ${JSON.stringify(box)}`).toBe(true);
+    if (width === 1280) await stateShots(page, menu, 'wallet-menu');
+    await page.getByTestId('wallet-connected-btn').click();
+    await expect(menu).toHaveCount(0);
+  }
+  await openWalletPopover(page);
+  await page.getByTestId('wallet-disconnect').click();
+  await expect(page.getByTestId('wallet-connected-btn')).toHaveCount(0);
+  await connectWatchOnly(page, account.accountExtendedPublicKey);
+  await expect(page.getByTestId('wallet-connected-name')).toHaveText('Watch-only (xpub)');
 
   // With the wallet, the line before the checkout carries the exact price of
   // the coin the SDK picked: the plain lead, no estimate note, and the same

@@ -45,7 +45,9 @@
 // @import "bootstrap/scss/toasts";
 @import "bootstrap/scss/modal";
 // @import "bootstrap/scss/tooltip";
-// @import "bootstrap/scss/popover";
+// The connected wallet's menu is an `ngbPopover`: these styles give it its
+// box and lift it above the banner cube, which would cover it otherwise.
+@import "bootstrap/scss/popover";
 // @import "bootstrap/scss/carousel";
 @import "bootstrap/scss/spinners";
 // @import "bootstrap/scss/offcanvas";
