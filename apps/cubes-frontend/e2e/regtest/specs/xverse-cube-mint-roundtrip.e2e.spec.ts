@@ -432,7 +432,7 @@ test('mint a cube via xverse: fill form → sign in wallet → broadcast → ord
   }
   await cubes.setViewportSize(desktop);
   await myList.screenshot({ path: path.resolve(STATE_SHOTS, 'my-cubes-list.png') });
-  await stateShots(cubes, myList, 'my-cubes-list');
+  await stateShots(cubes, myList, 'my-cubes-list', listed.locator('[data-role="preview"]'));
   // A just-minted, not-yet-mined item waits for its block; it flips to
   // "Confirmed" once mined.
   await expect(listed.getByTestId('my-cube-status-waiting')).toHaveText('Waiting for a block');
