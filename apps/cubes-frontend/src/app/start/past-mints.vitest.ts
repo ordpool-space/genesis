@@ -89,10 +89,10 @@ describe('Your past mints', () => {
   beforeAll(async () => {
     // JIT cannot see signal inputs and queries before the class is instantiated; the Angular CLI adds the same decorators.
     for (const [proto, name, required] of [
-      [TxRef.prototype, 'txid', true], [TxRef.prototype, 'label', false], [TxRef.prototype, 'copy', false], [CopyId.prototype, 'value', true], [CopyId.prototype, 'what', false], [ShortId.prototype, 'value', true], [ShortId.prototype, 'open', false],
+      [TxRef.prototype, 'txid', true], [TxRef.prototype, 'label', false], [TxRef.prototype, 'copy', false], [CopyId.prototype, 'value', true], [CopyId.prototype, 'what', false], [ShortId.prototype, 'value', true], [ShortId.prototype, 'opened', false],
       [ToggleIframeDirective.prototype, 'toggleInscriptionId', false], [ToggleIframeDirective.prototype, 'previewBase', false], [ToggleIframeDirective.prototype, 'cubeHtml', false],
     ] as const) Input({ isSignal: true, alias: name, required } as never)(proto, name);
-    Output('openChange')(ShortId.prototype, 'open');
+    Output('openedChange')(ShortId.prototype, 'opened');
     ViewChild('keepButton', { isSignal: true } as never)(PastMints.prototype, 'keepButton');
     const here = dirname(fileURLToPath(import.meta.url));
     await resolveComponentResources(async (url: string) => readFileSync(join(here, url), 'utf8'));

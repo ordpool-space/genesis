@@ -1,4 +1,4 @@
-import { Component, input, model } from '@angular/core';
+import { Component, computed, input, model } from '@angular/core';
 
 import { ShortIdPipe } from './short-id.pipe';
 
@@ -7,9 +7,11 @@ import { ShortIdPipe } from './short-id.pipe';
   selector: 'app-short-id',
   imports: [ShortIdPipe],
   template: `<button type="button" class="short-id" [class.short-id-open]="open()" [title]="value()"
-    [attr.aria-label]="value()" [attr.aria-expanded]="open()" data-role="id" (click)="open.set(!open())">{{ open() ? value() : (value() | shortId) }}</button>`,
+    [attr.aria-label]="value()" [attr.aria-expanded]="open()" data-role="id" (click)="opened.set(open() ? '' : value())">{{ open() ? value() : (value() | shortId) }}</button>`,
 })
 export class ShortId {
   readonly value = input.required<string>();
-  readonly open = model(false);
+  /** The value that was opened. Another value in its place starts shortened. */
+  readonly opened = model('');
+  protected readonly open = computed(() => this.opened() === this.value());
 }

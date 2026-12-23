@@ -408,7 +408,7 @@ function registerSignalInputs(): void {
     [CopyId.prototype, 'value', true],
     [CopyId.prototype, 'what', false],
     [ShortId.prototype, 'value', true],
-    [ShortId.prototype, 'open', false],
+    [ShortId.prototype, 'opened', false],
     [Moment.prototype, 'seconds', true],
   ];
   for (const [proto, name, required, alias] of signalInputs) {
@@ -426,7 +426,7 @@ function registerSignalInputs(): void {
   for (const [proto, name] of outputs) {
     Output(name)(proto, name);
   }
-  Output('openChange')(ShortId.prototype, 'open');
+  Output('openedChange')(ShortId.prototype, 'opened');
 }
 
 const mintButton = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('[data-testid="mint-btn"]');

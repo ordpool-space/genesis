@@ -1,4 +1,4 @@
-import { Component, input, signal } from '@angular/core';
+import { Component, computed, input, signal } from '@angular/core';
 
 import { ShortId } from './short-id';
 
@@ -6,7 +6,7 @@ import { ShortId } from './short-id';
 @Component({
   selector: 'app-copy-id',
   imports: [ShortId],
-  template: `<app-short-id [value]="value()" [(open)]="open" />
+  template: `<app-short-id [value]="value()" [(opened)]="opened" />
     <button type="button" class="form-link" data-role="copy" [attr.aria-label]="what() ? (copied() ? 'Copied ' : 'Copy ') + what() : null" (click)="copy()">{{ copied() ? 'Copied' : 'Copy' }}</button>`,
 })
 export class CopyId {
@@ -14,14 +14,18 @@ export class CopyId {
   /** What the button copies, for a screen reader where several stand close together. */
   readonly what = input('');
 
-  protected readonly open = signal(false);
-  protected readonly copied = signal(false);
+  /** Both name the value they are about, so another value in its place counts as neither opened nor copied. */
+  protected readonly opened = signal('');
+  private readonly inClipboard = signal('');
+  protected readonly copied = computed(() => this.inClipboard() === this.value());
 
   protected async copy(): Promise<void> {
+    const value = this.value();
     // Outside a secure context the browser offers no clipboard at all.
-    this.copied.set(await (navigator.clipboard?.writeText(this.value()) ?? Promise.reject(new Error('no clipboard')))
-      .then(() => true, () => false));
+    const copied = await (navigator.clipboard?.writeText(value) ?? Promise.reject(new Error('no clipboard')))
+      .then(() => true, () => false);
+    this.inClipboard.set(copied ? value : '');
     // To copy by hand the whole value has to be there.
-    if (!this.copied()) this.open.set(true);
+    if (!copied) this.opened.set(value);
   }
 }

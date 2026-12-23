@@ -17,8 +17,6 @@ import { rxResourceFixed } from '../shared/utils/rx-resource-fixed';
 import { pastMintCards, shownWithoutWallet, uncheckedSentence } from './past-mint-cards';
 import { TxRef } from './tx-ref';
 
-/** How often the clock behind "today" moves on. */
-
 /** Tiles in a row of the grid, as `_past-mints.scss` lays them out. */
 const columnsNow = (): number => (window.innerWidth >= 992 ? 4 : window.innerWidth >= 768 ? 3 : 2);
 
