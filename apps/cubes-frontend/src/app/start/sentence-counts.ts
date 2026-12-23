@@ -9,7 +9,8 @@ import { RuneEtchingService } from './rune-etching.service';
  * the form and with the links of the coin card, so nobody confirms or reads
  * about assets they cannot look up. The counts of two sentences are never
  * merged: they can go to different places. Renders nothing for a sentence that
- * names everything. Never placed inside a checkbox's `<label>`, where a click
+ * names everything. One inscription named by its shortened id needs no list:
+ * its own line is the link, with the full id in the tooltip. Never placed inside a checkbox's `<label>`, where a click
  * into the list would tick the box.
  */
 @Component({
@@ -26,14 +27,9 @@ export class SentenceCounts {
 
   private readonly runeEtchings = inject(RuneEtchingService);
 
-  protected readonly lists = computed(() => this.counts().map((count): { line: CoinCardContentLine; complete: boolean } => ({
-    line: {
-      text: count.label,
-      title: null,
-      href: null,
-      collapsed: true,
-      items: namedAssetLines(count.items, { runeEtchingTxid: (name) => this.runeEtchings.etchings().get(name) ?? null }),
-    },
-    complete: count.complete,
-  })));
+  protected readonly lists = computed(() => this.counts().map((count): { line: CoinCardContentLine; complete: boolean } => {
+    const items = namedAssetLines(count.items, { runeEtchingTxid: (name) => this.runeEtchings.etchings().get(name) ?? null });
+    if (count.complete && items.length === 1) return { line: items[0], complete: true };
+    return { line: { text: count.label, title: null, href: null, collapsed: true, items }, complete: count.complete };
+  }));
 }

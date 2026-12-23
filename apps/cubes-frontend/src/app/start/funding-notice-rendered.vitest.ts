@@ -1035,6 +1035,22 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       }
     });
 
+    it('a refused click names the coin shortened, whole in the tooltip and on a tap', async () => {
+      stubCoin(SEPARATE.payment, builtCoin({}));
+      const created = vi.spyOn(TestBed, 'createComponent');
+      const el = await renderedCheckout(SEPARATE);
+      const page = created.mock.results[0].value.componentInstance as { fundingReconfirm: { set(parts: object): void } };
+      page.fundingReconfirm.set({ before: 'The selected funding UTXO ', outpoint: { txid: 'b'.repeat(64), vout: 1 }, after: ' is no longer available.' });
+      TestBed.tick();
+      const notice = el.querySelector('[data-testid="mint-funding-reconfirm"]')!;
+      expect(lineText(notice)).toContain('The selected funding UTXO bbbbbbbb…bbbbbbbb:1 is no longer available. Nothing was sent');
+      const id = notice.querySelector<HTMLButtonElement>('[data-role="id"]')!;
+      expect(id.title).toBe(`${'b'.repeat(64)}:1`);
+      id.click();
+      TestBed.tick();
+      expect(lineText(notice)).toContain(`UTXO ${'b'.repeat(64)}:1 is no longer`);
+    });
+
     describe('while a mint runs, nothing on the page pretends to cancel it', () => {
       const closers = (el: HTMLElement) => ['mint-cancel', 'mint-close', 'craft-another-cube', 'mint-btn']
         .map((id) => el.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)?.disabled);

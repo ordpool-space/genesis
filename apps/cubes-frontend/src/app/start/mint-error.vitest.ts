@@ -90,6 +90,18 @@ describe('MintError: the reader gets a sentence, the console gets the raw text',
     expect(notes()).toEqual([null, 'This coin carries more rare sats than listed here.']);
   });
 
+  it('one inscription named by its short id is a link to it, the full id in the tooltip, not a list of one', () => {
+    const id = `6fb976ab${'0'.repeat(50)}442799i0`;
+    const el = render('This coin carries Inscription 6fb976ab…442799i0.', 'funding-assets-leave', [
+      { label: 'Inscription 6fb976ab…442799i0', kind: 'inscription', items: [{ kind: 'inscription', id, name: `Inscription ${id}`, link: { kind: 'inscription', ref: id } }], complete: true },
+    ]);
+    const under = el.querySelector('[data-role="sentence-count"]')!;
+    const link = under.querySelector('a');
+    expect([link?.title, link?.href.endsWith(`?artifact=${id}`)]).toEqual([id, true]);
+    expect((link?.textContent ?? '').replace(/\s+/g, ' ').trim()).toBe('Inscription 6fb976ab…442799i0');
+    expect(under.querySelector('button')).toBeNull();
+  });
+
   it('stands in with a neutral sentence when the SDK has none', () => {
     const el = render(null, null);
     expect(el.querySelector('[data-testid="mint-error-message"]')?.textContent?.trim())

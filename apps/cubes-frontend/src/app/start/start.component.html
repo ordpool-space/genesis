@@ -307,7 +307,7 @@
               @if (fundingReconfirm(); as reason) {
                 <div class="alert alert-warning form-notice" role="alert" data-testid="mint-funding-reconfirm">
                   <p>
-                    {{ reason }} Nothing was sent and nothing was signed. What is
+                    {{ reason.before }}<app-short-id [value]="reason.outpoint.txid + ':' + reason.outpoint.vout" />{{ reason.after }} Nothing was sent and nothing was signed. What is
                     listed below is what would be spent now; press Mint again to
                     confirm it, or pick another coin.
                   </p>

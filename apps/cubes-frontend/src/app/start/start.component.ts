@@ -22,6 +22,7 @@ import {
   historyEntryTxid,
   historySentence,
   readSignedPsbt,
+  FundingSelectionChangedError,
   isFundingSelectionChangedError,
   isRelayableFeeRate,
   outpointKey,
@@ -932,7 +933,7 @@ export class StartComponent {
    * behind it changes to the coin that would be spent now. Cleared by the next
    * mint attempt, by a new pick, and by "craft another".
    */
-  protected readonly fundingReconfirm = signal<string | null>(null);
+  protected readonly fundingReconfirm = signal<FundingSelectionChangedError['messageParts'] | null>(null);
 
 
   // ---------- Watch-only (xpub) export/paste signing bridge ----------
@@ -1650,7 +1651,7 @@ export class StartComponent {
       // carries, and the next click confirms THAT coin. The sticky message
       // below is what keeps the refusal readable while the panel changes.
       if (isFundingSelectionChangedError(err)) {
-        this.fundingReconfirm.set(err.message);
+        this.fundingReconfirm.set(err.messageParts);
         this.orch.setSelectedUtxo(null);
         void this.orch.refreshUtxos();
       }

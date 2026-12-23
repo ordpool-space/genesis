@@ -227,7 +227,7 @@ interface StartView {
   viableRows(): unknown[];
   orch: InscribeMintOrchestrator;
   mint(): Promise<void>;
-  fundingReconfirm(): string | null;
+  fundingReconfirm(): { before: string; outpoint: { txid: string; vout: number }; after: string } | null;
   refusalReason(): { text: string } | null;
   droppedSelection(): { txid: string; vout: number; reason: string } | null;
   selectedUtxo(): TxnOutput | null;
@@ -491,9 +491,9 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
     // The click the SDK refuses. Nothing is signed, and the message names the
     // coin that was dropped.
     await component.mint();
-    // The SDK shortens the outpoint in its own message (eight characters on each side).
-    expect(component.fundingReconfirm()).toContain(`${BIG.txid.slice(0, 8)}…${BIG.txid.slice(-8)}:${BIG.vout}`);
-    expect(component.fundingReconfirm()).toContain('Confirm a funding UTXO again');
+    // The coin comes as a value of its own, so the page can show the whole outpoint.
+    expect(component.fundingReconfirm()?.outpoint).toEqual({ txid: BIG.txid, vout: BIG.vout });
+    expect(component.fundingReconfirm()?.after).toContain('Confirm a funding UTXO again');
 
     // The stale pin is released, so the panel now describes the coin that
     // would be spent, named with what it carries, before the next click.
