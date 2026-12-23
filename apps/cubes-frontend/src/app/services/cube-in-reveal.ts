@@ -20,7 +20,7 @@ const PLAIN_DATA = /<script>t='[\w|.#-]*'<\/script>/;
  */
 export async function cubesInReveals(revealHexes: readonly string[]): Promise<ReadonlyMap<string, string | null>> {
   if (revealHexes.length === 0) return new Map();
-  const { InscriptionParserService } = await import('ordpool-parser');
+  const { InscriptionParserService } = await import('ordpool-parser/dist/inscription/inscription-parser.service');
   const cubeIn = (revealHex: string): string | null => {
     if (revealHex.length > MAX_REVEAL_HEX) return null;
     try {
