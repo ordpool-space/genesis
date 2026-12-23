@@ -479,12 +479,20 @@ test('watchonly: neither transaction is out, the page is reloaded → nothing is
   expect(await Promise.all([commitTxId, revealTxId].map((txid) => txLookup(page, txid)))).toEqual([404, 404]);
 
   const sends: string[] = [];
-  page.on('request', (request) => { if (request.method() === 'POST' && /\/api\/tx/.test(request.url())) sends.push(request.url()); });
+  const askedAbout: string[][] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'POST' || !/\/api\/tx/.test(request.url())) return;
+    // `/txs/test` asks what the node would say and sends nothing.
+    if (request.url().endsWith('/api/txs/test')) askedAbout.push(request.postDataJSON() as string[]);
+    else sends.push(request.url());
+  });
   await page.reload();
   // The page has looked and settled: its own record says that the network has neither.
   await expect.poll(() => keptMints(page)).toEqual([[['commit-missing', commitTxId, revealTxId]], []]);
   await expect(listedMint(page, revealTxId).locator('[data-role="action"]')).toHaveText('Send again');
   expect(sends).toEqual([]);
+  // "Not found" stands there only after the node itself was asked about the payment.
+  expect(askedAbout[0]).toEqual([commitHex]);
   expect(mempool()).not.toContain(commitTxId);
   expect(mempool()).not.toContain(revealTxId);
 
