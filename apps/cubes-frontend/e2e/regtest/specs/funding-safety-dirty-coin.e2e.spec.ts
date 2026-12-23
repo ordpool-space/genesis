@@ -246,6 +246,8 @@ for (const asset of ASSETS) {
     await expect(mintBtn).toBeEnabled();
     await mintBtn.click();
 
+    // Once the payment is handed out the page asks the node about it.
+    errorGuard.expectBrowserError(/Failed to load resource: the server responded with a status of 404/, 'the lookup of the handed out payment before it is sent');
     const unsignedPsbt = await downloadUnsignedPsbt(page);
 
     await page.locator('[data-testid="watch-only-signed-psbt"]').fill(account.signExportedPsbt(unsignedPsbt));

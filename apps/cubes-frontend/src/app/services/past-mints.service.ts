@@ -197,9 +197,10 @@ export class PastMintsService {
     });
   }
 
-  /** Lists a mint of the connected wallet. */
-  record(commitTxId: string, revealTxId: string, inscriptionIds: string[] = []): void {
-    const ordinalsAddress = normalizeAddr(untracked(() => this.wallet())?.ordinalsAddress);
+  /** Lists a mint for the wallet that began it: another one may be connected by the time it went out. */
+  record(mint: { commitTxId: string; revealTxId: string; ordinalsAddress: string; inscriptionIds: string[] }): void {
+    const { commitTxId, revealTxId, inscriptionIds } = mint;
+    const ordinalsAddress = normalizeAddr(mint.ordinalsAddress);
     this.pastMints.update((list) => [
       { commitTxId, revealTxId, createdAt: new Date().toISOString(), ordinalsAddress, inscriptionIds },
       ...list,

@@ -256,7 +256,7 @@ describe('a reveal left behind can be sent again', () => {
     const { component, history } = startComponent();
     await mintLeavingRevealPending(component);
 
-    expect(component.openMint()).toEqual({ commitTxId: COMMIT_TXID, sides: Array(6).fill(VALID_SIDE) });
+    expect(component.openMint()).toEqual({ commitTxId: COMMIT_TXID, sides: Array(6).fill(VALID_SIDE), ordinalsAddress: IDENTITY.ordinals });
     expect(component.openMintWentOut()).toBeNull();
     await history.refresh();
     expect(kept()).toEqual([REVEAL_HEX]);

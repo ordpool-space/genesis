@@ -25,6 +25,8 @@ export interface PastMintCard {
   shape: 'tile' | 'row';
   /** The status asks the reader for something. */
   needsReader: boolean;
+  /** The network has the payment, so the explorer can show it. */
+  paymentOut: boolean;
   sentence: string | null;
   action: HistoryAction | null;
   /** "sent today 14:32", and the whole date for the tooltip. */
@@ -36,18 +38,18 @@ export interface PastMintCard {
   preview: { html: string; id: string; reading?: boolean };
 }
 
-type Look = Pick<PastMintCard, 'word' | 'icon' | 'shape' | 'needsReader'>;
+type Look = Pick<PastMintCard, 'word' | 'icon' | 'shape' | 'needsReader' | 'paymentOut'>;
 
 const LOOKS = {
-  'waiting': { word: 'Waiting for a block', icon: 'waiting', shape: 'tile', needsReader: false },
-  'confirmed': { word: 'Confirmed', icon: 'done', shape: 'tile', needsReader: false },
-  'commit-only': { word: 'Waiting for a block', icon: 'waiting', shape: 'row', needsReader: false },
-  'missing': { word: 'Not found', icon: 'attention', shape: 'row', needsReader: true },
-  'replaced-unconfirmed': { word: 'Coin used twice', icon: 'open', shape: 'row', needsReader: false },
-  'replaced-confirmed': { word: 'Cannot be confirmed', icon: 'attention', shape: 'row', needsReader: true },
-  'exported': { word: 'Exported', icon: 'attention', shape: 'row', needsReader: true },
-  'exported-obsolete': { word: 'Cannot be confirmed', icon: 'open', shape: 'row', needsReader: false },
-  'unavailable': { word: 'Not checked', icon: 'open', shape: 'row', needsReader: false },
+  'waiting': { word: 'Waiting for a block', icon: 'waiting', shape: 'tile', needsReader: false, paymentOut: true },
+  'confirmed': { word: 'Confirmed', icon: 'done', shape: 'tile', needsReader: false, paymentOut: true },
+  'commit-only': { word: 'Waiting for a block', icon: 'waiting', shape: 'row', needsReader: false, paymentOut: true },
+  'missing': { word: 'Not found', icon: 'attention', shape: 'row', needsReader: true, paymentOut: false },
+  'replaced-unconfirmed': { word: 'Coin used twice', icon: 'open', shape: 'row', needsReader: false, paymentOut: false },
+  'replaced-confirmed': { word: 'Cannot be confirmed', icon: 'attention', shape: 'row', needsReader: true, paymentOut: false },
+  'exported': { word: 'Exported', icon: 'attention', shape: 'row', needsReader: true, paymentOut: false },
+  'exported-obsolete': { word: 'Cannot be confirmed', icon: 'open', shape: 'row', needsReader: false, paymentOut: false },
+  'unavailable': { word: 'Not checked', icon: 'open', shape: 'row', needsReader: false, paymentOut: false },
 } as const satisfies Record<Exclude<HistoryFinding, 'not-sent'>, Look>;
 
 /** What a stored status stands for until the node was asked. */

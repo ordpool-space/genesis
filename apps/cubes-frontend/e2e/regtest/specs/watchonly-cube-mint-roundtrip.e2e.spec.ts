@@ -417,6 +417,7 @@ async function mintHeldBack(onPackage: (commitHex: string) => void) {
   await page.getByTestId('mint-btn').click();
   await page.getByTestId('watch-only-signed-psbt').fill(account.signExportedPsbt(await downloadUnsignedPsbt(page)));
   await page.getByTestId('watch-only-submit').click();
+  await expect.poll(() => pair.length, { message: 'the page sends the signed pair' }).toBe(2);
   const [commitTxId, revealTxId] = pair.map((raw) => (JSON.parse(rpc('decoderawtransaction', raw)) as { txid: string }).txid);
 
   // A row, not a tile: the page has asked the node about this mint and got its answer.
@@ -448,7 +449,9 @@ async function expectSentAndConfirmed(page: Page, commitTxId: string, revealTxId
   expect(parsed!.filter((t) => /^Side \d$/.test(t.trait_type)).map((t) => t.value).sort()).toEqual([...CUBE_SIDE_IDS].sort());
 
   await page.reload();
-  await expect(listed.getByTestId('my-cube-status-done')).toHaveText('Confirmed');
+  // electrs lets the browser keep an answer for 10 seconds, so the first look
+  // may still read the old one. The page looks again every 30 seconds.
+  await expect(listed.getByTestId('my-cube-status-done')).toHaveText('Confirmed', { timeout: 60_000 });
   await expect(listed.locator('[data-role="block"]')).toHaveText(`block ${revealTx.status.block_height}`);
 }
 

@@ -325,7 +325,7 @@ for (const asset of ASSETS) {
   if (asset === 'inscription') {
     const fee = page.locator('[data-testid^="mint-row-fee-"]').first();
     await expect(fee).toBeVisible();
-    await expect(fee).toHaveText(/^Fee\u00a0\d{1,3}(\u00a0\d{3})*\u00a0sat(, including\u00a0\d{1,3}(\u00a0\d{3})*\u00a0sat of change too small to send back)?$/);
+    await expect(fee).toHaveText(/^Fee\u00a0\d{1,3}(\u00a0\d{3})*\u00a0sats(, including\u00a0\d{1,3}(\u00a0\d{3})*\u00a0sats of change too small to send back)?$/);
     const outpointLine = page.locator('[data-testid^="mint-row-outpoint-"]').first();
     await expect(outpointLine).toHaveText(/^[0-9a-f]{8}…[0-9a-f]{8}:\d+$/);
     await expect(outpointLine).toHaveAttribute('title', /^[0-9a-f]{64}:\d+$/);

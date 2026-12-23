@@ -117,7 +117,7 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
   await expect(page.getByTestId('mint-cost-estimate-amount')).toHaveText(/^\d{1,3}(\u00a0\d{3})*\u00a0sats( \(.+\))?$/);
   await expect(page.getByTestId('mint-cost-estimate-rate')).toHaveText(/^at\u00a0\d+(\.\d+)?\u00a0sat\/vB$/);
   // One line of words with a space between its parts, as a person reads it.
-  await expect(page.getByTestId('mint-cost-estimate')).toHaveText(new RegExp(`^${COST_LINE_LABELS.payEstimate} \\d{1,3}(\u00a0\\d{3})*\u00a0sat( \\(.+\\))? at\u00a0\\d+(\\.\\d+)?\u00a0sat/vB$`));
+  await expect(page.getByTestId('mint-cost-estimate')).toHaveText(new RegExp(`^${COST_LINE_LABELS.payEstimate} \\d{1,3}(\u00a0\\d{3})*\u00a0sats( \\(.+\\))? at\u00a0\\d+(\\.\\d+)?\u00a0sat/vB$`));
   await expect(page.getByTestId('mint-cost-estimate-note')).toHaveText(COST_LINE_LABELS.estimateNote);
   // The intro opens the page, above "Craft your cube"; in the form the button
   // comes last: "Craft another cube", "Customize", the estimate, then the CTA.
@@ -170,7 +170,7 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
   // the coin the SDK picked: the plain lead, no estimate note, and the same
   // amount the checkout then shows.
   const exactBefore = page.getByTestId('mint-cost-estimate');
-  await expect(exactBefore).toHaveText(new RegExp(`^${COST_LINE_LABELS.pay} \\d{1,3}(\u00a0\\d{3})*\u00a0sat( \\(.+\\))? at\u00a0\\d+(\\.\\d+)?\u00a0sat/vB$`), { timeout: 30_000 });
+  await expect(exactBefore).toHaveText(new RegExp(`^${COST_LINE_LABELS.pay} \\d{1,3}(\u00a0\\d{3})*\u00a0sats( \\(.+\\))? at\u00a0\\d+(\\.\\d+)?\u00a0sat/vB$`), { timeout: 30_000 });
   await expect(page.getByTestId('mint-cost-estimate-note')).toHaveCount(0);
   const exactBeforeSats = (await page.getByTestId('mint-cost-estimate-amount').textContent())?.match(/^[\d\u00a0]+(?=\u00a0sats)/)?.[0];
   await openMintCheckout(page);

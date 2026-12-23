@@ -74,7 +74,7 @@ describe('PastMintsService: recording + storage (parity with pre-refactor behavi
 
   it('records a mint at the head of the list', () => {
     const { svc } = freshBed();
-    svc.record('commit-1', 'reveal-1');
+    svc.record({ commitTxId: 'commit-1', revealTxId: 'reveal-1', ordinalsAddress: 'bc1paddr', inscriptionIds: [] });
     const list = svc.pastMints();
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ commitTxId: 'commit-1', revealTxId: 'reveal-1', inscriptionIds: [] });
@@ -84,14 +84,14 @@ describe('PastMintsService: recording + storage (parity with pre-refactor behavi
   it('records the six inscription ids when provided', () => {
     const { svc } = freshBed();
     const ids = ['a'.repeat(64) + 'i0', 'b'.repeat(64) + 'i0'];
-    svc.record('commit-1', 'reveal-1', ids);
+    svc.record({ commitTxId: 'commit-1', revealTxId: 'reveal-1', ordinalsAddress: 'bc1paddr', inscriptionIds: ids });
     expect(svc.pastMints()[0].inscriptionIds).toEqual(ids);
   });
 
   it('records multiple mints newest-first', () => {
     const { svc } = freshBed();
-    svc.record('c1', 'r1');
-    svc.record('c2', 'r2');
+    svc.record({ commitTxId: 'c1', revealTxId: 'r1', ordinalsAddress: 'bc1paddr', inscriptionIds: [] });
+    svc.record({ commitTxId: 'c2', revealTxId: 'r2', ordinalsAddress: 'bc1paddr', inscriptionIds: [] });
     const list = svc.pastMints();
     expect(list.map((m) => m.revealTxId)).toEqual(['r2', 'r1']);
   });
@@ -168,7 +168,7 @@ describe('PastMintsService: myCubes derivation', () => {
     const { svc, wallet, cubes } = freshBed();
     wallet.connectedWallet$.next({ ordinalsAddress: 'bc1paddr', paymentAddress: 'bc1qaddr' });
     cubes.setCubes([]);
-    svc.record('commit-pending', 'reveal-pending', []);
+    svc.record({ commitTxId: 'commit-pending', revealTxId: 'reveal-pending', ordinalsAddress: 'bc1paddr', inscriptionIds: [] });
     TestBed.tick();
     const list = svc.myCubes();
     expect(list).toHaveLength(1);
@@ -183,7 +183,7 @@ describe('PastMintsService: myCubes derivation', () => {
     cubes.setCubes([
       makeCube({ txid: 'a'.repeat(64), firstOwner: addr, inscriptionNumber: 1 }),
     ]);
-    svc.record('c2', 'reveal-fresh', []);
+    svc.record({ commitTxId: 'c2', revealTxId: 'reveal-fresh', ordinalsAddress: addr, inscriptionIds: [] });
     TestBed.tick();
     const list = svc.myCubes();
     expect(list.map((c) => c.source)).toEqual(['local', 'index']);
@@ -194,7 +194,7 @@ describe('PastMintsService: myCubes derivation', () => {
     const addr = 'bc1paddr';
     wallet.connectedWallet$.next({ ordinalsAddress: addr, paymentAddress: 'bc1qx' });
     const revealTxid = 'a'.repeat(64);
-    svc.record('c-x', revealTxid, []);
+    svc.record({ commitTxId: 'c-x', revealTxId: revealTxid, ordinalsAddress: addr, inscriptionIds: [] });
     expect(svc.pastMints()).toHaveLength(1);
     cubes.setCubes([makeCube({ txid: revealTxid, firstOwner: addr })]);
     TestBed.tick();
@@ -209,7 +209,7 @@ describe('PastMintsService: myCubes derivation', () => {
     const addr = 'bc1paddr';
     wallet.connectedWallet$.next({ ordinalsAddress: addr, paymentAddress: 'bc1qx' });
     const revealTxid = 'a'.repeat(64);
-    svc.record('c-x', revealTxid, []);
+    svc.record({ commitTxId: 'c-x', revealTxId: revealTxid, ordinalsAddress: addr, inscriptionIds: [] });
     cubes.setCubes([makeCube({ txid: revealTxid, firstOwner: addr })]);
     TestBed.tick();
     expect(svc.myCubes()).toHaveLength(1);
@@ -230,7 +230,7 @@ describe('PastMintsService: myCubes derivation', () => {
     const addr = 'bc1paddr';
     wallet.connectedWallet$.next({ ordinalsAddress: addr, paymentAddress: 'bc1qx' });
     const revealTxid = 'a'.repeat(64);
-    svc.record('c-x', revealTxid, []);
+    svc.record({ commitTxId: 'c-x', revealTxId: revealTxid, ordinalsAddress: addr, inscriptionIds: [] });
     // Cube is in the index but esplora backfill hasn't resolved firstOwner yet.
     cubes.setCubes([makeCube({ txid: revealTxid, firstOwner: null })]);
     TestBed.tick();
@@ -245,11 +245,23 @@ describe('PastMintsService: myCubes derivation', () => {
     cubes.setCubes([]);
     // Record while connected as wallet A.
     wallet.connectedWallet$.next({ ordinalsAddress: 'bc1pwallet-a', paymentAddress: 'bc1qa' });
-    svc.record('c1', 'reveal-from-a', []);
+    svc.record({ commitTxId: 'c1', revealTxId: 'reveal-from-a', ordinalsAddress: 'bc1pwallet-a', inscriptionIds: [] });
     // Switch to wallet B: the pending mint from A must NOT show up.
     wallet.connectedWallet$.next({ ordinalsAddress: 'bc1pwallet-b', paymentAddress: 'bc1qb' });
     TestBed.tick();
     expect(svc.myCubes()).toEqual([]);
+  });
+
+  it('a mint that goes out while another wallet is connected belongs to the wallet that began it', () => {
+    const { svc, wallet, cubes } = freshBed();
+    cubes.setCubes([]);
+    wallet.connectedWallet$.next({ ordinalsAddress: 'bc1pwallet-b', paymentAddress: 'bc1qb' });
+    svc.record({ commitTxId: 'c1', revealTxId: 'reveal-from-a', ordinalsAddress: 'BC1PWALLET-A', inscriptionIds: [] });
+    TestBed.tick();
+    expect(svc.myCubes()).toEqual([]);
+    wallet.connectedWallet$.next({ ordinalsAddress: 'bc1pwallet-a', paymentAddress: 'bc1qa' });
+    TestBed.tick();
+    expect(svc.myCubes().map((c) => c.revealTxId)).toEqual(['reveal-from-a']);
   });
 
   it('a stored mint without an owner shows for whichever wallet is connected, and once', () => {

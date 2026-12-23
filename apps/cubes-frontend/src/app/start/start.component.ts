@@ -281,7 +281,7 @@ export class StartComponent {
    * history finds out: the node knows the payment and the cube follows, or it
    * does not and the reader can mint again.
    */
-  private readonly openMint = signal<{ commitTxId: string; sides: string[] } | null>(null);
+  private readonly openMint = signal<{ commitTxId: string; sides: string[]; ordinalsAddress: string } | null>(null);
   private readonly openMintEntry = computed(() => {
     const open = this.openMint();
     return open && (this.history.entries().find((e) => historyEntryTxid(e) === open.commitTxId) ?? null);
@@ -1204,7 +1204,7 @@ export class StartComponent {
       if (!this.openMintWentOut() || !open || entry?.kind !== 'inscribe') return;
       untracked(() => {
         if (this.pastMints.pastMints().some((m) => m.revealTxId === entry.reveal.txid)) return;
-        this.pastMints.record(open.commitTxId, entry.reveal.txid, open.sides);
+        this.pastMints.record({ commitTxId: open.commitTxId, revealTxId: entry.reveal.txid, ordinalsAddress: open.ordinalsAddress, inscriptionIds: open.sides });
       });
     });
 
@@ -1641,7 +1641,7 @@ export class StartComponent {
       // our `psbtPrompt` bridges the watch-only modal as an Observable, so adapt
       // it via firstValueFrom. Injected wallets never invoke the prompt.
       const result = await this.orch.mint((unsigned) => firstValueFrom(this.psbtPrompt(unsigned)));
-      this.pastMints.record(result.commitTxId, result.revealTxId, sides);
+      this.pastMints.record({ commitTxId: result.commitTxId, revealTxId: result.revealTxId, ordinalsAddress: wallet.ordinalsAddress, inscriptionIds: sides });
       void this.history.showSent();
     } catch (err) {
       this.stoppedBeforeSending.set(inscribeSentNothing(err, this.orch.getSnapshot().commitHandedOut));
@@ -1698,7 +1698,7 @@ export class StartComponent {
     // Without a signed pair the mint stopped at the export, which the history has.
     const exported = this.history.entries().find((e) => e.kind === 'inscribe' && e.createdAt >= mint.startedAt);
     const commitTxId = pair?.commit.txid ?? (exported && historyEntryTxid(exported));
-    if (commitTxId && mint.attempt === this.attempt) this.openMint.set({ commitTxId, sides: mint.sides });
+    if (commitTxId && mint.attempt === this.attempt) this.openMint.set({ commitTxId, sides: mint.sides, ordinalsAddress: mint.wallet.ordinalsAddress });
   }
 
   /**

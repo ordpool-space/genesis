@@ -128,6 +128,11 @@ describe('Your past mints', () => {
         expect(text(role(row, 'sentence'))).toBe(historySentence(mint, finding).sentence);
         expect(role(row, 'action') && text(role(row, 'action'))).toBe(button);
         expect(row.classList.contains('past-mint-needs-reader')).toBe(needsReader);
+        // The explorer has the payment only where the node has it, and the cube of no row.
+        const ids = (selector: string) => [...row.querySelectorAll<HTMLElement>(`.past-mint-ids ${selector}`)].map((i) => i.title);
+        const [payment, cube] = [id(0, 'c'), id(0, 'e')];
+        expect([ids('a'), ids('[data-role="id"]')]).toEqual(finding === 'commit-only' ? [[payment], [cube]] : [[], [payment, cube]]);
+        expect(row.querySelectorAll('[data-role="copy"]')).toHaveLength(finding === 'commit-only' ? 1 : 2);
         expect(text(role(row, 'time'))).toBe(`${status === 'exported' ? 'exported' : 'sent'} today 14:32`);
         expect(text(role(row, 'discard-warning'))).toBe(finding === 'exported' ? DISCARD_EXPORT_CONFIRMATION : '');
         // Orange is the next step: sending again is, throwing something away never.

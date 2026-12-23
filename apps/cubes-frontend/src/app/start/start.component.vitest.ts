@@ -284,7 +284,7 @@ describe('StartComponent: watch-only mint wiring', () => {
     const promptArg = mintSpy.mock.calls[0][0];
     expect(typeof promptArg).toBe('function');
     expect(pastMintsRecord).toHaveBeenCalledTimes(1);
-    expect(pastMintsRecord).toHaveBeenCalledWith('c', 'r', expect.arrayContaining([VALID_ID]));
+    expect(pastMintsRecord).toHaveBeenCalledWith({ commitTxId: 'c', revealTxId: 'r', ordinalsAddress: walletAddress, inscriptionIds: expect.arrayContaining([VALID_ID]) });
   });
 
   it('submitSignedPsbt closes the export modal with the trimmed pasted PSBT', () => {

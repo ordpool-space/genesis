@@ -57,12 +57,13 @@
             @if (failed(); as failure) {
               @if (failure.txid === card.commitTxId) { <p role="alert" data-role="failed">{{ failure.text }}</p> }
             }
+            <!-- No row's cube is known to the network, so its id is text to copy, never a link that leads nowhere. -->
             <div class="past-mint-meta past-mint-ids">
               @if (card.commitTxId; as commit) {
-                <span><app-tx-ref label="Payment" [txid]="commit" [copy]="card.needsReader" /></span>
+                <span><app-tx-ref label="Payment" [txid]="commit" [copy]="!card.paymentOut" /></span>
                 <span class="past-mint-separator" aria-hidden="true">|</span>
               }
-              <span><app-tx-ref label="Cube" [txid]="card.revealTxId" [copy]="card.needsReader" /></span>
+              <span><app-tx-ref label="Cube" [txid]="card.revealTxId" [copy]="true" /></span>
             </div>
           </div>
         </li>

@@ -242,9 +242,9 @@ async function tickOnlyConsent(el: HTMLElement): Promise<void> {
   box.click();
 }
 
-function storageWith(identity: { ordinals: string; payment: string }) {
+function storageWith(identity: { ordinals: string; payment: string; type?: KnownOrdinalWalletType }) {
   const map = new Map<string, string>([[LAST_CONNECTED_WALLET, JSON.stringify({
-    type: KnownOrdinalWalletType.xpub,
+    type: identity.type ?? KnownOrdinalWalletType.xpub,
     ordinalsAddress: identity.ordinals,
     ordinalsPublicKey: hex.encode(dummy.dummyPublicKey),
     paymentAddress: identity.payment,
@@ -280,7 +280,7 @@ interface StartDriver {
  * scan settled.
  */
 async function renderedCheckout(
-  identity: { ordinals: string; payment: string },
+  identity: { ordinals: string; payment: string; type?: KnownOrdinalWalletType },
   rarePalindromes: 'on' | 'off' = 'off',
   feeRate = 10,
 ): Promise<HTMLElement> {
@@ -1038,12 +1038,13 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       const WAITING = 'Waiting for your wallet. To cancel, reject the request in your wallet.';
 
       /** Clicks Mint and hands back the wallet's side of the open request: the export/paste modal. */
-      async function mintAsked(): Promise<{ el: HTMLElement; unsigned: () => string; sign(psbt: string): void; reject(): void; sends: string[]; open: ReturnType<typeof vi.fn>; failSends(): void; answerSends(answers: (() => Response)[]): void }> {
-        stubCoin(SEPARATE.payment, builtCoin({}));
+      async function mintAsked(inBrowser = false): Promise<{ el: HTMLElement; unsigned: () => string; sign(psbt: string): void; reject(): void; sends: string[]; open: ReturnType<typeof vi.fn>; failSends(): void; answerSends(answers: (() => Response | Promise<Response>)[]): void }> {
+        const identity = inBrowser ? { ...ONE_ADDRESS, type: KnownOrdinalWalletType.unisat } : SEPARATE;
+        stubCoin(identity.payment, builtCoin({}));
         // Counted from before the page exists: the SDK's transport keeps the `fetch` it is built with.
         const sends: string[] = [];
         let failSends: () => void = () => undefined;
-        let queued: (() => Response)[] = [];
+        let queued: (() => Response | Promise<Response>)[] = [];
         const answers = globalThis.fetch;
         vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
           const looked = /\/api\/tx\/([0-9a-f]{64})(\/hex|\/outspend\/\d+)?$/.exec(String(input));
@@ -1068,9 +1069,16 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           if (payment === 'known' && String(input).endsWith('/api/tx')) return new Response(sentPair[1]);
           return new Promise<Response>((_, rej) => { failSends = () => rej(new Error('network down')); });
         }));
-        const el = await renderedCheckout(SEPARATE);
         let sign: (psbt: string) => void = () => undefined;
         let reject: () => void = () => undefined;
+        // Unisat takes and returns the PSBT as hex.
+        let asked = '';
+        const signPsbt = vi.fn((psbt: string) => { asked = base64.encode(hex.decode(psbt)); return new Promise<string>((res, rej) => {
+          sign = (signed) => res(hex.encode(base64.decode(signed)));
+          reject = () => rej(new Error('User rejected the request.'));
+        }); });
+        if (inBrowser) vi.stubGlobal('unisat', { signPsbt });
+        const el = await renderedCheckout(identity);
         const open = TestBed.inject(NgbModal).open as unknown as ReturnType<typeof vi.fn>;
         open.mockImplementation(() => ({
           result: new Promise((res, rej) => { sign = res; reject = () => rej(new Error('dismissed')); }),
@@ -1079,10 +1087,10 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(closers(el)).toEqual([false, false, false, false]);
         expect(told(el)).toBeNull();
         mintButton(el)!.click();
-        await vi.waitFor(() => { expect(open).toHaveBeenCalled(); });
+        await vi.waitFor(() => { expect(inBrowser ? signPsbt : open).toHaveBeenCalled(); });
         TestBed.tick();
         const component = rendered!.component as unknown as { psbtUnsigned(): { base64: string } };
-        return { el, unsigned: () => component.psbtUnsigned().base64, sign: (psbt) => sign(psbt), reject: () => reject(), sends, open, failSends: () => failSends(), answerSends: (list) => { queued = [...list]; } };
+        return { el, unsigned: () => (inBrowser ? asked : component.psbtUnsigned().base64), sign: (psbt) => sign(psbt), reject: () => reject(), sends, open, failSends: () => failSends(), answerSends: (list) => { queued = [...list]; } };
       }
 
       it('the wallet does not answer: every way out is off and the page says how to cancel; it refuses: all are back, nothing was sent', async () => {
@@ -1361,8 +1369,8 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       });
 
       /** Signs a mint whose sends the node answers one after the other, and waits until it has failed. */
-      const failedMint = async (answers: (() => Response)[]) => {
-        const { el, unsigned, sign, sends, answerSends } = await mintAsked();
+      const failedMint = async (answers: (() => Response)[], inBrowser = false) => {
+        const { el, unsigned, sign, sends, answerSends } = await mintAsked(inBrowser);
         answerSends(answers);
         const tx = Transaction.fromPSBT(base64.decode(unsigned()));
         tx.sign(dummy.dummyPrivateKey);
@@ -1420,6 +1428,48 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         // Its six sides are taken, like those of a mint that went through at once.
         expect(TestBed.inject(PastMintsService).pastMints().map((m) => [m.commitTxId, m.revealTxId, m.inscriptionIds]))
           .toEqual([[...sentPair, Array(6).fill(VALID_SIDE)]]);
+      });
+
+      /** The local list as each of two wallets sees it, by the cube's transaction. */
+      const listedFor = (addresses: string[]) => addresses.map((ordinalsAddress) => {
+        const wallets = TestBed.inject(WalletService);
+        wallets.connectedWallet$.next({ ...wallets.connectedWallet$.value!, ordinalsAddress, paymentAddress: ordinalsAddress });
+        TestBed.tick();
+        return TestBed.inject(PastMintsService).myCubes().map((c) => c.revealTxId);
+      });
+      const OTHER_WALLET = ONE_ADDRESS.ordinals.replace(/.$/, 'x');
+
+      it('another wallet is connected when the payment shows: the cube is listed for the wallet that began the mint', async () => {
+        await failedMint([down]);
+        listedFor([OTHER_WALLET]);
+        payment = 'known';
+        await TestBed.inject(MintHistoryService).refresh();
+        await vi.waitFor(() => { TestBed.tick(); expect(TestBed.inject(PastMintsService).pastMints()).toHaveLength(1); });
+        expect(listedFor([OTHER_WALLET, SEPARATE.ordinals])).toEqual([[], [sentPair[1]]]);
+      });
+
+      it('another wallet is connected while the signed mint is being sent: the cube is listed for the wallet that signed', async () => {
+        const { unsigned, sign, sends, answerSends } = await mintAsked();
+        let sent: (r: Response) => void = () => undefined;
+        answerSends([accepted, () => new Promise((res) => { sent = res; })]);
+        const tx = Transaction.fromPSBT(base64.decode(unsigned()));
+        tx.sign(dummy.dummyPrivateKey);
+        sign(base64.encode(tx.toPSBT()));
+        await vi.waitFor(() => { expect(sends).toHaveLength(2); });
+        listedFor([OTHER_WALLET]);
+        sent(json({ package_msg: 'success', 'tx-results': {} }));
+        await vi.waitFor(() => { expect(TestBed.inject(PastMintsService).pastMints()).toHaveLength(1); });
+        expect(listedFor([OTHER_WALLET, SEPARATE.ordinals])).toEqual([[], [sentPair[1]]]);
+      });
+
+      it('a wallet in the browser signed, the node calls the coin spent and does not know the payment: Mint stays off', async () => {
+        const { code, el } = await failedMint([refused('missing-inputs')], true);
+        expect(code).toBe('commit-outcome-unknown');
+        const history = TestBed.inject(MintHistoryService);
+        await vi.waitFor(() => { expect(history.checked()[sentPair[0]]?.finding).toBe('missing'); });
+        await history.refresh();
+        expect(mintLocked(el)).toBe(true);
+        expect(kept().map((e) => [e.status, e.commit.txid])).toEqual([['commit-missing', sentPair[0]]]);
       });
 
       it('a payment the node calls spent, and no answer whether it has it: Mint stays off, and the page does not claim that nothing was sent', async () => {
