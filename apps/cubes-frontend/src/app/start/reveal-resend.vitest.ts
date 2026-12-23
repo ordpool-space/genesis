@@ -291,7 +291,7 @@ describe('a reveal left behind can be sent again', () => {
 
   it('keeps the pair for another try when the node refuses, and sends the same bytes then', async () => {
     const broadcasts = stubNetwork();
-    broadcasts.answer = () => new Response('bad-txns-inputs-missingorspent', { status: 400 });
+    broadcasts.answer = () => new Response('sendrawtransaction RPC error: min relay fee not met', { status: 400 });
     const { component, history } = startComponent();
     await mintLeavingRevealPending(component);
 
@@ -302,6 +302,23 @@ describe('a reveal left behind can be sent again', () => {
     broadcasts.bodies.length = 0;
     await history.refresh();
     expect(broadcasts.bodies).toEqual([REVEAL_HEX]);
+    expect(component.openMintWentOut()).toBe(SENT);
+  });
+
+  // Core says this of a coin that is gone, and also of a reveal that is in a block already.
+  it('claims nothing while the node calls the coin spent and does not show the reveal, and keeps the pair', async () => {
+    const broadcasts = stubNetwork();
+    broadcasts.answer = () => new Response('sendrawtransaction RPC error: bad-txns-inputs-missingorspent', { status: 400 });
+    const { component, history } = startComponent();
+    await mintLeavingRevealPending(component);
+    await history.refresh();
+
+    expect(history.checked()[COMMIT_TXID]?.finding).toBe('unavailable');
+    expect(component.openMintWentOut()).toBeNull();
+    expect(kept()).toEqual([REVEAL_HEX]);
+
+    broadcasts.has.add(REVEAL_TXID);
+    await history.refresh();
     expect(component.openMintWentOut()).toBe(SENT);
   });
 

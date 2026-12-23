@@ -616,6 +616,9 @@ describe('a signed mint is kept in the browser until a block has it', () => {
       const service = load();
       await service.start();
       expect(findingOf(service, pair)).toBe('missing');
+      // The list says so only after the node itself was asked about the payment.
+      expect(node.calls).toEqual(['/txs/test']);
+      node.calls.length = 0;
       return { node, pair, service };
     };
 
@@ -636,10 +639,32 @@ describe('a signed mint is kept in the browser until a block has it', () => {
       node.check = (hexes) => hexes.map(() => ({ allowed: false, 'reject-reason': 'min relay fee not met' }));
       const sending = service.resend(pair.commitTxId);
       expect(service.pageIsNeeded()).toBe(true);
-      expect(await sending).toMatch(/^The fee rate is below what Bitcoin nodes accept right now\./);
+      expect(await sending).toBe('The fee of this transaction is below what the network accepts right now. '
+        + 'The fee cannot be changed, but you can send it again later, when fees are lower.');
       expect([service.pageIsNeeded(), statuses()]).toEqual([false, { [pair.revealTxId]: 'commit-missing' }]);
     });
   });
+
+  // Around a new block the index knows a transaction neither as waiting nor as confirmed; Core's words are those of v30.2.
+  it.each(['txn-already-in-mempool', 'txn-already-known', 'bad-txns-inputs-missingorspent'])(
+    'the lookup does not find a sent mint and the node answers "%s": it is not called missing, and settles at the next look', async (says) => {
+      const node = stubNode();
+      const pair = pairOf(1);
+      await send(load(), pair);
+      node.where.set(pair.commitTxId, 'mempool').set(pair.revealTxId, 'mempool');
+      const service = load();
+      await service.start();
+      expect([findingOf(service, pair), statuses()]).toEqual(['waiting', { [pair.revealTxId]: 'pending' }]);
+
+      node.where.clear();
+      node.check = (hexes) => hexes.map(() => ({ allowed: false, 'reject-reason': says }));
+      await service.refresh();
+      expect([findingOf(service, pair), statuses()]).toEqual(['unavailable', { [pair.revealTxId]: 'pending' }]);
+
+      node.where.set(pair.commitTxId, 'confirmed').set(pair.revealTxId, 'confirmed');
+      await service.refresh();
+      expect(statuses()).toEqual({ [pair.revealTxId]: 'confirmed' });
+    });
 
   it('a mint that has just been sent waits for a block at once, and the node is asked 30 seconds later', async () => {
     timers();

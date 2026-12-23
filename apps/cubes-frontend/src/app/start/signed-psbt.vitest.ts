@@ -38,6 +38,15 @@ describe('the signed PSBT a reader brings back', () => {
     expect(signedPsbtProblem(exported, exported)).toBe('signed-psbt-unsigned');
   });
 
+  it('signed, but with a signature for other amounts: not valid, said before anything is sent', () => {
+    const signed = Transaction.fromPSBT(base64.decode(psbt(EXPORTED, true)));
+    const other = Transaction.fromPSBT(base64.decode(psbt({ ...EXPORTED, outputs: [{ ...firstOut, amount: 4_999n }, secondOut] }, true)));
+    const mixed = Transaction.fromPSBT(base64.decode(exported));
+    mixed.updateInput(0, { partialSig: other.getInput(0).partialSig }, true);
+    mixed.updateInput(1, { partialSig: signed.getInput(1).partialSig }, true);
+    expect(signedPsbtProblem(base64.encode(mixed.toPSBT()), exported)).toBe('signed-psbt-invalid');
+  });
+
   // The page exports version 0 (BIP-174); a wallet may hand back version 2 (BIP-370), which spells the transaction out per field.
   it('handed back as PSBT version 2: signed, unsigned and another transaction are told apart just the same', () => {
     expect(signedPsbtProblem(psbt(EXPORTED, true, 2), exported)).toBeNull();

@@ -1099,7 +1099,9 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           if (init?.method !== 'POST') return answers(input, init);
           sends.push(String(input));
           if (String(input).endsWith('/txs/test')) {
-            sentHexes = JSON.parse(String(init.body)) as string[];
+            const checked = JSON.parse(String(init.body)) as string[];
+            // The history asks about the payment alone.
+            if (checked.length === 2) sentHexes = checked;
             sentPair = sentHexes.map((raw) => Transaction.fromRaw(hex.decode(raw), {
               allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true,
             }).id);
@@ -1504,13 +1506,13 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       });
 
       it('a wallet in the browser signed, the node calls the coin spent and does not know the payment: Mint stays off', async () => {
-        const { code, el } = await failedMint([refused('missing-inputs')], true);
+        const { code, el } = await failedMint(Array(3).fill(refused('missing-inputs')), true);
         expect(code).toBe('commit-outcome-unknown');
         const history = TestBed.inject(MintHistoryService);
-        await vi.waitFor(() => { expect(history.checked()[sentPair[0]]?.finding).toBe('missing'); });
+        await vi.waitFor(() => { expect(history.checked()[sentPair[0]]?.finding).toBe('unavailable'); });
         await history.refresh();
         expect(mintLocked(el)).toBe(true);
-        expect(kept().map((e) => [e.status, e.commit.txid])).toEqual([['commit-missing', sentPair[0]]]);
+        expect(kept().map((e) => [e.status, e.commit.txid])).toEqual([['pending', sentPair[0]]]);
       });
 
       it('a payment the node calls spent, and no answer whether it has it: Mint stays off, and the page does not claim that nothing was sent', async () => {
