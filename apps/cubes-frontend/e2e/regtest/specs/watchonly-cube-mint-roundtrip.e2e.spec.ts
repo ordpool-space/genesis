@@ -416,10 +416,14 @@ async function mintHeldBack(onPackage: (commitHex: string) => void) {
   await expect(page.getByTestId('mint-btn')).toBeEnabled();
   await page.getByTestId('mint-btn').click();
   await page.getByTestId('watch-only-signed-psbt').fill(account.signExportedPsbt(await downloadUnsignedPsbt(page)));
+  const gaveUp = page.waitForEvent('console', (message) => message.text().includes('[cubes] mint failed'));
   await page.getByTestId('watch-only-submit').click();
   await expect.poll(() => pair.length, { message: 'the page sends the signed pair' }).toBe(2);
   const [commitTxId, revealTxId] = pair.map((raw) => (JSON.parse(rpc('decoderawtransaction', raw)) as { txid: string }).txid);
 
+  // The page tries each transaction on its own after the package. The routes
+  // stay until it has given up, or its last tries reach the real node.
+  await gaveUp;
   // A row, not a tile: the page has asked the node about this mint and got its answer.
   await expect(listedMint(page, revealTxId).locator('[data-role="sentence"]')).toBeVisible();
   await page.unrouteAll();
