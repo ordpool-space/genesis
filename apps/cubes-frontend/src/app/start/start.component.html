@@ -652,11 +652,11 @@
     </div>
     <p class="mb-2" data-testid="mint-status-badge" aria-live="polite">
       @if (ss.state === 'confirmed') {
-        <span class="badge text-bg-success">✅ Confirmed@if (ss.blockHeight) {, block&nbsp;{{ ss.blockHeight }}}</span>
+        <span class="badge text-wrap text-start text-bg-success">✅ Confirmed@if (ss.blockHeight) {, block&nbsp;{{ ss.blockHeight }}}</span>
       } @else if (ss.state === 'mempool') {
-        <span class="badge text-bg-warning">⏳ In the mempool, your cube is rendering above</span>
+        <span class="badge text-wrap text-start text-bg-warning">⏳ In the mempool, your cube is rendering above</span>
       } @else {
-        <span class="badge text-bg-secondary">📡 Sent to Bitcoin, your cube appears in a moment…</span>
+        <span class="badge text-wrap text-start text-bg-secondary">📡 Sent to Bitcoin, your cube appears in a moment…</span>
       }
     </p>
 
