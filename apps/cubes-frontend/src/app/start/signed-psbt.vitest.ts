@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { p2wpkh, Transaction } from '@scure/btc-signer';
 import { base64, hex } from '@scure/base';
-import { getDummyKeypair, Network, toScureNetwork } from 'ordpool-sdk';
+import { getDummyKeypair, Network, readSignedPsbt, toScureNetwork } from 'ordpool-sdk';
 
-import { signedPsbtProblem } from './signed-psbt';
+/** What the page shows below the field for this text. */
+const signedPsbtProblem = (returned: string, exported: string) => readSignedPsbt(returned, exported).problem?.code ?? null;
 
 const { dummyPrivateKey, dummyPublicKey } = getDummyKeypair(toScureNetwork(Network.Regtest));
 const script = (byte: string) => hex.decode(`0014${byte.repeat(20)}`);
@@ -29,19 +30,19 @@ function psbt(shape: Shape, sign: boolean, psbtVersion: 0 | 2 = 0): string {
 const [firstIn, secondIn] = EXPORTED.inputs;
 const [firstOut, secondOut] = EXPORTED.outputs;
 
-describe('signedPsbtProblem', () => {
+describe('the signed PSBT a reader brings back', () => {
   const exported = psbt(EXPORTED, false);
 
   it('the exported transaction, signed: no problem; unsigned: said so', () => {
     expect(signedPsbtProblem(psbt(EXPORTED, true), exported)).toBeNull();
-    expect(signedPsbtProblem(exported, exported)).toBe('unsigned');
+    expect(signedPsbtProblem(exported, exported)).toBe('signed-psbt-unsigned');
   });
 
   // The page exports version 0 (BIP-174); a wallet may hand back version 2 (BIP-370), which spells the transaction out per field.
   it('handed back as PSBT version 2: signed, unsigned and another transaction are told apart just the same', () => {
     expect(signedPsbtProblem(psbt(EXPORTED, true, 2), exported)).toBeNull();
-    expect(signedPsbtProblem(psbt(EXPORTED, false, 2), exported)).toBe('unsigned');
-    expect(signedPsbtProblem(psbt({ ...EXPORTED, lockTime: 0 }, true, 2), exported)).toBe('different-transaction');
+    expect(signedPsbtProblem(psbt(EXPORTED, false, 2), exported)).toBe('signed-psbt-unsigned');
+    expect(signedPsbtProblem(psbt({ ...EXPORTED, lockTime: 0 }, true, 2), exported)).toBe('signed-psbt-different');
   });
 
   it.each<[string, Partial<Shape>]>([
@@ -57,6 +58,6 @@ describe('signedPsbtProblem', () => {
     ['order of the outputs', { outputs: [secondOut, firstOut] }],
     ['number of outputs', { outputs: [firstOut] }],
   ])('signed, but with another %s: a different transaction', (_what, change) => {
-    expect(signedPsbtProblem(psbt({ ...EXPORTED, ...change }, true), exported)).toBe('different-transaction');
+    expect(signedPsbtProblem(psbt({ ...EXPORTED, ...change }, true), exported)).toBe('signed-psbt-different');
   });
 });

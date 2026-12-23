@@ -23,6 +23,7 @@ import {
   KnownOrdinalWalletType,
   Network,
   UtxoContentScanner,
+  type WalletHistoryStores,
 } from 'ordpool-sdk';
 import {
   fundCommonSats,
@@ -120,11 +121,17 @@ async function mintCube(
     // off their content is only what the setup puts on them.
     contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
   });
+  // The setup's own mints need no list that outlives it.
+  let kept: unknown = null;
+  const history: WalletHistoryStores = {
+    storage: { load: () => kept, save: (list) => { kept = list; }, exclusive: (work) => work() },
+    earlier: null,
+  };
   const orch = new InscribeMintOrchestrator({
     getUtxos: (address) => getUtxos(address),
     scan: scanner,
     catUtxoContent: scanner,
-    transport: esploraInscribeTransport([urls.electrs]),
+    transport: esploraInscribeTransport([urls.electrs], { history }),
     network: Network.Regtest,
     fundingTopology: 'derive',
   });

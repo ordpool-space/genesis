@@ -118,6 +118,11 @@ export class PastMintsService {
   private readonly allCubes: Signal<InscriptionExtended[]> = computed(() => this.allCubesSource().cubes);
   readonly indexReady = computed(() => this.allCubesSource().loaded);
 
+  /** Every cube of the index by its reveal txid. */
+  readonly indexedByReveal = computed<ReadonlyMap<string, InscriptionExtended>>(
+    () => new Map(this.allCubes().map((c) => [revealTxidFromInscriptionId(c.inscriptionId), c])),
+  );
+
   /** Reveal-txids in the index WITH a resolved firstOwner. Local
    *  entries only self-purge once their reveal shows up here: if
    *  the index has the cube but firstOwner is still null (esplora
@@ -194,20 +199,7 @@ export class PastMintsService {
 
   /** Lists a mint of the connected wallet. */
   record(commitTxId: string, revealTxId: string, inscriptionIds: string[] = []): void {
-    this.add(commitTxId, revealTxId, inscriptionIds, normalizeAddr(untracked(() => this.wallet())?.ordinalsAddress));
-  }
-
-  /**
-   * Lists a mint a later visit finished from storage, unless it is listed
-   * already. The wallet connected now need not be the one that minted, so the
-   * cube shows for every wallet of this browser until the index knows its owner.
-   */
-  recordFromStorage(commitTxId: string, revealTxId: string): void {
-    if (untracked(this.pastMints).some((m) => m.revealTxId === revealTxId)) return;
-    this.add(commitTxId, revealTxId, [], '');
-  }
-
-  private add(commitTxId: string, revealTxId: string, inscriptionIds: string[], ordinalsAddress: string): void {
+    const ordinalsAddress = normalizeAddr(untracked(() => this.wallet())?.ordinalsAddress);
     this.pastMints.update((list) => [
       { commitTxId, revealTxId, createdAt: new Date().toISOString(), ordinalsAddress, inscriptionIds },
       ...list,

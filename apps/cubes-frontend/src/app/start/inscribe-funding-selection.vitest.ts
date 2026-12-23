@@ -20,6 +20,8 @@ const unusedTransport: InscribeBroadcastTransport = {
   testPackage: async () => { throw new Error('unexpected testPackage'); },
   submitPackage: async () => { throw new Error('unexpected submitPackage'); },
   sendTransaction: async () => { throw new Error('unexpected sendTransaction'); },
+  txStatus: async () => { throw new Error('unexpected txStatus'); },
+  history: { storage: { load: () => { throw new Error('unexpected history read'); }, save: () => { throw new Error('unexpected history write'); }, exclusive: (work) => work() }, earlier: null },
 };
 
 /**

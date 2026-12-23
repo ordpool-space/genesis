@@ -1,0 +1,118 @@
+<h2 class="mt-5" data-testid="my-cubes-heading">Your past mints</h2>
+
+<!-- The cube in the page's own isolated frame: from the kept transaction where
+     there is one, else from our node. -->
+<ng-template #picture let-card>
+  @if (card.preview.html || card.preview.id) {
+    <div class="past-mint-picture">
+      <iframe appToggleIframe [previewBase]="previewBase" [cubeHtml]="card.preview.html" [toggleInscriptionId]="card.preview.id"
+              sandbox="allow-scripts" referrerpolicy="no-referrer" title="Preview of the cube" data-role="preview"></iframe>
+    </div>
+  } @else if (card.preview.reading) {
+    <div class="past-mint-picture"></div>
+  } @else {
+    <div class="past-mint-picture past-mint-no-picture" data-role="no-preview"><i class="bi bi-box" aria-hidden="true"></i><span>No preview</span></div>
+  }
+</ng-template>
+
+<ng-template #status let-card>
+  <span class="past-mint-status" [attr.data-testid]="'my-cube-status-' + card.icon">
+    <i class="bi" aria-hidden="true" [class.bi-arrow-clockwise]="card.icon === 'waiting'" [class.bi-check-lg]="card.icon === 'done'"
+       [class.bi-exclamation-triangle]="card.icon === 'attention'" [class.bi-dash-circle]="card.icon === 'open'"></i>{{ card.word }}</span>
+</ng-template>
+
+<div class="past-mints" aria-live="polite">
+  @if (unchecked(); as sentence) {
+    <p data-testid="my-cubes-unchecked">{{ sentence }}</p>
+  }
+  @if (rows().length > 0) {
+    <ul class="list-unstyled past-mint-rows" data-testid="my-cubes-rows">
+      @for (card of rows(); track card.revealTxId) {
+        <li class="past-mint-row" [class.past-mint-needs-reader]="card.needsReader" data-testid="my-cube" [attr.data-reveal]="card.revealTxId">
+          <ng-container [ngTemplateOutlet]="picture" [ngTemplateOutletContext]="{ $implicit: card }" />
+          <div class="past-mint-body">
+            <div class="past-mint-head">
+              <strong class="past-mint-title">Your cube</strong>
+              <ng-container [ngTemplateOutlet]="status" [ngTemplateOutletContext]="{ $implicit: card }" />
+              @if (card.time; as time) { <span class="past-mint-meta" [title]="time.title" data-role="time">{{ time.text }}</span> }
+            </div>
+            <p data-role="sentence">{{ card.sentence }}</p>
+            @if (card.action === 'discard') {
+              <p data-role="discard-warning">{{ discardWarning }}</p>
+            }
+            @if (card.commitTxId && card.action; as txid) {
+              <div class="past-mint-actions">
+                @if (card.action === 'discard' && discarding() === card.commitTxId) {
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-role="discard-yes" [disabled]="busy() !== null"
+                          (click)="remove(card.commitTxId)" (keydown.escape)="keep()">Yes, discard it</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-role="discard-no" #keepButton
+                          (click)="keep()" (keydown.escape)="keep()">Keep it</button>
+                } @else {
+                  <button type="button" class="btn btn-sm" data-role="action" [disabled]="busy() !== null"
+                          [class.btn-primary]="card.action === 'resend'" [class.btn-outline-secondary]="card.action !== 'resend'"
+                          (click)="act(card.action, card.commitTxId)">{{ busy() === card.commitTxId ? 'Working…' : labels[card.action] }}</button>
+                }
+              </div>
+            }
+            @if (failed(); as failure) {
+              @if (failure.txid === card.commitTxId) { <p role="alert" data-role="failed">{{ failure.text }}</p> }
+            }
+            <div class="past-mint-meta past-mint-ids">
+              @if (card.commitTxId; as commit) {
+                <span><app-tx-ref label="Payment" [txid]="commit" [copy]="card.needsReader" /></span>
+                <span class="past-mint-separator" aria-hidden="true">|</span>
+              }
+              <span><app-tx-ref label="Cube" [txid]="card.revealTxId" [copy]="card.needsReader" /></span>
+            </div>
+          </div>
+        </li>
+      }
+    </ul>
+  }
+
+  @if (tiles().length > 0) {
+    <ul class="list-unstyled past-mint-grid" data-testid="my-cubes-list">
+      @for (card of tiles(); track card.revealTxId) {
+        <li class="past-mint-tile" data-testid="my-cube" [attr.data-reveal]="card.revealTxId">
+          <ng-container [ngTemplateOutlet]="picture" [ngTemplateOutletContext]="{ $implicit: card }" />
+          <div class="past-mint-body">
+            @if (card.inscription; as cube) {
+              <a class="past-mint-title" [routerLink]="['/inscription', cube.id]">Cube&nbsp;#{{ cube.number }}</a>
+            } @else {
+              <strong class="past-mint-title">Your cube</strong>
+            }
+            <ng-container [ngTemplateOutlet]="status" [ngTemplateOutletContext]="{ $implicit: card }" />
+            @if (card.time; as time) { <span class="past-mint-meta" [title]="time.title" data-role="time">{{ time.text }}</span> }
+            @if (card.blockHeight; as height) { <span class="past-mint-meta" data-role="block">block {{ height }}</span> }
+            <span class="past-mint-meta"><app-tx-ref [txid]="card.revealTxId" /></span>
+          </div>
+        </li>
+      }
+    </ul>
+    @if (more() > 0) {
+      <button type="button" class="btn btn-sm btn-outline-secondary past-mint-all" data-testid="my-cubes-show-all"
+              (click)="showAll.set(true)">Show all {{ rows().length + tiles().length + more() }}</button>
+    }
+  }
+
+  @if (history.unreadable() > 0) {
+    <p class="text-muted" data-testid="my-cubes-unreadable">
+      Some saved mints could not be read, so they are not shown here. Your browser still keeps them.
+    </p>
+  }
+  @if (!wallet()) {
+    <p class="text-muted" data-testid="my-cubes-empty-no-wallet">
+      <button type="button" class="btn btn-link p-0 align-baseline" data-testid="my-cubes-connect-link"
+              (click)="wallets.requestWalletConnect()">Connect your wallet</button>
+      to see cubes you've minted.
+    </p>
+  } @else if (!pastMints.indexReady()) {
+    <p class="text-muted" data-testid="my-cubes-loading">
+      Loading your cubes…
+    </p>
+  } @else if (cards().length === 0) {
+    <p class="text-muted" data-testid="my-cubes-empty-none">
+      No cubes minted from this wallet yet. Mint one above and it'll show up here.
+    </p>
+  }
+</div>

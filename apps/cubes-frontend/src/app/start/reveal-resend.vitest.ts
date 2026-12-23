@@ -9,10 +9,10 @@
  *         boundary, so the component's recovery wiring is what runs); WalletService storage ->
  *         an in-memory map holding a persisted watch-only identity; environment -> the real one
  *         with loopback hosts and a regtest tip; SideImageProbeService -> every side renders
- * Proves: a mint that leaves the commit in a mempool without its reveal keeps the signed reveal
- *         and the sides it belongs to, sends exactly that reveal when the reader asks, records
- *         the mint once a node holds it, reads a node's `txn-already-in-mempool` as the success
- *         it is, and keeps the recovery for another try when the node refuses
+ * Proves: a mint that leaves the commit in a mempool without its reveal is kept with the sides it
+ *         belongs to; the page sends exactly that reveal once the node has the payment, records
+ *         the mint then, reads a node that has the reveal as the success it is, and keeps the
+ *         signed pair for another try when the node refuses
  */
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
@@ -66,9 +66,11 @@ import {
 } from 'ordpool-sdk/testing';
 import { electrsConfirmedUtxoFixture, preciseFeesFixture } from 'ordpool-sdk/testing';
 import { hex } from '@scure/base';
+import { Transaction } from '@scure/btc-signer';
 
 import { environment } from '../../environments/environment';
 import { bitcoinNetwork, cat21Config } from '../shared/sdk-tokens';
+import { MintHistoryService } from '../services/mint-history.service';
 import { PastMint, PastMintsService } from '../services/past-mints.service';
 import { SideImageProbeService } from './side-image-probe.service';
 import { StartComponent } from './start.component';
@@ -83,11 +85,17 @@ const COIN_OUTPOINT = `${COIN.txid}:${COIN.vout}`;
 const VALID_SIDE = `${'a'.repeat(64)}i0`;
 const BROADCAST_URL = `${environment.mempoolApiUrl}/api/tx`;
 
+/** A real transaction that spends `txid`'s first output. */
+function spend(txid: string): { txid: string; hex: string } {
+  const tx = new Transaction({ allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true });
+  tx.addOutput({ script: hex.decode(`0014${'11'.repeat(20)}`), amount: 1_000n });
+  tx.addInput({ txid, index: 0, witnessUtxo: { script: hex.decode(`5120${'22'.repeat(32)}`), amount: 2_000n }, finalScriptWitness: [new Uint8Array(64).fill(1)] });
+  return { txid: tx.id, hex: hex.encode(tx.extract()) };
+}
+
 /** The recovery the SDK hands out when the commit may be out and the reveal is not. */
-const COMMIT_TXID = 'd'.repeat(64);
-const REVEAL_TXID = 'e'.repeat(64);
-const REVEAL_HEX = '02000000000101abcdef';
-const COMMIT_HEX = '02000000000101fedcba';
+const { txid: COMMIT_TXID, hex: COMMIT_HEX } = spend(COIN.txid);
+const { txid: REVEAL_TXID, hex: REVEAL_HEX } = spend(COMMIT_TXID);
 
 function revealPendingError(): InscribeRevealPendingError {
   return new InscribeRevealPendingError({
@@ -106,9 +114,11 @@ function json(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
-/** Every broadcast POST the resend makes, in order, with the body it sent. */
+/** Every single transaction sent, in order, and what the node has. */
 interface Broadcasts {
   bodies: string[];
+  /** The transactions the node knows. */
+  has: Set<string>;
   /** What the node answers next. */
   answer: () => Response;
 }
@@ -119,14 +129,21 @@ interface Broadcasts {
  * else is a request this spec did not expect and fails loudly.
  */
 function stubNetwork(): Broadcasts {
-  const broadcasts: Broadcasts = { bodies: [], answer: () => new Response(REVEAL_TXID, { status: 200 }) };
+  const broadcasts: Broadcasts = { bodies: [], has: new Set([COMMIT_TXID]), answer: () => new Response(REVEAL_TXID, { status: 200 }) };
   const output = cleanOutputFixture();
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === BROADCAST_URL) {
       broadcasts.bodies.push(String(init?.body ?? ''));
-      return broadcasts.answer();
+      const response = broadcasts.answer();
+      if (response.ok) broadcasts.has.add(REVEAL_TXID);
+      return response;
     }
+    const looked = /\/api\/tx\/([0-9a-f]{64})$/.exec(url);
+    if (looked) {
+      return broadcasts.has.has(looked[1]) ? json({ txid: looked[1], status: { confirmed: false } }) : new Response('Transaction not found', { status: 404 });
+    }
+    if (/\/outspend\/\d+$/.test(url)) return json({ spent: false });
     if (url === `${environment.mempoolApiUrl}/api/address/${IDENTITY.payment}/utxo`) return json([COIN]);
     if (url === `${environment.mempoolApiUrl}/api/v1/fees/precise`) return json(preciseFeesFixture());
     if (url === `${environment.ordApiUrl}/output/${COIN_OUTPOINT}`) return json(output.ord);
@@ -158,15 +175,13 @@ interface StartView {
   orch: InscribeMintOrchestrator;
   canMint(): boolean;
   mint(): Promise<void>;
-  resendReveal(): Promise<void>;
-  revealPending(): { error: InscribeRevealPendingError; sides: string[] } | null;
-  revealResendState(): 'idle' | 'sending' | 'sent' | 'failed';
-  revealResendError(): string | null;
+  openMint(): { commitTxId: string; sides: string[] } | null;
+  openMintWentOut(): string | null;
   mintAnother(): void;
   mintFormData: { update(fn: (v: Record<string, unknown>) => Record<string, unknown>): void };
 }
 
-function startComponent(): { component: StartView; pastMints: PastMintsService } {
+function startComponent(): { component: StartView; pastMints: PastMintsService; history: MintHistoryService } {
   const config: Cat21SdkConfig = {
     mempoolApiUrl: environment.mempoolApiUrl,
     cat21ApiUrl: 'http://127.0.0.1:3011',
@@ -202,7 +217,7 @@ function startComponent(): { component: StartView; pastMints: PastMintsService }
     feeRate: 10,
   }));
   TestBed.tick();
-  return { component, pastMints };
+  return { component, pastMints, history: TestBed.inject(MintHistoryService) };
 }
 
 /** A mint that reaches the broadcast and leaves the reveal behind. */
@@ -214,6 +229,8 @@ async function mintLeavingRevealPending(component: StartView): Promise<InscribeR
   const error = revealPendingError();
   vi.spyOn(component.orch, 'mint').mockRejectedValue(error);
   await component.mint();
+  await vi.waitFor(() => { expect(component.openMint()?.commitTxId).toBe(COMMIT_TXID); });
+  TestBed.tick();
   return error;
 }
 
@@ -229,19 +246,22 @@ describe('a reveal left behind can be sent again', () => {
     localStorage.clear();
   });
 
-  it('keeps the signed reveal and the sides it was built for', async () => {
-    stubNetwork();
-    const { component } = startComponent();
-    const error = await mintLeavingRevealPending(component);
+  const SENT = 'Your inscription was sent. Waiting for it to be confirmed in a block.';
+  /** The reveals the browser keeps. */
+  const kept = () => (JSON.parse(localStorage.getItem('cube_wallet_history_regtest') ?? '[]') as { reveal: { hex: string | null } }[]).map((e) => e.reveal.hex);
 
-    const pending = component.revealPending();
-    expect(pending?.error).toBe(error);
-    expect(pending?.error.revealHex).toBe(REVEAL_HEX);
-    // The ephemeral key stays with it: it is the other half the SDK's JSDoc
-    // asks a consumer to hold on to.
-    expect(pending?.error.ephemeral.privKey).toEqual(new Uint8Array(32).fill(7));
-    expect(pending?.sides).toEqual(Array(6).fill(VALID_SIDE));
-    expect(component.revealResendState()).toBe('idle');
+  it('keeps the signed reveal, not its one-time key, and the sides it was built for', async () => {
+    const broadcasts = stubNetwork();
+    broadcasts.has.clear();
+    const { component, history } = startComponent();
+    await mintLeavingRevealPending(component);
+
+    expect(component.openMint()).toEqual({ commitTxId: COMMIT_TXID, sides: Array(6).fill(VALID_SIDE) });
+    expect(component.openMintWentOut()).toBeNull();
+    await history.refresh();
+    expect(kept()).toEqual([REVEAL_HEX]);
+    expect(localStorage.getItem('cube_wallet_history_regtest')).not.toContain('07'.repeat(32));
+    expect(broadcasts.bodies).toEqual([]);
   });
 
   it('sends exactly that reveal and records the mint once a node holds it', async () => {
@@ -249,11 +269,8 @@ describe('a reveal left behind can be sent again', () => {
     const { component, pastMints } = startComponent();
     await mintLeavingRevealPending(component);
 
-    await component.resendReveal();
-
     expect(broadcasts.bodies).toEqual([REVEAL_HEX]);
-    expect(component.revealResendState()).toBe('sent');
-    expect(component.revealResendError()).toBeNull();
+    expect(component.openMintWentOut()).toBe(SENT);
     expect(pastMints.pastMints().map((m: PastMint) => ({
       commitTxId: m.commitTxId, revealTxId: m.revealTxId, inscriptionIds: m.inscriptionIds,
     }))).toEqual([
@@ -264,52 +281,46 @@ describe('a reveal left behind can be sent again', () => {
   it('reads a node that already holds the reveal as sent, not as a failure', async () => {
     const broadcasts = stubNetwork();
     broadcasts.answer = () => new Response('sendrawtransaction RPC error: txn-already-in-mempool', { status: 400 });
+    broadcasts.has.add(REVEAL_TXID);
     const { component, pastMints } = startComponent();
     await mintLeavingRevealPending(component);
 
-    await component.resendReveal();
-
-    expect(component.revealResendState()).toBe('sent');
-    expect(component.revealResendError()).toBeNull();
+    expect(component.openMintWentOut()).toBe(SENT);
     expect(pastMints.pastMints()).toHaveLength(1);
   });
 
-  it('keeps the recovery for another try when the node refuses, and names the reason', async () => {
+  it('keeps the pair for another try when the node refuses, and sends the same bytes then', async () => {
     const broadcasts = stubNetwork();
     broadcasts.answer = () => new Response('bad-txns-inputs-missingorspent', { status: 400 });
-    const { component, pastMints } = startComponent();
+    const { component, history } = startComponent();
     await mintLeavingRevealPending(component);
 
-    await component.resendReveal();
-
-    expect(component.revealResendState()).toBe('failed');
-    expect(component.revealResendError()).toContain('bad-txns-inputs-missingorspent');
-    // Nothing is recorded: no node holds the reveal, so there is no mint yet.
-    expect(pastMints.pastMints()).toEqual([]);
-    // The reveal is still there, so the second press sends the same bytes.
-    expect(component.revealPending()?.error.revealHex).toBe(REVEAL_HEX);
+    expect(component.openMintWentOut()).toBe('The first transaction is out, the second is not yet. Sending it again.');
+    expect(kept()).toEqual([REVEAL_HEX]);
 
     broadcasts.answer = () => new Response(REVEAL_TXID, { status: 200 });
-    await component.resendReveal();
-    expect(broadcasts.bodies).toEqual([REVEAL_HEX, REVEAL_HEX]);
-    expect(component.revealResendState()).toBe('sent');
+    broadcasts.bodies.length = 0;
+    await history.refresh();
+    expect(broadcasts.bodies).toEqual([REVEAL_HEX]);
+    expect(component.openMintWentOut()).toBe(SENT);
   });
 
-  it('drops the recovery when the reader starts another cube', async () => {
-    stubNetwork();
-    const { component } = startComponent();
+  it('another cube starts without the earlier mint, whose pair stays kept', async () => {
+    const broadcasts = stubNetwork();
+    broadcasts.has.clear();
+    const { component, history } = startComponent();
     await mintLeavingRevealPending(component);
-    expect(component.revealPending()).not.toBeNull();
+    await history.refresh();
 
     component.mintAnother();
 
-    expect(component.revealPending()).toBeNull();
-    expect(component.revealResendState()).toBe('idle');
+    expect(component.openMint()).toBeNull();
+    expect(kept()).toEqual([REVEAL_HEX]);
   });
 
-  it('leaves a mint that fails for any other reason without a resend', async () => {
+  it('a mint that fails before anything is signed leaves nothing to follow', async () => {
     stubNetwork();
-    const { component } = startComponent();
+    const { component, history } = startComponent();
     await vi.waitFor(() => {
       TestBed.tick();
       if (!component.canMint()) throw new Error('mint not ready yet');
@@ -317,9 +328,9 @@ describe('a reveal left behind can be sent again', () => {
     vi.spyOn(component.orch, 'mint').mockRejectedValue(new Error('the wallet refused to sign'));
 
     await component.mint();
+    await history.refresh();
 
-    // Nothing was broadcast, so there is nothing to send again: offering a
-    // resend here would promise a recovery that does not exist.
-    expect(component.revealPending()).toBeNull();
+    expect(component.openMint()).toBeNull();
+    expect(kept()).toEqual([]);
   });
 });

@@ -252,12 +252,11 @@ describe('PastMintsService: myCubes derivation', () => {
     expect(svc.myCubes()).toEqual([]);
   });
 
-  it('a mint finished from storage shows for whichever wallet is connected, and once', () => {
+  it('a stored mint without an owner shows for whichever wallet is connected, and once', () => {
+    localStorage.setItem('cube_past', JSON.stringify([{ commitTxId: 'c1', revealTxId: 'reveal-from-a', createdAt: '2026-12-01T10:00:00.000Z', ordinalsAddress: '', inscriptionIds: [] }]));
     const { svc, wallet, cubes } = freshBed();
     cubes.setCubes([]);
     wallet.connectedWallet$.next({ ordinalsAddress: 'bc1pwallet-b', paymentAddress: 'bc1qb' });
-    svc.recordFromStorage('c1', 'reveal-from-a');
-    svc.recordFromStorage('c1', 'reveal-from-a');
     for (const ordinalsAddress of ['bc1pwallet-b', 'bc1pwallet-a']) {
       wallet.connectedWallet$.next({ ordinalsAddress, paymentAddress: 'bc1qx' });
       TestBed.tick();

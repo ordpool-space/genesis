@@ -15,7 +15,7 @@
  *         craft-another-cube hand-over, the one-address custody caveat, and the fee tiles and
  *         marker following the field
  */
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, type WritableSignal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { SideImageProbeService } from './side-image-probe.service';
 import { TestBed } from '@angular/core/testing';
@@ -53,7 +53,8 @@ import {
   resolveFundingPick, toScureNetwork, UtxoContentScanner, WalletService,
 } from 'ordpool-sdk';
 import { electrsConfirmedUtxoFixture } from 'ordpool-sdk/testing';
-import { hex } from '@scure/base';
+import { base64, hex } from '@scure/base';
+import { p2wpkh, Transaction } from '@scure/btc-signer';
 import { CubesDataService } from '../services/cubes-data/cubes-data.service';
 import { CubeSuggestionService } from '../services/cubes-data/cube-suggestion.service';
 import { InscriptionLookupService } from '../services/inscription-lookup.service';
@@ -67,6 +68,8 @@ const unusedTransport: InscribeBroadcastTransport = {
   testPackage: async () => { throw new Error('unexpected testPackage'); },
   submitPackage: async () => { throw new Error('unexpected submitPackage'); },
   sendTransaction: async () => { throw new Error('unexpected sendTransaction'); },
+  txStatus: async () => { throw new Error('unexpected txStatus'); },
+  history: { storage: { load: () => { throw new Error('unexpected history read'); }, save: () => { throw new Error('unexpected history write'); }, exclusive: (work) => work() }, earlier: null },
 };
 
 /**
@@ -287,9 +290,17 @@ describe('StartComponent: watch-only mint wiring', () => {
   it('submitSignedPsbt closes the export modal with the trimmed pasted PSBT', () => {
     const close = vi.fn();
     (component as unknown as { psbtModalRef: { close(v: string): void } }).psbtModalRef = { close };
-    component.setSignedPsbtInput('  cHNidAABBQ==  ');
+    const dummy = getDummyKeypair(toScureNetwork(Network.Regtest));
+    const tx = new Transaction();
+    tx.addInput({ txid: 'a'.repeat(64), index: 0, witnessUtxo: { script: p2wpkh(dummy.dummyPublicKey).script, amount: 10_000n } });
+    tx.addOutput({ script: p2wpkh(dummy.dummyPublicKey).script, amount: 9_000n });
+    const exported = tx.toPSBT();
+    tx.sign(dummy.dummyPrivateKey);
+    const signed = base64.encode(tx.toPSBT());
+    (component as unknown as { psbtUnsigned: WritableSignal<unknown> }).psbtUnsigned.set({ base64: base64.encode(exported), hex: hex.encode(exported) });
+    component.setSignedPsbtInput(`  ${signed}  `);
     component.submitSignedPsbt();
-    expect(close).toHaveBeenCalledWith('cHNidAABBQ==');
+    expect(close).toHaveBeenCalledExactlyOnceWith(signed);
   });
 
   it('rejects a non-finite or over-ceiling feeRate (guards the SDK 1000 sat/vB gate)', () => {

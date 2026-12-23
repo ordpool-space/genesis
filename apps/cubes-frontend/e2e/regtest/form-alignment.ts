@@ -120,14 +120,14 @@ export async function connectDialogViolations(dialog: Locator): Promise<string[]
 
 /**
  * A number never breaks from its unit or its word (HQ FORM-CONCEPT.md,
- * "Numbers never break"): "21 000 sat", "5 sat/vB", "block 6", "Fee 954 sat"
+ * "Numbers never break"): "21 000 sats", "5 sat/vB", "block 6", "Fee 954 sats"
  * stay on one line, and a line breaks only between parts. Each such pair in
  * the text under `root` is measured with a Range, and a pair whose glyphs sit
  * on more than one line is named. Text that wraps elsewhere passes.
  */
 export async function numberBreaks(root: Locator): Promise<string[]> {
   return root.evaluate((el) => {
-    const pairs = /\d[\d\u00a0 ]*[\u00a0 ](?:sat\/vB|sat|vB|weight[\u00a0 ]units)\b|(?:block|Fee|Cat|Cube|commit|reveal)[\u00a0 ]#?\d[\d\u00a0 ]*\d|(?:block|Fee|Cat|Cube|commit|reveal)[\u00a0 ]#?\d/g;
+    const pairs = /\d[\d\u00a0 ]*[\u00a0 ](?:sat\/vB|sats?|vB|weight[\u00a0 ]units)\b|(?:block|Fee|Cat|Cube|commit|reveal)[\u00a0 ]#?\d[\d\u00a0 ]*\d|(?:block|Fee|Cat|Cube|commit|reveal)[\u00a0 ]#?\d/g;
     const out: string[] = [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
@@ -392,7 +392,7 @@ export interface CostLineReading {
 
 /**
  * The cost line at any width (HQ FORM-CONCEPT.md, "Cost line"): it breaks
- * between its units only. "You pay N sat" (`mint-total-price`), "($x)"
+ * between its units only. "You pay N sats" (`mint-total-price`), "($x)"
  * (`mint-total-fiat`, when it has text) and "M vB" (`mint-total-vsize`) each
  * stay on one line, read with a Range on their text; every unit stays inside
  * the line's box; the size ends on the line's right edge; the page does not

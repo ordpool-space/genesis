@@ -1,7 +1,7 @@
 import { Directive, ElementRef, effect, inject, input, DestroyRef } from '@angular/core';
 
 import { environment } from '../../environments/environment';
-import { DARK_PLACEHOLDER_SRCDOC, fetchCubeSrcdoc } from '../shared/utils/cube-srcdoc';
+import { DARK_PLACEHOLDER_SRCDOC, fetchCubeSrcdoc, ordRootOf, wrapCubeForSrcdoc } from '../shared/utils/cube-srcdoc';
 
 // An ord's own render endpoint. Prod: our own (api.ordpool.space/preview/);
 // regtest: the local ord. The cube's bytes are fetched from the sibling
@@ -51,6 +51,9 @@ export class ToggleIframeDirective {
 
   readonly toggleInscriptionId = input('');
 
+  /** The cube's own HTML, for one no node may have: shown as it is, without a fetch. Wins over the id. */
+  readonly cubeHtml = input('');
+
   /** Preview base whose ord serves the cube. Defaults to
    *  `environment.ordinalsExplorerIframe`. The mint success panel + "My cubes"
    *  pass the witness-capable base explicitly, so a still-unconfirmed cube
@@ -97,13 +100,16 @@ export class ToggleIframeDirective {
     // Re-point when the input signal changes while the iframe stays visible.
     effect(() => {
       this.toggleInscriptionId();
+      this.cubeHtml();
       this.previewBase();
       this.reconcile();
     });
   }
 
   private reconcile(): void {
-    const inscriptionId = this.toggleInscriptionId();
+    const html = this.cubeHtml();
+    // What is shown: the HTML itself, or the id its bytes are fetched by.
+    const inscriptionId = html || this.toggleInscriptionId();
     if (!this.isIntersecting || !inscriptionId) {
       if (this.appliedId !== '') {
         this.appliedId = '';
@@ -125,7 +131,13 @@ export class ToggleIframeDirective {
     this.appliedId = inscriptionId;
     // Placeholder first, so the tile is never blank while the fetch is in flight.
     this.show(DARK_PLACEHOLDER_SRCDOC);
-    const thisFetch = fetchCubeSrcdoc(inscriptionId, this.previewBase() || PREVIEW_BASE);
+    const base = this.previewBase() || PREVIEW_BASE;
+    if (html) {
+      this.currentFetch = null;
+      this.show(wrapCubeForSrcdoc(html, ordRootOf(base)));
+      return;
+    }
+    const thisFetch = fetchCubeSrcdoc(inscriptionId, base);
     this.currentFetch = thisFetch;
     thisFetch
       .then((srcdoc) => {

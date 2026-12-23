@@ -408,19 +408,18 @@ test('mint a cube via xverse: fill form → sign in wallet → broadcast → ord
   const revealShort = `${revealTxId.slice(0, 6)}...${revealTxId.slice(-6)}`;
   await expect(cubes.locator('[data-testid="mint-reveal-txid"]')).toHaveText(revealShort);
   await expect(cubes.locator('[data-testid="mint-reveal-txid"]')).toHaveAttribute('title', revealTxId);
-  await expect(myList).toContainText(revealShort);
-  await expect(myList.locator(`code[title="${revealTxId}"]`)).toHaveCount(1);
+  const listed = myList.locator(`[data-testid="my-cube"][data-reveal="${revealTxId}"]`);
+  await expect(listed).toHaveCount(1);
+  await expect(listed.locator(`a[title="${revealTxId}"]`)).toHaveAttribute('href', `https://ordpool.space/tx/${revealTxId}`);
   const success = cubes.locator('[data-testid="mint-success"]');
   fs.mkdirSync(STATE_SHOTS, { recursive: true });
   await success.screenshot({ path: path.resolve(STATE_SHOTS, 'mint-success.png') });
   await stateShots(cubes, success, 'mint-success');
   await myList.screenshot({ path: path.resolve(STATE_SHOTS, 'my-cubes-list.png') });
   await stateShots(cubes, myList, 'my-cubes-list');
-  // A just-minted, not-yet-mined item carries the live mempool badge
-  // ("⏳ In the mempool"); it flips to "confirmed" once mined.
-  await expect(myList.locator('li').filter({ hasText: revealShort })
-      .locator('[data-testid^="my-cube-badge"]'))
-    .toContainText(/mempool/i);
+  // A just-minted, not-yet-mined item waits for its block; it flips to
+  // "Confirmed" once mined.
+  await expect(listed.getByTestId('my-cube-status-waiting')).toHaveText('Waiting for a block');
 
   // ─── Step 7: mine both txs into blocks ─────────────────────────
   await waitForElectrsSync(mineBlocks(1));

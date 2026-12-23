@@ -335,16 +335,16 @@ describe('the cost line and Details carry fiat when a live rate is known', () =>
       if (!component.totalSpendLabel().includes('$')) throw new Error('rate not applied yet');
     }, { timeout: 4_000, interval: 25 });
 
-    expect(component.totalSpendLabel()).toMatch(/^\d[\d\u202f\u00a0 ]*\u00a0sat \(\$\d+\.\d{2}\)$/);
+    expect(component.totalSpendLabel()).toMatch(/^\d[\d\u202f\u00a0 ]*\u00a0sats \(\$\d+\.\d{2}\)$/);
     // The cost line shows the same text as two units, so it can break
     // between them and nowhere else.
-    expect(component.totalSpendSatText()).toMatch(/^\d[\d\u202f\u00a0]*\u00a0sat$/);
+    expect(component.totalSpendSatText()).toMatch(/^\d[\d\u202f\u00a0]*\u00a0sats$/);
     expect(component.totalSpendFiatText()).toMatch(/^\(\$\d+\.\d{2}\)$/);
     expect(`${component.totalSpendSatText()} ${component.totalSpendFiatText()}`).toBe(component.totalSpendLabel());
     // Each part of the ledger: the sats in their cell (the number keeps its
-    // unit, U+00A0) and the dollars in theirs; 546 sat at 60 000 USD/BTC is
+    // unit, U+00A0) and the dollars in theirs; 546 sats at 60 000 USD/BTC is
     // 0.3276 USD.
-    expect(component.sat(546)).toBe('546\u00a0sat');
+    expect(component.sat(546)).toBe('546\u00a0sats');
     expect(component.fiat(546)).toBe('$0.33');
   });
 
@@ -352,7 +352,7 @@ describe('the cost line and Details carry fiat when a live rate is known', () =>
     stubNetwork();
     const { component } = startComponent(10, undefined);
     await mintReady(component);
-    expect(component.sat(546)).toBe('546\u00a0sat');
+    expect(component.sat(546)).toBe('546\u00a0sats');
     // No rate, no figure: the fiat cell stays empty rather than show a guess.
     expect(component.fiat(546)).toBe('');
     expect(component.totalSpendFiatText()).toBe('');
@@ -436,7 +436,7 @@ describe('every number in the checkout is grouped the same way', () => {
     expect(total).toBeGreaterThan(999);
     // The cost line's sat figure is exactly what count() writes for it, so a
     // size, a weight or a coin value in Details reads with the same grouping.
-    expect(component.totalSpendLabel().startsWith(`${component.count(total)}\u00a0sat`)).toBe(true);
+    expect(component.totalSpendLabel().startsWith(`${component.count(total)}\u00a0sats`)).toBe(true);
     // The separator the cost line groups with, applied to the relay limit.
     const group = component.totalSpendLabel().match(/^\d{1,3}(\D)\d{3}/)?.[1];
     expect(group).toBeDefined();

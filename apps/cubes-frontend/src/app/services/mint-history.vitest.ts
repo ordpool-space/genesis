@@ -1,0 +1,687 @@
+/**
+ * @test-kind unit
+ * Real:   MintHistoryService with the SDK's history, transport and node questions; commit and
+ *         reveal are real transactions, their ids computed from the bytes
+ * Faked:  the node (fetch)
+ * Proves: a signed pair is in the browser's storage before anything is sent and stays there until
+ *         a block has it; a mint that cannot be stored is not sent; what only this page holds is
+ *         sent and stored as soon as that is possible; pairs under the earlier key are found, sent
+ *         and moved; nothing unreadable is ever dropped; the one-time key is never written
+ */
+import '@angular/compiler';
+import { TestBed } from '@angular/core/testing';
+import { hex } from '@scure/base';
+import { Transaction } from '@scure/btc-signer';
+import {
+  broadcastCommitAndReveal, Cat21Service, inscribeHistoryRecord, InscribeInputError, InscribeRevealPendingError, inscribeSentNothing,
+  KnownOrdinalWalletType, Network, recordWalletHistory, type SignedCommitAndReveal, type WalletHistoryEntry,
+} from 'ordpool-sdk';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { bitcoinNetwork } from '../shared/sdk-tokens';
+import { LOOK_AGAIN_MS, MintHistoryService } from './mint-history.service';
+
+const NODE = 'http://node.test';
+const KEY = 'cube_wallet_history_regtest';
+const EARLIER = 'cube_signed_reveals_regtest';
+const EPHEMERAL = new Uint8Array(32).fill(7);
+const WALLET = { paymentAddress: 'bcrt1qpay', ordinalsAddress: 'bcrt1pord' };
+
+/** A real commit and the reveal that spends it; `n` makes the pair unique. */
+function pairOf(n: number, walletType: KnownOrdinalWalletType = KnownOrdinalWalletType.unisat): SignedCommitAndReveal {
+  const opts = { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true };
+  const raw = (txid: string) => {
+    const tx = new Transaction(opts);
+    tx.addOutput({ script: hex.decode(`0014${'11'.repeat(20)}`), amount: 1_000n });
+    tx.addInput({ txid, index: 0, witnessUtxo: { script: hex.decode(`5120${'22'.repeat(32)}`), amount: 2_000n }, finalScriptWitness: [new Uint8Array(64).fill(1)] });
+    return { hex: hex.encode(tx.extract()), txid: tx.id };
+  };
+  const commit = raw(n.toString(16).padStart(64, '0'));
+  const reveal = raw(commit.txid);
+  return {
+    commitHex: commit.hex, commitTxId: commit.txid, revealHex: reveal.hex, revealTxId: reveal.txid,
+    commitAddress: 'bcrt1pcommit', ephemeral: { privKey: EPHEMERAL, pubkeyXonly: new Uint8Array(32).fill(8) },
+    inscriptionCount: 1, recipients: [WALLET.ordinalsAddress], payer: WALLET.paymentAddress, walletType,
+  };
+}
+const signedPairOf = (p: SignedCommitAndReveal) => ({
+  commit: { txid: p.commitTxId, hex: p.commitHex }, reveal: { txid: p.revealTxId, hex: p.revealHex },
+});
+/** The coin `pairOf(n)`'s commit spends. */
+const coinOf = (n: number) => `${n.toString(16).padStart(64, '0')}:0`;
+
+type Where = 'missing' | 'mempool' | 'confirmed' | 'unanswered' | 'no status';
+
+/**
+ * A lookup's answer as api.ordpool.space gave it on 2026-12-22: a transaction
+ * nobody knows is a 404. The confirmed one was
+ * b3a240a576ccdbcac272d363a1bbfe213f90e14e5331f902035839f1aaa88639.
+ */
+function lookup(txid: string, at: Where): Response {
+  if (at === 'unanswered') return new Response('upstream down', { status: 502 });
+  if (at === 'no status') return new Response('{}');
+  const status = at === 'confirmed'
+    ? { block_hash: '00000000000000000000dc579939c28edcb6b56dc5e8bbc8a2e98ec4e295a18b', block_height: 981176, block_time: 1797945704, confirmed: true }
+    : { confirmed: false };
+  return at === 'missing' ? new Response('Transaction not found', { status: 404 }) : new Response(JSON.stringify({ txid, status }));
+}
+
+/** A node that knows where each transaction is and what it does with a package or a single send. */
+function stubNode() {
+  const node = {
+    where: new Map<string, Where>(),
+    /** Who spends a coin, and in which block; an unlisted coin is unspent. */
+    spenders: new Map<string, { txid: string; block: number }>(),
+    hexes: new Map<string, string>(),
+    tip: 1_000,
+    calls: [] as string[],
+    sent: [] as string[],
+    /** What storage held at the moment of the first send. */
+    storedAtSend: null as string | null,
+    check: (hexes: string[]): object[] => hexes.map(() => ({ allowed: true })),
+    package: (): Response => new Response('no answer', { status: 500 }),
+    /** Whether a single transaction is taken. */
+    takes: false,
+    beforeStatus: (): void | Promise<void> => undefined,
+  };
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input).replace(`${NODE}/api`, '');
+    const status = /^\/tx\/([0-9a-f]{64})$/.exec(path);
+    if (status) {
+      await node.beforeStatus();
+      return lookup(status[1], node.where.get(status[1]) ?? 'missing');
+    }
+    const spent = /^\/tx\/([0-9a-f]{64})\/outspend\/(\d+)$/.exec(path);
+    if (spent) {
+      const by = node.spenders.get(`${spent[1]}:${spent[2]}`);
+      return new Response(JSON.stringify(by ? { spent: true, txid: by.txid, vin: 0, status: { confirmed: true, block_height: by.block } } : { spent: false }));
+    }
+    const raw = /^\/tx\/([0-9a-f]{64})\/hex$/.exec(path);
+    if (raw) return node.hexes.has(raw[1]) ? new Response(node.hexes.get(raw[1])) : new Response('Transaction not found', { status: 404 });
+    if (path === '/blocks/tip/height') return new Response(String(node.tip));
+    node.calls.push(path);
+    if (path === '/txs/test') return new Response(JSON.stringify(node.check(JSON.parse(String(init?.body)))));
+    node.storedAtSend ??= localStorage.getItem(KEY);
+    if (path === '/txs/package') return node.package();
+    if (path === '/tx') {
+      const body = String(init?.body);
+      node.sent.push(body);
+      const txid = Transaction.fromRaw(hex.decode(body), { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true }).id;
+      if (node.takes) node.where.set(txid, 'mempool');
+      return node.takes ? new Response(txid) : new Response('refused', { status: 400 });
+    }
+    throw new Error(`unexpected request in spec: ${path}`);
+  }));
+  return node;
+}
+
+/** A page load: a fresh service over whatever the browser stored. */
+function load(): MintHistoryService {
+  TestBed.resetTestingModule();
+  TestBed.configureTestingModule({ providers: [
+    { provide: bitcoinNetwork, useValue: Network.Regtest },
+    { provide: Cat21Service, useValue: { mempoolApiUrl: NODE } },
+  ] });
+  return TestBed.inject(MintHistoryService);
+}
+
+const stored = (key = KEY): { commit: { txid: string; hex: string | null }; reveal: { txid: string; hex: string | null }; status: string }[] =>
+  JSON.parse(localStorage.getItem(key) ?? '[]');
+const statuses = (key = KEY) => Object.fromEntries(stored(key).map((r) => [r.reveal.txid, r.status]));
+const findingOf = (service: MintHistoryService, pair: SignedCommitAndReveal) => service.checked()[pair.commitTxId]?.finding;
+const send = (service: MintHistoryService, pair: SignedCommitAndReveal) =>
+  broadcastCommitAndReveal(service.transport, pair).then(() => null, (err: unknown) => err as InscribeInputError);
+
+/** What the SDK stores before it hands a payment out to be signed elsewhere. */
+const exportedEntry = (n: number, createdAt = 1): WalletHistoryEntry => {
+  const pair = pairOf(n, KnownOrdinalWalletType.xpub);
+  return {
+    v: 2, kind: 'inscribe', createdAt, recipients: [WALLET.ordinalsAddress], payer: WALLET.paymentAddress,
+    commit: { txid: pair.commitTxId, hex: null }, reveal: { txid: pair.revealTxId, hex: pair.revealHex },
+    inscriptionIds: [`${pair.revealTxId}i0`], commitInputs: [coinOf(n)], status: 'exported',
+  };
+};
+const storageFull = () => vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+const storageLocked = () => { for (const m of ['getItem', 'setItem'] as const) vi.spyOn(Storage.prototype, m).mockImplementation(() => { throw new DOMException('denied', 'SecurityError'); }); };
+const quietErrors = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
+const timers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+describe('a signed mint is kept in the browser until a block has it', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => {
+    vi.useRealTimers();
+    TestBed.resetTestingModule();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('is stored before anything is sent, without the one-time key, and a page that opens later sends it', async () => {
+    const node = stubNode();
+    const pair = pairOf(1);
+    expect(await send(load(), pair)).toBeInstanceOf(InscribeRevealPendingError);
+    const atSend = JSON.parse(node.storedAtSend ?? '[]');
+    expect(atSend.map((r: { commit: unknown; reveal: unknown }) => [r.commit, r.reveal])).toEqual([[
+      { txid: pair.commitTxId, hex: pair.commitHex }, { txid: pair.revealTxId, hex: pair.revealHex },
+    ]]);
+    expect(localStorage.getItem(KEY)).not.toContain(hex.encode(EPHEMERAL));
+
+    // The page is gone. The network has the commit, not the reveal.
+    node.where.set(pair.commitTxId, 'mempool');
+    node.takes = true;
+    node.sent.length = 0;
+    const next = load();
+    await next.start();
+    expect(node.sent).toEqual([pair.revealHex]);
+    expect(findingOf(next, pair)).toBe('waiting');
+    expect(statuses()).toEqual({ [pair.revealTxId]: 'pending' });
+  });
+
+  it('a reveal the node refuses again is told to the page, and still kept', async () => {
+    const node = stubNode();
+    const pair = pairOf(1);
+    await send(load(), pair);
+    node.where.set(pair.commitTxId, 'confirmed');
+    const next = load();
+    await next.start();
+    expect(findingOf(next, pair)).toBe('commit-only');
+    expect(stored().map((r) => r.reveal.hex)).toEqual([pair.revealHex]);
+  });
+
+  for (const [how, spoil] of [
+    ['the browser refuses the write', storageFull],
+    ['the browser drops the write silently', () => vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => undefined)],
+  ] as const) {
+    it(`${how}: nothing is sent, and the page knows why`, async () => {
+      const node = stubNode();
+      const service = load();
+      spoil();
+      const failure = await send(service, pairOf(1));
+      expect(failure?.code).toBe('pair-not-saved');
+      expect(node.calls).toEqual(['/txs/test']);
+      expect(service.pageIsNeeded()).toBe(false);
+    });
+  }
+
+  describe('the commit is already out when the pair is checked', () => {
+    const commitOut = (hexes: string[]) => hexes.length === 2
+      ? [{ allowed: false, 'reject-reason': 'txn-already-in-mempool' }, { allowed: false, 'reject-reason': 'missing-inputs' }]
+      : [{ allowed: true }];
+
+    it('the pair is stored, and the check of the reveal alone leaves it as it is', async () => {
+      const node = stubNode();
+      node.check = commitOut;
+      node.takes = true;
+      const pair = pairOf(1);
+      expect(await send(load(), pair)).toBeNull();
+      expect(node.calls).toEqual(['/txs/test', '/txs/test', '/tx']);
+      expect(JSON.parse(node.storedAtSend ?? '[]').map((r: { reveal: { txid: string } }) => r.reveal.txid)).toEqual([pair.revealTxId]);
+      expect(statuses()).toEqual({ [pair.revealTxId]: 'pending' });
+    });
+
+    it('the reveal is there as well: stored once, nothing sent, no failure reported', async () => {
+      const node = stubNode();
+      node.check = (hexes) => hexes.map(() => ({ allowed: false, 'reject-reason': 'txn-already-in-mempool' }));
+      const logged = vi.spyOn(console, 'error');
+      const pair = pairOf(1);
+      expect(await send(load(), pair)).toBeNull();
+      expect(node.calls).toEqual(['/txs/test', '/txs/test']);
+      expect(statuses()).toEqual({ [pair.revealTxId]: 'pending' });
+      expect(logged).not.toHaveBeenCalled();
+    });
+
+    it('it cannot be stored: the reveal is sent all the same', async () => {
+      const node = stubNode();
+      node.check = commitOut;
+      node.takes = true;
+      const service = load();
+      storageFull();
+      const pair = pairOf(1);
+      expect(await send(service, pair)).toBeNull();
+      expect(node.sent).toEqual([pair.revealHex]);
+    });
+  });
+
+  for (const at of ['mempool', 'confirmed'] as const) {
+    it(`the reveal arrived after all (${at}): nothing is sent again, and once confirmed only the ids stay`, async () => {
+      const node = stubNode();
+      const pair = pairOf(1);
+      await send(load(), pair);
+      node.where.set(pair.commitTxId, at).set(pair.revealTxId, at);
+      node.calls.length = 0;
+      const next = load();
+      await next.start();
+      expect(node.calls).toEqual([]);
+      expect(findingOf(next, pair)).toBe(at === 'mempool' ? 'waiting' : 'confirmed');
+      expect(stored().map((r) => [r.status, r.commit.hex, r.reveal.hex])).toEqual([
+        at === 'mempool' ? ['pending', pair.commitHex, pair.revealHex] : ['confirmed', null, null],
+      ]);
+    });
+  }
+
+  for (const answer of ['unanswered', 'no status'] as const) it(`a status the node does not give (${answer}) claims nothing: not sent, still kept`, async () => {
+    const node = stubNode();
+    const pair = pairOf(1);
+    await send(load(), pair);
+    node.where.set(pair.commitTxId, 'mempool').set(pair.revealTxId, answer);
+    node.calls.length = 0;
+    const next = load();
+    await next.start();
+    expect([node.calls, findingOf(next, pair)]).toEqual([[], 'unavailable']);
+    expect(stored().map((r) => r.reveal.hex)).toEqual([pair.revealHex]);
+  });
+
+  it('the new status cannot be stored: what the node said still reaches the page', async () => {
+    const node = stubNode();
+    const pair = pairOf(1);
+    await send(load(), pair);
+    node.where.set(pair.commitTxId, 'mempool');
+    const next = load();
+    storageFull();
+    const logged = quietErrors();
+    await next.start();
+    expect(findingOf(next, pair)).toBe('commit-only');
+    expect(logged).toHaveBeenCalledTimes(1);
+  });
+
+  describe('stored text that cannot be read', () => {
+    for (const [what, spoil] of [
+      ['broken text', (raw: string) => raw.slice(0, -5)],
+      ['one entry of a version this app does not know', (raw: string) => raw.replace('"v":2', '"v":3')],
+    ] as const) {
+      it(`${what}: stays stored beside the next mint, and the page can say so`, async () => {
+        stubNode();
+        await send(load(), pairOf(1));
+        const spoiled = spoil(localStorage.getItem(KEY)!);
+        localStorage.setItem(KEY, spoiled);
+        await send(load(), pairOf(2));
+        const kept = JSON.parse(localStorage.getItem(KEY)!) as unknown[];
+        expect(kept).toHaveLength(2);
+        expect(kept[1]).toEqual(what === 'broken text' ? spoiled : JSON.parse(spoiled)[0]);
+        const next = load();
+        await next.start();
+        expect(next.unreadable()).toBe(1);
+        expect(next.entries()).toHaveLength(1);
+      });
+    }
+
+    it('there is no room for it beside a new mint: it stays, and nothing is sent', async () => {
+      const node = stubNode();
+      localStorage.setItem(KEY, '{broken');
+      const service = load();
+      storageFull();
+      expect((await send(service, pairOf(1)))?.code).toBe('pair-not-saved');
+      expect(node.calls).toEqual(['/txs/test']);
+      expect(localStorage.getItem(KEY)).toBe('{broken');
+    });
+  });
+
+  it('a pair the node refuses is not stored: nothing of it can be out', async () => {
+    const node = stubNode();
+    node.check = (hexes) => hexes.map(() => ({ allowed: false, 'reject-reason': 'min relay fee not met' }));
+    expect((await send(load(), pairOf(1)))?.code).toBe('package-rejected');
+    expect(node.calls).toEqual(['/txs/test']);
+    expect(stored()).toEqual([]);
+  });
+
+  describe('the node refuses a payment that may be out already', () => {
+    const refusing = (reason: string | null) => (hexes: string[]) => hexes.length === 2
+      ? hexes.map(() => ({ allowed: false, 'reject-reason': reason })) : [{ allowed: true }];
+
+    for (const reason of ['missing-inputs', 'bad-txns-inputs-missingorspent']) {
+      it(`${reason}: the pair is stored, nothing is sent, and the reveal follows once the payment shows`, async () => {
+        timers();
+        const node = stubNode();
+        node.check = refusing(reason);
+        const pair = pairOf(1);
+        const service = load();
+        const failure = await send(service, pair);
+        expect([failure?.code, failure?.details['kept']]).toEqual(['commit-outcome-unknown', true]);
+        expect(node.calls).toEqual(['/txs/test']);
+        expect(await service.holdUnlessStored(signedPairOf(pair), WALLET)).toBe(false);
+        expect([statuses(), service.pageIsNeeded()]).toEqual([{ [pair.revealTxId]: 'pending' }, false]);
+
+        node.takes = true;
+        await service.refresh();
+        await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS - 1);
+        expect(node.sent).toEqual([]);
+        node.where.set(pair.commitTxId, 'confirmed');
+        await vi.advanceTimersByTimeAsync(1);
+        await vi.waitFor(() => { expect(findingOf(service, pair)).toBe('waiting'); });
+        expect(node.sent).toEqual([pair.revealHex]);
+      });
+    }
+
+    for (const reason of ['txn-already-known', 'txn-same-nonwitness-data-in-mempool']) {
+      it(`${reason}: the node has the payment, so the pair is stored and its reveal goes out at once`, async () => {
+        const node = stubNode();
+        node.check = refusing(reason);
+        node.takes = true;
+        const pair = pairOf(1);
+        expect(await send(load(), pair)).toBeNull();
+        expect(node.sent).toEqual([pair.revealHex]);
+        expect(statuses()).toEqual({ [pair.revealTxId]: 'pending' });
+      });
+    }
+
+    it('the payment is found and the node refuses the reveal: the page is told', async () => {
+      const node = stubNode();
+      node.check = refusing('missing-inputs');
+      const pair = pairOf(1);
+      const service = load();
+      await send(service, pair);
+      node.where.set(pair.commitTxId, 'confirmed');
+      await service.refresh();
+      expect(findingOf(service, pair)).toBe('commit-only');
+    });
+
+    for (const [how, spoil] of [['is full', storageFull], ['does not open', storageLocked]] as const) {
+      it(`the storage ${how}: the page holds the pair itself, sends the reveal, and stores the pair once there is room`, async () => {
+        const node = stubNode();
+        node.check = refusing('missing-inputs');
+        const pair = pairOf(1);
+        const service = load();
+        spoil();
+        quietErrors();
+        expect((await send(service, pair))?.details['kept']).toBe(false);
+        expect(await service.holdUnlessStored(signedPairOf(pair), WALLET)).toBe(true);
+        expect([service.pageIsNeeded(), service.entries().map((e) => e.kind === 'inscribe' && e.reveal.hex)]).toEqual([true, [pair.revealHex]]);
+
+        node.takes = true;
+        node.storedAtSend = '';
+        node.where.set(pair.commitTxId, 'mempool');
+        await service.refresh();
+        expect(node.sent).toEqual([pair.revealHex]);
+        expect([findingOf(service, pair), service.pageIsNeeded()]).toEqual(['waiting', true]);
+
+        vi.restoreAllMocks();
+        await service.refresh();
+        expect([statuses(), service.pageIsNeeded()]).toEqual([{ [pair.revealTxId]: 'pending' }, false]);
+        expect(service.entries()).toHaveLength(1);
+      });
+    }
+
+    it('only the second transaction is refused: the payment is not out, so nothing is stored', async () => {
+      const node = stubNode();
+      node.check = () => [{ allowed: true }, { allowed: false, 'reject-reason': 'some reason' }];
+      await send(load(), pairOf(1));
+      expect(stored()).toEqual([]);
+    });
+  });
+
+  describe('a payment that was exported to be signed elsewhere', () => {
+    const exported = async (n: number) => {
+      localStorage.setItem(KEY, JSON.stringify([exportedEntry(n)]));
+      return pairOf(n, KnownOrdinalWalletType.xpub);
+    };
+
+    it('the check of the pair does not answer: the export stays, an unknown payment is told as such, and a later one still gets its reveal', async () => {
+      timers();
+      const node = stubNode();
+      node.check = () => { throw new Error('upstream down'); };
+      const pair = await exported(1);
+      const service = load();
+      const failure = await send(service, pair);
+      expect(failure?.code).toBe('package-check-unavailable');
+      expect([inscribeSentNothing(failure, true), statuses()]).toEqual([false, { [pair.revealTxId]: 'exported' }]);
+      node.where.set(pair.revealTxId, 'unanswered');
+      await service.refresh();
+      expect(findingOf(service, pair)).toBe('unavailable');
+      node.where.delete(pair.revealTxId);
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+      await vi.waitFor(() => { expect(findingOf(service, pair)).toBe('exported'); });
+      expect(node.sent).toEqual([]);
+
+      node.takes = true;
+      node.where.set(pair.commitTxId, 'mempool');
+      node.hexes.set(pair.commitTxId, pair.commitHex);
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+      await vi.waitFor(() => { expect(findingOf(service, pair)).toBe('waiting'); });
+      expect(node.sent).toEqual([pair.revealHex]);
+      expect(stored().map((r) => [r.status, r.commit.hex])).toEqual([['pending', pair.commitHex]]);
+    });
+
+    it('its coin is gone for good: the entry goes, and its row says why until the page is loaded again', async () => {
+      const node = stubNode();
+      const pair = await exported(1);
+      const service = load();
+      await service.start();
+      expect(findingOf(service, pair)).toBe('exported');
+      node.spenders.set(coinOf(1), { txid: 'f'.repeat(64), block: node.tip - 5 });
+      await service.refresh();
+      expect([stored(), findingOf(service, pair), service.entries()]).toEqual([[], 'exported-obsolete', [exportedEntry(1)]]);
+      await service.refresh();
+      expect(findingOf(service, pair)).toBe('exported-obsolete');
+      const next = load();
+      await next.start();
+      expect(next.entries()).toEqual([]);
+    });
+
+    it('removed by the reader: only that one goes', async () => {
+      stubNode();
+      localStorage.setItem(KEY, JSON.stringify([exportedEntry(1), exportedEntry(2)]));
+      const service = load();
+      await service.start();
+      await service.remove(pairOf(1).commitTxId);
+      expect(service.entries()).toEqual([exportedEntry(2)]);
+      expect(statuses()).toEqual({ [pairOf(2).revealTxId]: 'exported' });
+    });
+  });
+
+  it('a pair that arrives while a look is running is held, and its reveal goes out', async () => {
+    const node = stubNode();
+    const [earlier, pair] = [pairOf(1), pairOf(2)];
+    await send(load(), earlier);
+    const service = load();
+    let answer: () => void = () => undefined;
+    node.beforeStatus = () => { node.beforeStatus = () => undefined; return new Promise<void>((resolve) => { answer = resolve; }); };
+    const look = service.refresh();
+    // The list still fits without the new pair, and no longer with it.
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (value.includes(pair.revealHex)) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    const holding = service.holdUnlessStored(signedPairOf(pair), WALLET);
+    await vi.waitFor(() => { expect(node.beforeStatus()).toBeUndefined(); });
+    answer();
+    await look;
+    expect(await holding).toBe(true);
+    expect([statuses(), service.pageIsNeeded()]).toEqual([{ [earlier.revealTxId]: 'commit-missing' }, true]);
+
+    node.takes = true;
+    node.sent.length = 0;
+    node.where.set(pair.commitTxId, 'mempool');
+    await service.refresh();
+    expect(node.sent).toEqual([pair.revealHex]);
+    node.where.set(pair.revealTxId, 'confirmed');
+    await service.refresh();
+    expect(service.pageIsNeeded()).toBe(false);
+  });
+
+  it('the wallet signs in this browser and the check does not answer: nobody else has the payment, so nothing is stored', async () => {
+    const node = stubNode();
+    node.check = () => { throw new Error('upstream down'); };
+    const failure = await send(load(), pairOf(1));
+    expect([failure?.code, inscribeSentNothing(failure, false)]).toEqual(['package-check-unavailable', true]);
+    expect(stored()).toEqual([]);
+  });
+
+  describe('two tabs', () => {
+    it('a mint stored in another tab during a look survives it', async () => {
+      const node = stubNode();
+      const [first, second] = [pairOf(1), pairOf(2)];
+      await send(load(), first);
+      const other = localStorage.getItem(KEY)!;
+      localStorage.clear();
+      await send(load(), second);
+      node.where.set(second.revealTxId, 'confirmed');
+      node.beforeStatus = () => {
+        node.beforeStatus = () => undefined;
+        localStorage.setItem(KEY, JSON.stringify([...JSON.parse(other), ...JSON.parse(localStorage.getItem(KEY)!)]));
+      };
+      await load().start();
+      expect(statuses()).toEqual({ [first.revealTxId]: 'pending', [second.revealTxId]: 'confirmed' });
+    });
+
+    it('both store a mint at the same moment under the browser lock of the list: neither is lost', async () => {
+      stubNode();
+      // A Web Lock is what keeps two tabs apart; this one queues by name like the browser's.
+      const held = new Map<string, Promise<unknown>>();
+      const names: string[] = [];
+      vi.stubGlobal('navigator', { ...navigator, locks: { request: (name: string, work: () => Promise<unknown>) => {
+        names.push(name);
+        const mine = (held.get(name) ?? Promise.resolve()).then(work);
+        held.set(name, mine.catch(() => undefined));
+        return mine;
+      } } });
+      const [one, two] = [load(), load()];
+      await Promise.all([send(one, pairOf(1)), send(two, pairOf(2))]);
+      expect(statuses()).toEqual({ [pairOf(1).revealTxId]: 'pending', [pairOf(2).revealTxId]: 'pending' });
+      expect(new Set(names)).toEqual(new Set([`wallet-history:${KEY}`]));
+    });
+
+    it('a mint of the other tab shows up here without a reload', async () => {
+      stubNode();
+      const service = load();
+      await service.start();
+      localStorage.setItem(KEY, JSON.stringify([exportedEntry(1)]));
+      window.dispatchEvent(new StorageEvent('storage', { key: KEY }));
+      await vi.waitFor(() => { expect(service.entries()).toEqual([exportedEntry(1)]); });
+    });
+  });
+
+  it('when space runs out settled mints go, oldest first, and an open one never does', async () => {
+    const node = stubNode();
+    let now = 1_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now++);
+    const pairs = Array.from({ length: 5 }, (_, i) => pairOf(i + 1));
+    const service = load();
+    for (const p of pairs.slice(0, 4)) await send(service, p);
+    for (const p of pairs.slice(1, 3)) node.where.set(p.revealTxId, 'confirmed');
+    await service.refresh();
+    const roomFor = localStorage.getItem(KEY)!.length;
+    const setItem = Storage.prototype.setItem;
+    const one = JSON.stringify(stored().find((r) => r.status !== 'confirmed')).length;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      // Room for one more pair, but only without one of the settled mints.
+      if (v.length > roomFor + one - 100) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, k, v);
+    });
+    await send(service, pairs[4]);
+    expect(new Set(stored().map((r) => r.reveal.txid))).toEqual(new Set(pairs.filter((_, i) => i !== 1).map((p) => p.revealTxId)));
+  });
+
+  describe('what an earlier version of this page kept', () => {
+    const recordOf = (n: number) => inscribeHistoryRecord(signedPairOf(pairOf(n)), [`${pairOf(n).revealTxId}i0`], n);
+
+    it('a waiting pair under the earlier key is found and sent, and only its ids move over once it is in a block', async () => {
+      const node = stubNode();
+      const pair = pairOf(1);
+      const past = JSON.stringify([{ commitTxId: 'a', revealTxId: 'b', createdAt: '2026-12-01T10:00:00.000Z', ordinalsAddress: '', inscriptionIds: [] }]);
+      localStorage.setItem(EARLIER, JSON.stringify([recordOf(1)]));
+      localStorage.setItem(`${EARLIER}_unreadable_1`, '{broken');
+      localStorage.setItem('cube_past', past);
+      node.where.set(pair.commitTxId, 'mempool');
+      node.takes = true;
+      const service = load();
+      await service.start();
+      expect(node.sent).toEqual([pair.revealHex]);
+      expect([findingOf(service, pair), service.entries().map((e) => e.payer)]).toEqual(['waiting', [null]]);
+      expect([stored(), statuses(EARLIER)]).toEqual([[], { [pair.revealTxId]: 'pending' }]);
+
+      node.where.set(pair.revealTxId, 'confirmed');
+      await service.refresh();
+      expect([statuses(), stored(EARLIER)]).toEqual([{ [pair.revealTxId]: 'confirmed' }, []]);
+      expect(service.entries()).toHaveLength(1);
+      expect([localStorage.getItem(`${EARLIER}_unreadable_1`), localStorage.getItem('cube_past')]).toEqual(['{broken', past]);
+    });
+
+    it('an entry there that cannot be read stays there when another one is settled', async () => {
+      const node = stubNode();
+      localStorage.setItem(EARLIER, JSON.stringify([recordOf(1), { v: 9, note: 'later' }]));
+      node.where.set(pairOf(1).revealTxId, 'confirmed');
+      const service = load();
+      await service.start();
+      expect([JSON.parse(localStorage.getItem(EARLIER)!), service.unreadable()]).toEqual([[{ v: 9, note: 'later' }], 1]);
+    });
+  });
+
+  describe('sending again', () => {
+    const dropped = async () => {
+      const node = stubNode();
+      const pair = pairOf(1);
+      await send(load(), pair);
+      node.calls.length = 0;
+      const service = load();
+      await service.start();
+      expect(findingOf(service, pair)).toBe('missing');
+      return { node, pair, service };
+    };
+
+    it('both signed transactions go out again as they are, and the mint waits for a block', async () => {
+      const { node, pair, service } = await dropped();
+      node.package = () => {
+        node.where.set(pair.commitTxId, 'mempool').set(pair.revealTxId, 'mempool');
+        return new Response(JSON.stringify({ package_msg: 'success', 'tx-results': {} }));
+      };
+      expect(await service.resend(pair.commitTxId)).toBeNull();
+      expect(node.calls).toEqual(['/txs/test', '/txs/package']);
+      expect(findingOf(service, pair)).toBe('waiting');
+    });
+
+    it('the node refuses: the reader gets the reason, the page asks before it goes meanwhile, and the mint stays', async () => {
+      const { node, pair, service } = await dropped();
+      quietErrors();
+      node.check = (hexes) => hexes.map(() => ({ allowed: false, 'reject-reason': 'min relay fee not met' }));
+      const sending = service.resend(pair.commitTxId);
+      expect(service.pageIsNeeded()).toBe(true);
+      expect(await sending).toMatch(/^The fee rate is below what Bitcoin nodes accept right now\./);
+      expect([service.pageIsNeeded(), statuses()]).toEqual([false, { [pair.revealTxId]: 'commit-missing' }]);
+    });
+  });
+
+  it('a mint that has just been sent waits for a block at once, and the node is asked 30 seconds later', async () => {
+    timers();
+    const node = stubNode();
+    node.package = () => new Response(JSON.stringify({ package_msg: 'success', 'tx-results': {} }));
+    const pair = pairOf(1);
+    const service = load();
+    expect(await send(service, pair)).toBeNull();
+    let looks = 0;
+    node.beforeStatus = () => { looks += 1; };
+    await service.showSent();
+    // The index does not know it yet; the list must not say so.
+    expect([service.entries().map((e) => e.status), findingOf(service, pair), looks]).toEqual([['pending'], undefined, 0]);
+    node.where.set(pair.commitTxId, 'mempool').set(pair.revealTxId, 'mempool');
+    await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+    await vi.waitFor(() => { expect(findingOf(service, pair)).toBe('waiting'); });
+  });
+
+  it('looks again every 30 seconds, less often after a while, and stops once every mint is in a block', async () => {
+    timers();
+    const node = stubNode();
+    const pair = pairOf(1);
+    await send(load(), pair);
+    node.where.set(pair.commitTxId, 'mempool').set(pair.revealTxId, 'mempool');
+    const service = load();
+    await service.start();
+    let looks = 0;
+    node.beforeStatus = () => { looks += 1; };
+    const after = async (ms: number) => { looks = 0; await vi.advanceTimersByTimeAsync(ms); await service.remove('none'); return looks; };
+    for (let i = 0; i < 10; i++) expect(await after(LOOK_AGAIN_MS)).toBe(1);
+    expect(await after(LOOK_AGAIN_MS)).toBe(0);
+    expect(await after(LOOK_AGAIN_MS)).toBe(1);
+    node.where.set(pair.revealTxId, 'confirmed');
+    await after(2 * LOOK_AGAIN_MS);
+    expect(service.entries().map((e) => e.status)).toEqual(['confirmed']);
+    expect(await after(20 * LOOK_AGAIN_MS)).toBe(0);
+  });
+
+  it('the exported pair is stored by the SDK under this list', async () => {
+    stubNode();
+    const service = load();
+    await recordWalletHistory(service.transport.history.storage, exportedEntry(3));
+    expect(statuses()).toEqual({ [pairOf(3).revealTxId]: 'exported' });
+  });
+});

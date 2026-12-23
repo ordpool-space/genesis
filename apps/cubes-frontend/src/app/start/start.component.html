@@ -13,18 +13,6 @@
   too late (until cube&nbsp;10,000)!
 </p>
 
-<!-- With the checkout closed the box stands above the form, so a reader who
-     comes back to an unfinished mint sees it first. -->
-<ng-template #revealResend>
-  @if (revealToShow(); as pending) {
-    <app-reveal-resend [reveal]="pending.error" [state]="revealResendState()" [failed]="revealResendError() !== null"
-                       [kept]="signedReveals.holds(pending.error.revealTxId)" (resend)="resendReveal()" />
-  }
-</ng-template>
-@if (!checkoutOpen()) {
-  <ng-container [ngTemplateOutlet]="revealResend" />
-}
-
 <h2 class="mt-5" id="mint">Craft your cube</h2>
 
 @let suggestion = suggestionResource.value();
@@ -501,14 +489,27 @@
         }
       }
 
-      @if (mintState() === 'error' && openPayment()?.state !== 'settled' && mintError(); as errorMessage) {
-        <app-mint-error [userMessage]="openPaymentText() ?? (signedReveals.storingFailed() ? notStored : mintUserMessage())" [userMessageCounts]="mintUserMessageCounts()" [errorMessage]="errorMessage" [failureCode]="mintFailureCode()" />
+      @if (openMintWentOut(); as sentence) {
+        <p role="status" data-testid="mint-went-out">{{ sentence }}</p>
+      } @else {
+        @if (mintState() === 'error' && mintError(); as errorMessage) {
+          <app-mint-error [userMessage]="mintUserMessage()" [userMessageCounts]="mintUserMessageCounts()" [errorMessage]="errorMessage" [failureCode]="mintFailureCode()" />
+        }
+        <!-- Keyed on the transaction alone, never on the mint state: the state
+             machine moves on whenever the form is touched, and the only copy
+             of a signed transaction must not disappear with it. -->
+        @if (secondTransaction(); as signed) {
+          <div class="form-section" data-testid="mint-second-transaction">
+            <p><button type="button" class="btn btn-sm btn-primary" data-testid="mint-second-transaction-copy"
+                       (click)="copySecondTransaction()">{{ secondTransactionCopy() === 'copied' ? 'Copied' : 'Copy the second transaction' }}</button></p>
+            @if (secondTransactionCopy() === 'by-hand') {
+              <p class="form-small">Copying did not work. Select the text here and copy it yourself.</p>
+              <textarea class="form-control form-control-sm font-monospace" rows="3" readonly aria-label="Second transaction"
+                        data-testid="mint-second-transaction-text">{{ signed }}</textarea>
+            }
+          </div>
+        }
       }
-
-      <!-- Keyed on the kept reveal alone, never on the mint state: the state
-           machine moves on whenever the form is touched, and the one control
-           that saves the reader's money must not disappear with it. -->
-      <ng-container [ngTemplateOutlet]="revealResend" />
       @if (mintGateError(); as msg) {
         <div class="alert alert-danger form-notice" role="alert" data-testid="mint-gate-error">
           <span data-testid="mint-gate-error-message">❌ {{ msg }}</span>
@@ -606,18 +607,25 @@
         </button>
         <!-- Cancel is off while the mint runs: only the wallet can refuse its own
              request, and what is signed is on its way. -->
-        @if (mintRunning()) {
+        @if (mintRunning() && !requestLeftOpen()) {
           <p class="form-small" role="status" data-testid="mint-running">
             @if (mintStep() === 'sending') { Signed. Sending now, please wait. } @else { Waiting for your wallet. To cancel, reject the request in your wallet. }
           </p>
         }
         <!-- The wallet has not answered for a while: the SDK's sentence says how
              to go on. The request stays open, so a late answer still counts. -->
-        @if (walletWaiting(); as waiting) {
+        @if (!requestLeftOpen() && walletWaiting(); as waiting) {
           <p class="form-small" role="status" data-testid="mint-wallet-waiting">{{ waiting.text }}</p>
         }
         <p><button type="button" class="form-link" data-testid="mint-cancel"
                    [disabled]="mintRunning()" (click)="cancelCheckout()">Cancel</button></p>
+      </div>
+    }
+    <!-- Stands without a connected wallet too: the one that was asked is gone. -->
+    @if (requestLeftOpen(); as sentence) {
+      <div class="form-section" role="status" data-testid="mint-request-left-open">
+        <p class="form-small">{{ sentence }}</p>
+        <p><button type="button" class="form-link" data-testid="mint-stop-waiting" (click)="stopWaiting()">Stop waiting</button></p>
       </div>
     }
   </section>
@@ -679,62 +687,7 @@
 }
 
 
-<h2 class="mt-5" data-testid="my-cubes-heading">Your past mints</h2>
-@let mine = pastMints.myCubes();
-@let hasWallet = !!connectedWallet();
-@if (!hasWallet) {
-  <p class="text-muted" data-testid="my-cubes-empty-no-wallet">
-    <button type="button" class="btn btn-link p-0 align-baseline"
-            data-testid="my-cubes-connect-link"
-            (click)="walletService.requestWalletConnect()">Connect your wallet</button>
-    to see cubes you've minted.
-  </p>
-} @else if (!pastMints.indexReady()) {
-  <p class="text-muted" data-testid="my-cubes-loading">
-    Loading your cubes…
-  </p>
-} @else if (mine.length === 0) {
-  <p class="text-muted" data-testid="my-cubes-empty-none">
-    No cubes minted from this wallet yet. Mint one above and it'll show up here.
-  </p>
-} @else {
-  <ul class="list-unstyled" data-testid="my-cubes-list">
-    @for (m of mine; track m.revealTxId) {
-      <li class="mb-3 d-flex align-items-center gap-3">
-        @if (m.source === 'index') {
-          <div class="ratio ratio-1x1 overflow-hidden flex-shrink-0" style="width: 96px;">
-            <iframe appToggleIframe [previewBase]="ownPreviewIframe"
-                    [toggleInscriptionId]="m.inscriptionId" sandbox="allow-scripts"
-                    style="border: 0;"></iframe>
-          </div>
-          <div>
-            <a [routerLink]="['/inscription', m.inscriptionId]"><strong>Cube&nbsp;#{{ m.inscriptionNumber }}</strong></a><br>
-            <span class="badge text-bg-success" data-testid="my-cube-badge-confirmed">✅ Confirmed@if (m.blockHeight) {, block&nbsp;{{ m.blockHeight }}}</span>
-            <a class="ms-1 small" [href]="'https://ordpool.space/tx/' + m.revealTxId" target="_blank" rel="noopener"><code [title]="m.revealTxId">{{ m.revealTxId | shortId }}</code></a>
-          </div>
-        } @else {
-          @let ls = mintStatus.statusOf(m.revealTxId)();
-          <div class="ratio ratio-1x1 overflow-hidden flex-shrink-0" style="width: 96px;">
-            <iframe appToggleIframe [previewBase]="ownPreviewIframe"
-                    [toggleInscriptionId]="ls.state !== 'unknown' ? m.revealTxId + 'i0' : ''" sandbox="allow-scripts"
-                    style="border: 0;"></iframe>
-          </div>
-          <div>
-            <small class="text-muted">{{ m.createdAt | slice:0:10 }}</small><br>
-            @if (ls.state === 'confirmed') {
-              <span class="badge text-bg-success" data-testid="my-cube-badge-confirmed">✅ Confirmed@if (ls.blockHeight) {, block&nbsp;{{ ls.blockHeight }}}</span>
-            } @else if (ls.state === 'mempool') {
-              <span class="badge text-bg-warning" data-testid="my-cube-badge-mempool">⏳ In the mempool</span>
-            } @else {
-              <span class="badge text-bg-secondary" data-testid="my-cube-badge-pending">📡 Broadcasting…</span>
-            }
-            <a class="ms-1 small" [href]="'https://ordpool.space/tx/' + m.revealTxId" target="_blank" rel="noopener"><code [title]="m.revealTxId">{{ m.revealTxId | shortId }}</code></a>
-          </div>
-        }
-      </li>
-    }
-  </ul>
-}
+<app-past-mints />
 
 
 <div class="d-flex align-items-baseline justify-content-between flex-wrap gap-2 mt-5 mb-2">
@@ -850,10 +803,9 @@
       </div>
       <!-- Wallets offer to broadcast right after signing. The payment alone
            creates no cube, and this page would not learn that it went out. -->
-      <p class="alert alert-warning form-notice" data-testid="watch-only-sign-only">
-        Only sign it in your wallet, do not broadcast it there. This page sends it together with the
-        second transaction, and without that one your inscription is lost.
-      </p>
+      @if (exportsPayment()) {
+        <p class="alert alert-warning form-notice" data-testid="watch-only-sign-only">{{ exportWarning }}</p>
+      }
     </li>
     <li>
       <h5>Bring the signed PSBT back</h5>
@@ -878,18 +830,8 @@
           <p class="alert alert-warning form-notice" data-testid="watch-only-problem">
             This file is not a PSBT. Choose the file your wallet saved after signing.
           </p>
-        } @else if (psbtProblem() === 'not-a-psbt') {
-          <p class="alert alert-warning form-notice" data-testid="watch-only-problem">
-            This is not a PSBT. Paste the signed PSBT as base64 or hex, or upload the file.
-          </p>
-        } @else if (psbtProblem() === 'different-transaction') {
-          <p class="alert alert-warning form-notice" data-testid="watch-only-problem">
-            This is a different transaction than the one you exported. Upload or paste the one you just signed.
-          </p>
-        } @else if (psbtProblem() === 'unsigned') {
-          <p class="alert alert-warning form-notice" data-testid="watch-only-problem">
-            This PSBT is not signed yet. Sign it in your wallet, then upload or paste the signed one.
-          </p>
+        } @else if (psbtProblem(); as sentence) {
+          <p class="alert alert-warning form-notice" data-testid="watch-only-problem">{{ sentence }}</p>
         }
       </div>
     </li>

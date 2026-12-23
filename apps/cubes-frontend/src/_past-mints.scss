@@ -1,0 +1,253 @@
+// "Your past mints": what needs reading as full-width rows, the rest as tiles
+// in the gallery's grid (four, three and two in a row; `columnsNow` in
+// past-mints.ts counts the same).
+.past-mints {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  margin-top: 1.25rem;
+
+  p {
+    margin: 0;
+  }
+
+  ul {
+    margin: 0;
+  }
+
+  .btn-outline-secondary {
+    color: #f8f9fa;
+    border-color: rgba(255, 255, 255, 0.45);
+  }
+}
+
+.past-mint-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.past-mint-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem 1rem;
+
+  @media (min-width: 768px) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem;
+  }
+
+  @media (min-width: 992px) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.past-mint-tile,
+.past-mint-row {
+  background: #282828;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.past-mint-picture {
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  overflow: hidden;
+  background: #000;
+
+  iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+}
+
+.past-mint-no-picture {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  border: 1px dashed rgba(255, 255, 255, 0.28);
+  background: none;
+  color: #adb5bd;
+  font-size: 0.9rem;
+
+  .bi {
+    font-size: 2.2rem;
+    line-height: 1;
+  }
+}
+
+.past-mint-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: 0.75rem 0.85rem 0.9rem;
+}
+
+.past-mint-title {
+  color: #f8f9fa;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+a.past-mint-title {
+  color: #ffc266;
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.past-mint-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #dee2e6;
+  line-height: 1.25;
+  white-space: nowrap;
+
+  .bi-check-lg {
+    color: #75b798;
+  }
+}
+
+.past-mint-meta {
+  color: #adb5bd;
+  font-size: 0.9rem;
+  line-height: 1.35;
+
+  a,
+  .form-link {
+    color: #ced4da;
+    text-underline-offset: 0.18em;
+  }
+}
+
+.past-mint-row {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  border-left: 3px solid rgba(255, 255, 255, 0.28);
+
+  .past-mint-picture {
+    align-self: start;
+  }
+
+  .past-mint-body {
+    gap: 0.6rem;
+    padding: 1rem 1.25rem;
+  }
+
+  p {
+    max-width: 46rem;
+  }
+}
+
+.past-mint-needs-reader {
+  border-left-color: #ff9900;
+
+  .past-mint-status {
+    color: #ff9900;
+    font-weight: 500;
+  }
+}
+
+.past-mint-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 1.1rem;
+}
+
+.past-mint-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.past-mint-ids {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+}
+
+.past-mint-all {
+  align-self: center;
+}
+
+.tx-ref-id {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.tx-ref-id + .form-link {
+  margin-left: 0.5rem;
+}
+
+.tx-ref-open {
+  overflow-wrap: anywhere;
+}
+
+// On a phone the picture is small beside the name, and what there is to read
+// goes over the whole width below both.
+@media (max-width: 575.98px) {
+  // The longest status stays on one line inside a half-width tile.
+  .past-mint-tile {
+    .past-mint-body {
+      padding-inline: 0.6rem;
+    }
+
+    .past-mint-status {
+      gap: 0.3rem;
+      font-size: 0.85rem;
+    }
+  }
+
+  .past-mint-row {
+    grid-template-columns: 88px 1fr;
+
+    .past-mint-no-picture span {
+      font-size: 0.7rem;
+    }
+
+    .past-mint-no-picture .bi {
+      font-size: 1.5rem;
+    }
+
+    .past-mint-body {
+      display: contents;
+    }
+
+    .past-mint-head {
+      flex-direction: column;
+      align-self: center;
+      gap: 0.3rem;
+      padding: 0.8rem;
+    }
+
+    p,
+    .past-mint-actions,
+    .past-mint-ids {
+      grid-column: 1 / -1;
+      margin: 0.8rem 0.85rem 0;
+    }
+
+    .past-mint-ids {
+      flex-direction: column;
+      margin-bottom: 0.85rem;
+    }
+
+    .past-mint-separator {
+      display: none;
+    }
+  }
+}

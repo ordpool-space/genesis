@@ -5,7 +5,7 @@ import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from 
 import { Cat21SdkConfig, Cat21Service, Network, StorageLike, UtxoContentScanner, WalletService } from 'ordpool-sdk';
 
 import { environment } from '../environments/environment';
-import { SignedRevealsService } from './services/signed-reveals.service';
+import { MintHistoryService } from './services/mint-history.service';
 import { ORDINAL_ROUTES } from './ordinal.routes';
 import { bitcoinNetwork, cat21Config } from './shared/sdk-tokens';
 
@@ -83,8 +83,7 @@ export const appConfig: ApplicationConfig = {
     { provide: WalletService, useFactory: () => new WalletService({ storage: browserLocalStorage, network: inject(bitcoinNetwork) }) },
     // Beside the start-up, never in its way: a mint whose page was closed too early is finished now.
     provideAppInitializer(() => {
-      inject(SignedRevealsService).sendMissing()
-        .catch((err: unknown) => console.error('[cubes] stored signed transactions could not be checked:', err));
+      void inject(MintHistoryService).start();
     }),
     provideRouter(
       ORDINAL_ROUTES,

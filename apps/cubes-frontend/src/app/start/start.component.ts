@@ -1,4 +1,4 @@
-import { DatePipe, NgTemplateOutlet, SlicePipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { Component, computed, DestroyRef, effect, inject, input, signal, TemplateRef, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { form, max, min, pattern, required, schema, FormField } from '@angular/forms/signals';
@@ -18,8 +18,11 @@ import {
   InscribeMintOrchestrator,
   InscribePreview,
   InscribeInputError,
-  InscribeRevealPendingError,
-  type SignedInscribePair,
+  inscribeSentNothing,
+  EXPORT_COMMIT_WARNING,
+  historyEntryTxid,
+  historySentence,
+  readSignedPsbt,
   isFundingSelectionChangedError,
   isRelayableFeeRate,
   outpointKey,
@@ -75,10 +78,8 @@ import { cubeListQueryParams, CubeSort, toCubePage, toCubeSort } from '../servic
 import { CubeSuggestionService } from '../services/cubes-data/cube-suggestion.service';
 import { allSidesFilled, pickSides, SIDE_KEYS, SideValues, suggestionMayReplace } from './suggestion-replaces';
 import { AssetLine } from './asset-line';
-import { nothingWasSent } from './nothing-was-sent';
-import { MAX_PSBT_FILE_BYTES, psbtFileText, signedPsbtProblem, withoutWhitespace } from './signed-psbt';
-import { RevealResend } from './reveal-resend';
-import { RevealToSend, SignedRevealsService } from '../services/signed-reveals.service';
+import { PastMints } from './past-mints';
+import { MintHistoryService } from '../services/mint-history.service';
 import { SentenceCounts } from './sentence-counts';
 import { CoinCard } from './coin-card';
 import { FundingDroppedSelection } from './funding-dropped-selection';
@@ -106,6 +107,9 @@ import { bridgeSignedPsbt } from './watch-only-sign-bridge';
  */
 const HAUSHOPPE_TIP_ADDRESS = environment.haushoppeTipAddress;
 const HAUSHOPPE_TIP_SATS = environment.haushoppeTipSats;
+
+/** Far above what a signed payment takes; a larger file is not one and is not read into memory. */
+const MAX_PSBT_FILE_BYTES = 4_000_000;
 
 // ord canonical inscription-id: 64 hex + `i` + non-negative integer
 // without leading zeros. `i08262` etc. would 404 on lookup.
@@ -233,14 +237,12 @@ function scanForUtxo(
     RouterLink,
     FormField,
     DatePipe,
-    NgTemplateOutlet,
-    SlicePipe,
     ShortIdPipe,
     CoinCard,
     FundingDroppedSelection,
     FundingExpertRequired,
     MintError,
-    RevealResend,
+    PastMints,
   ],
   host: {
     '(window:keydown)': 'onKeydown($event)',
@@ -272,46 +274,33 @@ export class StartComponent {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
-  protected readonly signedReveals = inject(SignedRevealsService);
+  private readonly history = inject(MintHistoryService);
 
   /**
-   * Where commit and reveal go out: stored in this browser first, then sent. A
-   * reveal resend sends the same signed reveal over the same transport.
+   * The last mint, where its payment may be out although it failed. The
+   * history finds out: the node knows the payment and the cube follows, or it
+   * does not and the reader can mint again.
    */
-  private readonly transport = this.signedReveals.transport;
-
-  /** Instead of the SDK's sentence when the browser would not store the signed pair. */
-  protected readonly notStored = 'Your browser could not save the second transaction, so nothing was sent. '
-    + 'Free up storage for this site or leave private browsing, then try again.';
-
-  /**
-   * The last mint's payment, where it may be out although this page did not
-   * send it: the node refused it, perhaps because the network has it already
-   * (`refused`), or did not answer the check (`unchecked`). `absent` once the
-   * network answers that it does not know an unchecked one, `settled` once its
-   * reveal has followed or the node has refused that; the box for the reveal
-   * says the rest.
-   */
-  protected readonly openPayment = signal<{ commitTxId: string; state: 'refused' | 'unchecked' | 'absent' | 'settled' } | null>(null);
-
-  /** Instead of the SDK's sentence, which says that nothing was sent. */
-  protected readonly openPaymentText = computed(() => {
-    const stored = this.signedReveals.unstored().length === 0;
-    switch (this.openPayment()?.state) {
-      case 'refused': return stored
-        ? 'The network may already have this payment. We kept the second transaction and send it as soon as we find the payment. '
-          + 'Keep this page open or come back in this browser.'
-        : 'The network may already have this payment. Your browser could not save the second transaction, so keep this page open. '
-          + 'We send it as soon as we find the payment.';
-      case 'unchecked': return stored
-        ? 'We could not reach the network to check this payment. We kept the second transaction and look again every 30 seconds. '
-          + 'Keep this page open or come back in this browser.'
-        : 'We could not reach the network to check this payment. Your browser could not save the second transaction, so keep this page open. '
-          + 'We look again every 30 seconds.';
-      case 'absent': return 'Nothing was sent. You can mint again.';
-      default: return null;
-    }
+  private readonly openMint = signal<{ commitTxId: string; sides: string[] } | null>(null);
+  private readonly openMintEntry = computed(() => {
+    const open = this.openMint();
+    return open && (this.history.entries().find((e) => historyEntryTxid(e) === open.commitTxId) ?? null);
   });
+  private readonly openMintFinding = computed(() => {
+    const entry = this.openMintEntry();
+    if (!entry) return null;
+    return entry.status === 'confirmed' ? 'confirmed' : this.history.checked()[historyEntryTxid(entry)]?.finding ?? null;
+  });
+  /** The network has the payment of a mint that had failed: what the history says about it, in place of the failure. */
+  protected readonly openMintWentOut = computed(() => {
+    const [entry, finding] = [this.openMintEntry(), this.openMintFinding()];
+    return entry && (finding === 'waiting' || finding === 'confirmed' || finding === 'commit-only')
+      ? historySentence(entry, finding).sentence : null;
+  });
+
+  /** The signed second transaction of a mint whose payment may be out, when the browser did not keep it: the reader can copy it. */
+  protected readonly secondTransaction = signal<string | null>(null);
+  protected readonly secondTransactionCopy = signal<'none' | 'copied' | 'by-hand'>('none');
 
   /**
    * Where a running mint stands: the wallet is asked, or the signed pair is
@@ -321,12 +310,13 @@ export class StartComponent {
   protected readonly mintStep = signal<'idle' | 'wallet' | 'sending'>('idle');
   protected readonly mintRunning = computed(() => this.mintStep() !== 'idle');
   /**
-   * The last mint failed before anything was sent, a request rejected in the
-   * wallet above all, or a signed pair no node took (`nothingWasSent`), so the
-   * next click cannot pay twice and Mint stays available. After any other
-   * failure once sending has begun, the payment may be out and Mint stays off.
+   * The last mint surely sent nothing (the SDK's `inscribeSentNothing`), a
+   * request rejected in the wallet above all, so the next click cannot pay
+   * twice and Mint stays available. After any other failure the payment may be
+   * out and Mint stays off, until the node says it does not know an exported one.
    */
   private readonly stoppedBeforeSending = signal(false);
+  private readonly mayMintAgain = computed(() => this.stoppedBeforeSending() || this.openMintFinding() === 'exported');
 
   /**
    * The SDK's framework-agnostic inscribe orchestrator (plain class, no
@@ -351,10 +341,10 @@ export class StartComponent {
     // The SDK collects every signature before the first of these calls, so the
     // dry run is the moment the wallet has answered and sending begins.
     transport: {
-      ...this.transport,
+      ...this.history.transport,
       testPackage: (hexes) => {
         if (this.mintStep() === 'wallet') this.mintStep.set('sending');
-        return this.transport.testPackage(hexes);
+        return this.history.transport.testPackage(hexes);
       },
     },
     network: this.deriveNetwork(),
@@ -369,6 +359,10 @@ export class StartComponent {
     fundingTopology: 'derive',
   });
   private readonly snap = signal<InscribeSnapshot>(this.orch.getSnapshot());
+
+  private readonly commitHandedOut = computed(() => this.snap().commitHandedOut);
+  /** The wallet that was asked is gone and may still show the request: the SDK's sentence for it. */
+  protected readonly requestLeftOpen = computed(() => this.snap().requestLeftOpen);
 
   protected readonly autoScanThreshold = AUTO_SCAN_MAX_VALUE_SAT;
   protected readonly feeTiers = FEE_TIERS;
@@ -903,7 +897,7 @@ export class StartComponent {
   protected readonly canMint = computed(() =>
     this.snap().assetConsentGiven &&
     this.walletReady() &&
-    (this.mintState() === 'ready' || (this.mintState() === 'error' && this.stoppedBeforeSending())) &&
+    (this.mintState() === 'ready' || (this.mintState() === 'error' && this.mayMintAgain())) &&
     this.mintForm().valid() &&
     this.feeRateError() === null &&
     this.sidesRender() &&
@@ -923,32 +917,6 @@ export class StartComponent {
    * the drawer; clears on the next successful mint attempt.
    */
   protected readonly mintGateError = signal<string | null>(null);
-
-  // ---------- Reveal resend ----------
-
-  /**
-   * The recovery data of a mint whose commit may be in a mempool while the
-   * reveal is not, plus the six sides it was built for.
-   *
-   * Only this signed reveal creates the inscription the commit already paid
-   * for: a fresh mint attempt builds a new commit with a new ephemeral key and
-   * leaves the first commit's postage and reveal fee behind. The signed bytes are
-   * also in `SignedRevealsService`; the reveal's one-time key never is.
-   * `sides` is null for a reveal an earlier visit left behind.
-   */
-  protected readonly revealPending = signal<{ error: RevealToSend; sides: string[] | null } | null>(null);
-
-  /** The reveal the box offers to send: this page's own, else one an earlier visit left behind. */
-  protected readonly revealToShow = computed(() => {
-    const [stranded] = this.signedReveals.stranded();
-    return this.revealPending() ?? (stranded ? { error: stranded, sides: null } : null);
-  });
-
-  /** Where the resend stands: `sent` once a node holds the reveal. */
-  protected readonly revealResendState = signal<'idle' | 'sending' | 'sent' | 'failed'>('idle');
-
-  /** The node's reason for refusing the resend, shown with the retry. */
-  protected readonly revealResendError = signal<string | null>(null);
 
   // ---------- Dropped funding pin ----------
 
@@ -974,13 +942,20 @@ export class StartComponent {
   protected readonly psbtSignedInput = signal('');
   /** The chosen file holds no PSBT; the field keeps what it had. */
   protected readonly psbtFileUnusable = signal(false);
-  protected readonly psbtProblem = computed(() => {
+  private readonly psbtRead = computed(() => {
     const exported = this.psbtUnsigned();
-    return exported && signedPsbtProblem(this.psbtSignedInput(), exported.base64);
+    return exported && readSignedPsbt(this.psbtSignedInput(), exported.base64);
   });
+  /** What keeps the field from being the signed version of the exported PSBT, in the SDK's words. */
+  protected readonly psbtProblem = computed(() => this.psbtRead()?.problem?.sentence ?? null);
   /** The field holds the signed version of the exported PSBT, and no complaint about a chosen file stands. */
-  protected readonly psbtReady = computed(() =>
-    this.psbtSignedInput().trim() !== '' && !this.psbtFileUnusable() && this.psbtProblem() === null);
+  protected readonly psbtReady = computed(() => {
+    const read = this.psbtRead();
+    return read !== null && read.text !== '' && read.problem === null && !this.psbtFileUnusable();
+  });
+  /** The SDK's warning beside an exported payment. */
+  protected readonly exportWarning = EXPORT_COMMIT_WARNING;
+  protected readonly exportsPayment = computed(() => this.snap().signing?.what === 'commit');
   /** The browser refused the clipboard, so the window shows the unsigned PSBT to copy by hand. */
   protected readonly psbtCopyFailed = signal(false);
   private psbtModalRef: NgbModalRef | undefined;
@@ -1102,7 +1077,7 @@ export class StartComponent {
     return formatSats(n);
   }
 
-  /** A sat amount as every family surface writes it (`formatSatAmount`): "21 000 sat". */
+  /** A sat amount as every family surface writes it (`formatSatAmount`): "21 000 sats". */
   protected sat(n: number): string {
     return formatSatAmount(n);
   }
@@ -1133,7 +1108,7 @@ export class StartComponent {
     return formatFiatAmount(sats, this.btcUsdResource.value() ?? null, { currency: 'USD' }) ?? '';
   }
 
-  /** The cost line's sat half, "3 000 sat"; empty until a coin is simulated. */
+  /** The cost line's sat half, "3 000 sats"; empty until a coin is simulated. */
   protected readonly totalSpendSatText = computed<string>(() => {
     const sats = this.totalSpendSats();
     return sats == null ? '' : formatSatAmount(sats);
@@ -1147,7 +1122,7 @@ export class StartComponent {
     return fiat === null ? '' : `(${fiat})`;
   });
 
-  /** Human-friendly cost line: `"3 000 sat (~$1.85)"` or just `"3 000 sat"`. */
+  /** Human-friendly cost line: `"3 000 sats (~$1.85)"` or just `"3 000 sats"`. */
   protected readonly totalSpendLabel = computed<string>(() => {
     const sats = this.totalSpendSats();
     if (sats == null) return '';
@@ -1216,6 +1191,22 @@ export class StartComponent {
     // immediately + on every change; the returned unsubscribe fn ties to the
     // component lifetime.
     this.destroyRef.onDestroy(this.orch.subscribe((s) => this.snap.set(s)));
+
+    // The second transaction is stored once the payment is handed out. From
+    // then on the history watches for a payment the reader's wallet sends itself.
+    effect(() => {
+      if (this.commitHandedOut()) untracked(() => void this.history.refresh());
+    });
+
+    // A mint that failed and went out after all: its six sides are taken, like those of any other.
+    effect(() => {
+      const [open, entry] = [this.openMint(), this.openMintEntry()];
+      if (!this.openMintWentOut() || !open || entry?.kind !== 'inscribe') return;
+      untracked(() => {
+        if (this.pastMints.pastMints().some((m) => m.revealTxId === entry.reveal.txid)) return;
+        this.pastMints.record(open.commitTxId, entry.reveal.txid, open.sides);
+      });
+    });
 
     // A tick binds to its request's token. Once a preview has settled, a tick
     // whose token it no longer carries is dropped, so the confirmation the
@@ -1453,9 +1444,9 @@ export class StartComponent {
     this.suggestionResource.reload();
   }
 
-  /** The browser's own question before the page goes while a signed pair is being sent. */
+  /** The browser's own question before the page goes while a signed pair is being sent, or only this page holds one. */
   protected askBeforeUnload(event: BeforeUnloadEvent): void {
-    if (this.signedReveals.sending() || this.signedReveals.unstored().length > 0 || this.revealResendState() === 'sending') event.preventDefault();
+    if (this.mintStep() === 'sending' || this.history.pageIsNeeded()) event.preventDefault();
   }
 
   cancelCheckout() {
@@ -1470,8 +1461,21 @@ export class StartComponent {
    */
   mayLeave(): boolean {
     if (!this.mintRunning()) return true;
-    document.querySelector('[data-testid="mint-running"]')?.scrollIntoView({ block: 'center' });
+    document.querySelector('[data-testid="mint-running"], [data-testid="mint-request-left-open"]')?.scrollIntoView({ block: 'center' });
     return false;
+  }
+
+  /** Gives up a request the reader's former wallet never answers. A signature that still comes is thrown away by the SDK. */
+  stopWaiting(): void {
+    this.orch.abandonSignature();
+  }
+
+  async copySecondTransaction(): Promise<void> {
+    const signed = this.secondTransaction();
+    if (signed === null) return;
+    // Outside a secure context the browser offers no clipboard at all.
+    this.secondTransactionCopy.set(await (navigator.clipboard?.writeText(signed) ?? Promise.reject(new Error('no clipboard')))
+      .then(() => 'copied' as const, () => 'by-hand' as const));
   }
 
   /**
@@ -1506,8 +1510,9 @@ export class StartComponent {
   };
 
   submitSignedPsbt() {
-    if (!this.psbtReady()) return;
-    this.psbtModalRef?.close(withoutWhitespace(this.psbtSignedInput()));
+    const read = this.psbtRead();
+    if (!read || !this.psbtReady()) return;
+    this.psbtModalRef?.close(read.text);
   }
 
   cancelSignedPsbt() {
@@ -1524,14 +1529,15 @@ export class StartComponent {
     const file = picker.files?.[0];
     if (!file) return;
     const asked = this.psbtUnsigned();
-    const text = file.size > MAX_PSBT_FILE_BYTES ? null
-      : await file.arrayBuffer().then((buffer) => psbtFileText(new Uint8Array(buffer)), () => null);
+    const bytes = file.size > MAX_PSBT_FILE_BYTES ? null
+      : await file.arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null);
     // Emptied so that choosing the same file again counts as a change.
     picker.value = '';
     // The window was closed, or belongs to another mint by now.
-    if (this.psbtUnsigned() !== asked) return;
-    if (text === null) this.psbtFileUnusable.set(true);
-    else this.setSignedPsbtInput(text);
+    if (this.psbtUnsigned() !== asked || !asked) return;
+    const read = bytes && readSignedPsbt(bytes, asked.base64);
+    if (!read || read.text === '' || read.problem?.code === 'signed-psbt-unreadable') this.psbtFileUnusable.set(true);
+    else this.setSignedPsbtInput(read.text);
   }
 
   async copyUnsignedPsbt() {
@@ -1624,13 +1630,10 @@ export class StartComponent {
     this.mintGateError.set(null);
 
     const sides = INSCRIPTION_ID_FIELDS.map((k) => this.mintFormData()[k]);
-    this.revealPending.set(null);
-    this.revealResendState.set('idle');
-    this.revealResendError.set(null);
     this.fundingReconfirm.set(null);
-
-    this.signedReveals.storingFailed.set(false);
-    this.openPayment.set(null);
+    this.forgetOpenMint();
+    const attempt = this.attempt;
+    const startedAt = Date.now();
     this.stoppedBeforeSending.set(false);
     this.mintStep.set('wallet');
     try {
@@ -1639,18 +1642,14 @@ export class StartComponent {
       // it via firstValueFrom. Injected wallets never invoke the prompt.
       const result = await this.orch.mint((unsigned) => firstValueFrom(this.psbtPrompt(unsigned)));
       this.pastMints.record(result.commitTxId, result.revealTxId, sides);
+      void this.history.showSent();
     } catch (err) {
-      const unchecked = err instanceof InscribeInputError && err.code === 'package-check-unavailable'
-        && !this.signedReveals.storingFailed() && this.signedReveals.signedElsewhere();
-      this.stoppedBeforeSending.set(this.mintStep() === 'wallet' || (!unchecked && nothingWasSent(err)));
-      // The commit may be out and paid for while the reveal is not. Keep the
-      // signed reveal and the sides it belongs to, so the reader can send that
-      // exact reveal again instead of paying for a second commit.
-      if (err instanceof InscribeRevealPendingError) {
-        this.revealPending.set({ error: err, sides });
-      } else if (err instanceof InscribeInputError && err.signedPair && !this.stoppedBeforeSending()) {
-        void this.followOpenPayment(err.signedPair, unchecked ? 'unchecked' : 'refused');
+      this.stoppedBeforeSending.set(inscribeSentNothing(err, this.orch.getSnapshot().commitHandedOut));
+      // The SDK's sentence asks the reader to copy the second transaction, so the button stands beside it at once.
+      if (err instanceof InscribeInputError && err.signedPair && err.details['kept'] === false) {
+        this.secondTransaction.set(err.signedPair.reveal.hex);
       }
+      if (!this.stoppedBeforeSending()) void this.followOpenMint(err, { attempt, startedAt, sides, wallet });
       // The picked coin is gone or stopped covering, so the SDK refused the
       // click instead of spending the coin it would have chosen instead.
       // Nothing was signed.
@@ -1669,74 +1668,37 @@ export class StartComponent {
 
       console.warn('[cubes] mint threw:', err);
     } finally {
-      this.signedReveals.sending.set(false);
       this.mintStep.set('idle');
     }
   }
 
-  /**
-   * The payment may be out although this page did not send it: its reveal
-   * follows as soon as the network shows it. An unchecked payment the network
-   * does not know gives Mint back; a refused one does not, because the refusal
-   * says that something about its coin has happened.
-   */
-  private async followOpenPayment({ commit, reveal }: SignedInscribePair, state: 'refused' | 'unchecked'): Promise<void> {
-    this.openPayment.set({ commitTxId: commit.txid, state });
-    const sent = await this.signedReveals.sendOncePaymentIsFound(commit.txid, () => {
-      const open = this.openPayment();
-      if (open?.commitTxId !== commit.txid || open.state !== 'unchecked') return;
-      this.openPayment.set({ commitTxId: commit.txid, state: 'absent' });
-      this.stoppedBeforeSending.set(true);
-    });
-    // The panel belongs to a later mint by now; the cube is listed either way.
-    if (this.openPayment()?.commitTxId !== commit.txid) return;
-    this.openPayment.set({ commitTxId: commit.txid, state: 'settled' });
-    this.stoppedBeforeSending.set(false);
-    if (!sent) return;
-    // The lookup has listed the cube already, so nothing here lists it again.
-    const pending = { error: { commitTxId: commit.txid, revealTxId: reveal.txid, revealHex: reveal.hex }, sides: null };
-    this.revealPending.set(pending);
-    this.revealSent(pending);
+  /** Counts the mints, so an answer about an earlier one never speaks for the current one. */
+  private attempt = 0;
+
+  private forgetOpenMint(): void {
+    this.attempt += 1;
+    this.openMint.set(null);
+    this.secondTransaction.set(null);
+    this.secondTransactionCopy.set('none');
   }
 
   /**
-   * Send the kept reveal again. The commit is already paid for, so this is the
-   * cheap half of the recovery and the only one that produces the cube.
-   *
-   * A node that already holds the reveal answers `txn-already-in-mempool`,
-   * which means the inscription is on its way: the one node answer that is a
-   * success rather than a failure, matching how the SDK reads it on its own
-   * resend path.
+   * The payment may be out: the pair is held here if the browser did not keep
+   * it, and the node is asked. From then on the history goes on asking and
+   * sends the second transaction as soon as the payment shows.
    */
-  async resendReveal(): Promise<void> {
-    const pending = this.revealToShow();
-    if (!pending || this.revealResendState() === 'sending') return;
-    this.revealPending.set(pending);
-    this.revealResendState.set('sending');
-    this.revealResendError.set(null);
-    try {
-      await this.transport.sendTransaction(pending.error.revealHex);
-      this.revealSent(pending);
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      if (reason.includes('txn-already-in-mempool')) {
-        this.revealSent(pending);
-        return;
-      }
-      this.revealResendState.set('failed');
-      // The node's own words go to the console; the page says what to do.
-      this.revealResendError.set(reason);
-      console.error(`[cubes] reveal resend refused: ${reason}`);
-    }
-  }
-
-  /** The reveal is in a mempool: record the mint so the cube shows up as one. */
-  private revealSent({ error, sides }: { error: RevealToSend; sides: string[] | null }): void {
-    this.signedReveals.stranded.update((list) => list.filter((r) => r.revealTxId !== error.revealTxId));
-    this.revealResendState.set('sent');
-    this.revealResendError.set(null);
-    if (sides) this.pastMints.record(error.commitTxId, error.revealTxId, sides);
-    else this.pastMints.recordFromStorage(error.commitTxId, error.revealTxId);
+  private async followOpenMint(
+    err: unknown,
+    mint: { attempt: number; startedAt: number; sides: string[]; wallet: { paymentAddress: string; ordinalsAddress: string } },
+  ): Promise<void> {
+    const pair = err instanceof InscribeInputError ? err.signedPair : null;
+    const onlyHere = pair !== null && await this.history.holdUnlessStored(pair, mint.wallet);
+    if (pair && onlyHere && mint.attempt === this.attempt) this.secondTransaction.set(pair.reveal.hex);
+    await this.history.refresh();
+    // Without a signed pair the mint stopped at the export, which the history has.
+    const exported = this.history.entries().find((e) => e.kind === 'inscribe' && e.createdAt >= mint.startedAt);
+    const commitTxId = pair?.commit.txid ?? (exported && historyEntryTxid(exported));
+    if (commitTxId && mint.attempt === this.attempt) this.openMint.set({ commitTxId, sides: mint.sides });
   }
 
   /**
@@ -1900,11 +1862,8 @@ export class StartComponent {
 
   mintAnother() {
     this.orch.reset();
-    this.openPayment.set(null);
+    this.forgetOpenMint();
     this.fundingReconfirm.set(null);
-    this.revealPending.set(null);
-    this.revealResendState.set('idle');
-    this.revealResendError.set(null);
     const rate = this.recommendedFees()?.fastestFee ?? INITIAL_MINT_FORM.feeRate;
     this.autoFeeRate = rate;
     this.feeRateChosen = false;

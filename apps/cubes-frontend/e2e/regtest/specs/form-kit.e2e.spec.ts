@@ -114,7 +114,7 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
 
   // Before a wallet the page says what a cube costs: an estimate in the
   // family money shape, at the fee rate it names.
-  await expect(page.getByTestId('mint-cost-estimate-amount')).toHaveText(/^\d{1,3}(\u00a0\d{3})*\u00a0sat( \(.+\))?$/);
+  await expect(page.getByTestId('mint-cost-estimate-amount')).toHaveText(/^\d{1,3}(\u00a0\d{3})*\u00a0sats( \(.+\))?$/);
   await expect(page.getByTestId('mint-cost-estimate-rate')).toHaveText(/^at\u00a0\d+(\.\d+)?\u00a0sat\/vB$/);
   // One line of words with a space between its parts, as a person reads it.
   await expect(page.getByTestId('mint-cost-estimate')).toHaveText(new RegExp(`^${COST_LINE_LABELS.payEstimate} \\d{1,3}(\u00a0\\d{3})*\u00a0sat( \\(.+\\))? at\u00a0\\d+(\\.\\d+)?\u00a0sat/vB$`));
@@ -172,10 +172,10 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
   const exactBefore = page.getByTestId('mint-cost-estimate');
   await expect(exactBefore).toHaveText(new RegExp(`^${COST_LINE_LABELS.pay} \\d{1,3}(\u00a0\\d{3})*\u00a0sat( \\(.+\\))? at\u00a0\\d+(\\.\\d+)?\u00a0sat/vB$`), { timeout: 30_000 });
   await expect(page.getByTestId('mint-cost-estimate-note')).toHaveCount(0);
-  const exactBeforeSats = (await page.getByTestId('mint-cost-estimate-amount').textContent())?.match(/^[\d\u00a0]+(?=\u00a0sat)/)?.[0];
+  const exactBeforeSats = (await page.getByTestId('mint-cost-estimate-amount').textContent())?.match(/^[\d\u00a0]+(?=\u00a0sats)/)?.[0];
   await openMintCheckout(page);
   const checkout = page.getByTestId('mint-checkout');
-  await expect(page.getByTestId('mint-total-cost')).toHaveText(`${exactBeforeSats}\u00a0sat`);
+  await expect(page.getByTestId('mint-total-cost')).toHaveText(`${exactBeforeSats}\u00a0sats`);
   await expect(page.getByTestId('mint-total-cost')).toBeVisible();
   await expect(page.getByTestId('mint-btn')).toBeEnabled();
   // The regtest backend has no rate: it answers with its cold-start sentinel
@@ -367,7 +367,7 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
         const probe = document.createElement('p');
         probe.setAttribute('data-testid', 'number-break-probe');
         probe.style.width = '4ch';
-        probe.textContent = '12 345 sat';
+        probe.textContent = '12 345 sats';
         el.appendChild(probe);
       });
       expect(await numberBreaks(checkout)).toContainEqual(expect.stringContaining('number-break-probe breaks across lines'));
@@ -411,7 +411,7 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
   await expect(changeCoin).toHaveText(COST_LINE_LABELS.changeCoin);
   // The coin's amount lives on its card, grouped like every count in the
   // checkout (a space every three digits, never a locale comma).
-  await expect(page.getByTestId('mint-row-value-0')).toHaveText(/^\d{1,3}([ \u00a0]\d{3})*[ \u00a0]sat$/);
+  await expect(page.getByTestId('mint-row-value-0')).toHaveText(/^\d{1,3}([ \u00a0]\d{3})*[ \u00a0]sats$/);
   await stateShots(page, page.getByTestId('mint-expert-details'), 'picker-open');
   // The coin cards at phone width: their strings are the SDK's, and a number
   // in them stays with its unit too.
@@ -488,7 +488,7 @@ const FIAT_CELLS = [
 /** A rate high enough that the change's fiat amount ($199,370,400.00) is wider than any label beside it. */
 const WIDE_USD_RATE = 10_000_000_000;
 
-/** The sats a cell shows ("1 540 sat" -> 1540). */
+/** The sats a cell shows ("1 540 sats" -> 1540). */
 async function satsIn(page: Page, testId: string): Promise<number> {
   const text = (await page.getByTestId(testId).textContent()) ?? '';
   const digits = text.replace(/\D/g, '');
