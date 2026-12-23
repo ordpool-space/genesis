@@ -116,6 +116,18 @@ jobs:
         HAUSHOPPE_TIP_ADDRESS: ${{ secrets.HAUSHOPPE_TIP_ADDRESS }}
       run: npm run build
 
+    # A page that is still open loads its scripts by the names of its own build.
+    # The repository variable DROP_PREVIOUS_BUILD=true leaves them out, for a
+    # deploy that closes a security hole; it is deleted again right after.
+    - name: Keep the scripts of the build that is live now
+      env:
+        GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        DROP_PREVIOUS_BUILD: ${{ vars.DROP_PREVIOUS_BUILD }}
+      run: |
+        set -euo pipefail
+        gh repo clone haushoppe/cubes-frontend-build "$RUNNER_TEMP/live-build" -- --quiet --depth 1 --branch main
+        node scripts/carry-previous-build.mjs dist "$RUNNER_TEMP/live-build"
+
     - name: Deploy to haushoppe/cubes-frontend-build@main
       env:
         GH_TOKEN: ${{ secrets.GH_TOKEN }}
