@@ -31,6 +31,7 @@
             "inlineStyleLanguage": "scss",
             "assets": [
               "src/assets",
+              "src/404.html",
               "src/_redirects",
               "src/_headers"
             ],
@@ -80,6 +81,7 @@
               "namedChunks": true,
               "assets": [
                 "src/assets",
+                "src/404.html",
                 "src/_redirects",
                 "src/_headers",
                 {

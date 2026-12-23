@@ -5,3 +5,18 @@
 # `access-control-allow-origin: *` and needs no third party to be reachable
 # for the preview to render at all.
 /content/* https://api.ordpool.space/content/:splat 301
+
+# The pages of the app. Each answers with the app itself; every other address
+# is a file, or a 404 with 404.html. A page takes two lines, because an address
+# with a slash at the end is an address of its own here. "/" is index.html and
+# needs none. pages.vitest.ts compares the list with the routes of the app.
+/mint/:collectionSymbol / 200
+/mint/:collectionSymbol/ / 200
+/inscription/:inscriptionId / 200
+/inscription/:inscriptionId/ / 200
+/collection/:symbol / 200
+/collection/:symbol/ / 200
+/faq / 200
+/faq/ / 200
+/presskit / 200
+/presskit/ / 200
