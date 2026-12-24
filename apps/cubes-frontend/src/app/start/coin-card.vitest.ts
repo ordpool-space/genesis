@@ -304,7 +304,7 @@ describe('CoinCard renders coinCardView verbatim', () => {
       // ord writes a pile without group separators (`Display for Pile`).
       'Rune UNCOMMON•GOODS 1000\u00a0@',
       'Rune ZERO•DIV•RUNE 7\u00a0¤',
-      'Rune NO•BALANCE•RUNE, amount unknown',
+      'Rune NO•BALANCE•RUNE (amount unknown)',
     ]);
   });
 });

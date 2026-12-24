@@ -1303,6 +1303,40 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(el.querySelector('[data-testid="mint-checkout"]')).toBeNull();
       });
 
+      it('a wallet that does not know the site any more: the sentence stays without a wallet, the button connects one, and it goes with the next wallet', async () => {
+        const identity = { ...ONE_ADDRESS, type: KnownOrdinalWalletType.cat21wallet };
+        stubCoin(identity.payment, builtCoin({}));
+        // The answer of the CAT-21 wallet's RPC to a site that has to connect first: code 16 (`UNAUTHENTICATED`).
+        const request = vi.fn(async (_method: string) => { throw { jsonrpc: '2.0', id: '1', error: { code: 16, message: 'words for developers' } }; });
+        vi.stubGlobal('Cat21Provider', { isCat21: true, request });
+        const el = await renderedCheckout(identity);
+        const cta = () => { TestBed.tick(); return el.querySelector<HTMLButtonElement>('[data-testid="mint-cta"]')!; };
+        const wallets = TestBed.inject(WalletService);
+        const before = wallets.connectedWallet$.value!;
+        expect(cta().disabled).toBe(true);
+        mintButton(el)!.click();
+        await vi.waitFor(() => { TestBed.tick(); expect(wallets.connectedWallet$.value).toBeNull(); }, { timeout: 10_000, interval: 50 });
+        // The page tells the SDK about the lost wallet only after the error, so what stands once everything has settled counts.
+        await new Promise((resolve) => { setTimeout(resolve, 50); });
+        expect(shownError(el)).toBe('❌ Your wallet is not connected to this site any more. Connect it and try again.');
+        expect(el.querySelector('[data-testid="mint-error"]')!.getAttribute('data-failure-code')).toBe('wallet-not-connected');
+        expect(el.querySelectorAll('[data-testid="mint-error"]')).toHaveLength(1);
+        expect(mintButton(el)).toBeNull();
+        expect(request.mock.calls.map(([method]) => method)).toEqual(['signPsbt']);
+        // No window opens by itself; the button above the checkout asks for one.
+        const asked = vi.fn();
+        wallets.walletConnectRequested$.subscribe(asked);
+        expect([cta().disabled, lineText(cta())]).toEqual([false, 'Connect a wallet']);
+        expect(asked).not.toHaveBeenCalled();
+        cta().click();
+        expect(asked).toHaveBeenCalledTimes(1);
+
+        wallets.connectedWallet$.next(before);
+        await vi.waitFor(() => { expect(shownError(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
+        await vi.waitFor(() => { TestBed.tick(); expect(mintButton(el)?.disabled).toBe(false); }, { timeout: 10_000, interval: 50 });
+        expect(kept()).toEqual([]);
+      });
+
       it('the wallet signed: the page says it is sending, without the way to cancel, and every way out stays off', async () => {
         const { el, unsigned, sign, sends, failSends } = await mintAsked();
         const tx = Transaction.fromPSBT(base64.decode(unsigned()));

@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, DestroyRef, effect, inject, input, signal, TemplateRef, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { form, max, min, pattern, required, schema, FormField } from '@angular/forms/signals';
@@ -230,6 +231,7 @@ function scanForUtxo(
   templateUrl: './start.component.html',
   styleUrl: './start.component.scss',
   imports: [
+    NgTemplateOutlet,
     AssetLine,
     SentenceCounts,
     InscriptionListItemComponent,
