@@ -65,6 +65,7 @@ apps/cubes-frontend/src/environments/environment.prod.generated.ts
 
 # Claude Code transient scheduler state (see also ~/.gitignore_global)
 .claude/scheduled_tasks.lock
+.claude/settings.local.json
 
 # Written by apps/cubes-frontend/e2e/regtest/inscribe-fixtures.sh: regtest
 # inscription ids change with every fresh chain.
