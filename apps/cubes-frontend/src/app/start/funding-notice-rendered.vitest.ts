@@ -328,6 +328,7 @@ interface StartDriver {
   consentTicks(): ReadonlySet<string>;
   consentRequests(): { token: string; outpoint: string; statements: string[] }[];
   startCheckout(): void;
+  mint(): Promise<void>;
   mintFormData: { update(fn: (v: Record<string, unknown>) => Record<string, unknown>): void };
 }
 
@@ -2459,6 +2460,81 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(again).toBe(first);
         expect(el.querySelector<HTMLInputElement>('[data-testid="mint-consent-input-0"]')?.checked).toBe(false);
         expect(mintButton(el)?.disabled).toBe(true);
+      });
+
+      it.each([
+        ['disconnected and connected again', [null, 'same'], true],
+        ['disconnected and connected again before the price is there', [null, 'same'], false],
+        ['another account and back', ['other', 'same'], true],
+        ['another account and back before the price is there', ['other', 'same'], false],
+      ] as const)('a box ticked before the wallet is %s is empty afterwards, and Mint asks for it again', async (_, steps, settles) => {
+        const el = await pickedUnchecked();
+        const component = rendered!.component;
+        const wallets = TestBed.inject(WalletService);
+        const before = wallets.connectedWallet$.value!;
+        const token = component.consentRequests()[0].token;
+        await tickOnlyConsent(el);
+        await vi.waitFor(() => { TestBed.tick(); expect(mintButton(el)?.disabled).toBe(false); }, { timeout: 10_000, interval: 50 });
+
+        const given = vi.spyOn(InscribeMintOrchestrator.prototype, 'setAssetConsents');
+        for (const step of steps) {
+          wallets.connectedWallet$.next(step === null ? null : step === 'same' ? before
+            : { ...before, ordinalsAddress: ONE_ADDRESS.payment, paymentAddress: ONE_ADDRESS.payment });
+          TestBed.tick();
+          if (!settles) continue;
+          await new Promise((done) => { setTimeout(done, 50); });
+          TestBed.tick();
+        }
+        await vi.waitFor(() => { TestBed.tick(); expect([component.walletReady(), component.fundingScanning(), component.priceChecking()]).toEqual([true, false, false]); }, { timeout: 10_000, interval: 50 });
+        if (component.consentRequests().length === 0) await pickOnlyCoin(el, 'mint-consents');
+        expect(component.consentRequests().map((r) => r.token)).toEqual([token]);
+        expect([...component.consentTicks()]).toEqual([]);
+        expect(checkboxes(el).map((b) => b.checked)).toEqual([false]);
+        expect(given.mock.lastCall).toEqual([[]]);
+        expect(mintButton(el)?.disabled).toBe(true);
+      });
+
+      it('while the preview for another coin is computing, Mint is off although the box is still ticked, and a click asks no wallet', async () => {
+        const other = electrsConfirmedUtxoFixture({ txid: 'e'.repeat(64), vout: 0, value: 40_000 });
+        stubNetwork(SEPARATE.payment, {
+          [outpoint(COIN)]: notIndexedOutputFixture(),
+          [outpoint(other)]: notIndexedOutputFixture(),
+        }, [COIN, other]);
+        const el = await renderedCheckout(SEPARATE);
+        const component = rendered!.component;
+        const pick = (coin: TxnOutput) => el.querySelector<HTMLInputElement>(`[data-outpoint="${outpoint(coin)}"] [data-testid^="mint-expert-pick-"]`)!.click();
+        pick(COIN);
+        await tickOnlyConsent(el);
+        await vi.waitFor(() => { TestBed.tick(); expect(mintButton(el)?.disabled).toBe(false); }, { timeout: 10_000, interval: 50 });
+        const ticked = [...component.consentTicks()];
+        expect(ticked).toHaveLength(1);
+
+        // The next look at a coin takes until the test lets it go on.
+        const answers = globalThis.fetch;
+        let goOn: () => void = () => undefined;
+        const held = new Promise<void>((done) => { goOn = done; });
+        const waiting: string[] = [];
+        vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+          waiting.push(String(input));
+          await held;
+          return answers(input, init);
+        });
+        const open = TestBed.inject(NgbModal).open;
+        const sdkMint = vi.spyOn(InscribeMintOrchestrator.prototype, 'mint');
+        pick(other);
+        await vi.waitFor(() => { TestBed.tick(); expect(waiting.length).toBeGreaterThan(0); }, { timeout: 10_000, interval: 10 });
+        expect([component.priceChecking(), [...component.consentTicks()]]).toEqual([true, ticked]);
+        expect(mintButton(el)?.disabled).toBe(true);
+        mintButton(el)!.click();
+        await component.mint();
+        expect(sdkMint).not.toHaveBeenCalled();
+        expect(open).not.toHaveBeenCalled();
+
+        goOn();
+        await vi.waitFor(() => { TestBed.tick(); expect(component.consentRequests().map((q) => q.outpoint)).toEqual([outpoint(other)]); }, { timeout: 10_000, interval: 50 });
+        expect(checkboxes(el).map((b) => b.checked)).toEqual([false]);
+        expect(mintButton(el)?.disabled).toBe(true);
+        expect(open).not.toHaveBeenCalled();
       });
 
       it('"Choose another coin" drops the pick and opens the coin list', async () => {
