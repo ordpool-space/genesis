@@ -1211,9 +1211,15 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       /** What was sent on its own, and whether the network takes it. */
       let sentAlone: string[] = [];
       let takesReveals = true;
+      /** What the node says about the coin of the payment. */
+      let coinAnswer: () => Response = () => json({ spent: false });
+      /** The node would take the payment if it were sent now. */
+      let takesPayment = false;
       beforeEach(() => {
         payment = 'absent';
         [knownPayments, sentAlone, takesReveals] = [[], [], true];
+        coinAnswer = () => json({ spent: false });
+        takesPayment = false;
         // The list under the form draws cubes, and jsdom has no viewport to see them in.
         vi.stubGlobal('IntersectionObserver', class { observe(): void { /* never in view */ } disconnect(): void { /* nothing held */ } unobserve(): void { /* nothing held */ } });
       });
@@ -1231,7 +1237,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const answers = globalThis.fetch;
         vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
           const looked = /\/api\/tx\/([0-9a-f]{64})(\/hex|\/outspend\/\d+)?$/.exec(String(input));
-          if (looked?.[2]?.startsWith('/outspend')) return json({ spent: false });
+          if (looked?.[2]?.startsWith('/outspend')) return coinAnswer();
           if (looked?.[2]) return new Response(sentHexes[0]);
           if (looked) {
             if (knownPayments.includes(looked[1])) return json({ txid: looked[1], status: { confirmed: true, block_height: 1 } });
@@ -1246,7 +1252,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
             // The history asks about the payment alone.
             if (checked.length === 2) sentHexes = checked;
             // The node would take a payment it does not have yet.
-            else if (knownPayments.length > 0) return json([{ allowed: true }]);
+            else if (takesPayment || knownPayments.length > 0) return json([{ allowed: true }]);
             sentPair = sentHexes.map(txidOf);
           }
           const next = queued.shift();
@@ -1900,6 +1906,29 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           await vi.waitFor(() => { expect(copies(el)).toHaveLength(1); }, { timeout: 10_000, interval: 50 });
           expect([hint(el), asksBeforeUnload()]).toEqual([ONE_LEFT, true]);
           expect(await copied(el)).toBe(sentHexes[1]);
+        });
+
+        it('"Remove from this list" is there only once the coin of the payment went into another confirmed transaction', async () => {
+          const { el, reveal } = await onlyHere();
+          const history = TestBed.inject(MintHistoryService);
+          takesPayment = true;
+          const offered = async (says: typeof payment, coin: () => Response, takes = true) => {
+            [payment, coinAnswer, takesReveals] = [says, coin, takes];
+            await history.refresh();
+            TestBed.tick();
+            const button = el.querySelector(`[data-testid="my-cube"][data-reveal="${txidOf(reveal)}"] [data-role="action"]`);
+            return [history.checked()[sentPair[0]]?.finding, button && lineText(button)];
+          };
+          const unspent = () => json({ spent: false });
+          const elsewhere = () => json(OUTSPEND_ANSWERS.block);
+          expect(await offered('no answer', unspent)).toEqual(['unavailable', null]);
+          expect(await offered('no answer', elsewhere)).toEqual(['unavailable', null]);
+          expect(await offered('absent', unspent)).toEqual(['missing', 'Send again']);
+          expect(await offered('absent', down)).toEqual(['unavailable', null]);
+          expect(await offered('absent', () => json(OUTSPEND_ANSWERS.mempool))).toEqual(['replaced-unconfirmed', null]);
+          expect(await offered('known', unspent, false)).toEqual(['commit-only', null]);
+          expect(await offered('absent', elsewhere)).toEqual(['replaced-confirmed', 'Remove from this list']);
+          expect(await offered('known', unspent)).toEqual(['waiting', null]);
         });
 
         it('the reader takes the mint off the list: its button goes too', async () => {
