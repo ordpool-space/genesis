@@ -2,7 +2,8 @@
  * @test-kind unit
  * Real:   MintStatusService with Angular's HttpClient (URL assembly, polling, backoff)
  * Faked:  the network -> HttpTestingController answering esplora's `/tx/<txid>` with
- *         hand-written `{ status }` bodies or a 404 (no capture); the clock -> vitest fake timers
+ *         hand-written `{ status }` bodies or the 404 of api.ordpool.space for an unknown txid
+ *         (captured 2026-12-24); the clock -> vitest fake timers
  * Proves: one request per txid in flight, backoff for a reveal that never confirms,
  *         confirmed with its block height ends the polling, a 404 changes nothing
  */
@@ -122,7 +123,7 @@ describe('MintStatusService polling lifecycle', () => {
   it('treats a 404 as "nothing to apply" rather than as a state', () => {
     const { service, http } = makeService();
     const status = service.statusOf(TXID);
-    takeRequests(http)[0].flush('not found', { status: 404, statusText: 'Not Found' });
+    takeRequests(http)[0].flush('Transaction not found', { status: 404, statusText: 'Not Found' });
     expect(status()).toEqual({ state: 'unknown' });
   });
 

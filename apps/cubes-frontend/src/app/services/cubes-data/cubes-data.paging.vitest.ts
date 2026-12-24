@@ -99,6 +99,16 @@ describe('CubesDataService paging', () => {
     expect(page.rarity).toBeUndefined();
   });
 
+  it('lists the cubes when the cursor cannot be read', async () => {
+    const { service, http, cubes } = setup(5);
+    const cursor = firstValueFrom(service.getCursor());
+    const result = firstValueFrom(service.getInscriptions(12, 1));
+    http.expectOne((r) => r.url.endsWith('/cursor.json')).flush('boom', { status: 500, statusText: 'Server Error' });
+    answer(http, cubes, 'ok');
+    await expect(cursor).rejects.toMatchObject({ status: 500 });
+    expect((await result).totalInscriptions).toBe(5);
+  });
+
   it('reports the index as available when it loads', async () => {
     const { service, http, cubes } = setup(5);
     const result = firstValueFrom(service.getInscriptions(12, 1, 'rarity'));

@@ -2,8 +2,8 @@
  * @test-kind unit
  * Real:   InscriptionLookupService with Angular's HttpClient
  * Faked:  the network -> HttpTestingController answering ord's `/inscription/<number>` with a
- *         hand-written `{ id }` body, an empty body or a 404 (no capture); cat21Config ->
- *         test.ord.example
+ *         answer for 12345, its 404 and its 400 (captured 2026-12-24 from ord.ordpool.space), or
+ *         an empty body; cat21Config -> test.ord.example
  * Proves: a lookup by number returns ord's inscription id, and null when ord answers no id
  *         or an error
  */
@@ -18,6 +18,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { InscriptionLookupService } from './inscription-lookup.service';
 
 const TEST_ORD_URL = 'https://test.ord.example';
+
+/** GET https://ord.ordpool.space/inscription/12345 with `Accept: application/json`, 2026-12-24. */
+const INSCRIPTION_12345 = {
+  address: 'bc1p668wpequx7nnxm50exy280z7mpa7spjzuwmffyu8crp66mmlzkxqdef7cy', charms: [], child_count: 0, children: [],
+  content_length: 8, content_type: 'text/plain;charset=utf-8', effective_content_type: 'text/plain;charset=utf-8', fee: 560, height: 775472,
+  id: 'fa220ec48af2fa529d9a1fb0b1cd208253d648bd37f5a94f7b7c582bbe58f4cci0', metaprotocol: null,
+  next: 'cae2d30cbd07748dd94b26cd2d33f7ed92effd0b95c489c86ab19f2c9517f2cdi0', number: 12345, parents: [],
+  previous: '478464b48faf7168f40e782d90d1d7308e398724f89443044c4ec7c98cc548cci0', rune: null, sat: 1925395680241874,
+  satpoint: 'fa220ec48af2fa529d9a1fb0b1cd208253d648bd37f5a94f7b7c582bbe58f4cc:0:0', timestamp: 1675797860, value: 600,
+};
 
 describe('InscriptionLookupService', () => {
   let svc: InscriptionLookupService;
@@ -53,8 +63,8 @@ describe('InscriptionLookupService', () => {
     const promise = firstValueFrom(svc.lookupById('12345'));
     const req = httpMock.expectOne(`${TEST_ORD_URL}/inscription/12345`);
     expect(req.request.method).toBe('GET');
-    req.flush({ id: 'abcdef' + '0'.repeat(58) + 'i0' });
-    await expect(promise).resolves.toBe('abcdef' + '0'.repeat(58) + 'i0');
+    req.flush(INSCRIPTION_12345);
+    await expect(promise).resolves.toBe(INSCRIPTION_12345.id);
   });
 
   it('returns null when ord-proxy returns no id', async () => {
@@ -64,10 +74,18 @@ describe('InscriptionLookupService', () => {
   });
 
   it('returns null on HTTP error', async () => {
-    const promise = firstValueFrom(svc.lookupById('404'));
+    const promise = firstValueFrom(svc.lookupById('999999999'));
     httpMock
-      .expectOne(`${TEST_ORD_URL}/inscription/404`)
-      .flush('not found', { status: 404, statusText: 'Not Found' });
+      .expectOne(`${TEST_ORD_URL}/inscription/999999999`)
+      .flush('inscription 999999999 not found', { status: 404, statusText: 'Not Found' });
+    await expect(promise).resolves.toBeNull();
+  });
+
+  it('returns null for a number too large for ord', async () => {
+    const promise = firstValueFrom(svc.lookupById('99999999999999999999'));
+    httpMock
+      .expectOne(`${TEST_ORD_URL}/inscription/99999999999999999999`)
+      .flush('Invalid URL: number too large to fit in target type', { status: 400, statusText: 'Bad Request' });
     await expect(promise).resolves.toBeNull();
   });
 });

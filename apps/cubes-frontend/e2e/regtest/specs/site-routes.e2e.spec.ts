@@ -4,12 +4,13 @@
  *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend)
  * Faked:  nothing
  * Proves: the start page shows its title, the configurator heading, the six side inputs,
- *         the preview and its controls, the banner and an FAQ link to /faq; /faq and an unknown
+ *         the preview and its controls, the banner and an FAQ link to /faq; what the page makes of
+ *         ord's and the cubes index's answers for what they have and do not have; /faq and an unknown
  *         route render; the detail route drops the banner; any console.error
  *         or uncaught exception on an app page fails it
  */
 import { test, expect, Browser, BrowserContext, Page } from '@playwright/test';
-import { installContextErrorGuard, launchOfflineBrowser } from 'ordpool-sdk/e2e';
+import { installContextErrorGuard, launchOfflineBrowser, regtestServiceUrls } from 'ordpool-sdk/e2e';
 
 import { CUBES_URL, openDetails, RENDERABLE_SIDE_IDS } from '../regtest-helpers';
 
@@ -38,11 +39,11 @@ test.afterAll(async () => {
 });
 
 /** A fresh context with the browser-error guard, and one page in it. */
-async function openPage(): Promise<{ context: BrowserContext; page: Page; assertClean: () => void }> {
+async function openPage(): Promise<{ context: BrowserContext; page: Page; guard: ReturnType<typeof installContextErrorGuard>; assertClean: () => void }> {
   const context = await browser.newContext();
   const guard = installContextErrorGuard(context);
   const page = await context.newPage();
-  return { context, page, assertClean: () => guard.assertClean() };
+  return { context, page, guard, assertClean: () => guard.assertClean() };
 }
 
 function url(route: string): string {
@@ -122,6 +123,89 @@ test('site-routes: the detail route drops the banner the start page shows', asyn
   await page.goto(url(`inscription/${RENDERABLE_SIDE_IDS[0]}`));
   await expect(page.locator('app-details')).toBeAttached();
   await expect(page.locator('app-banner')).toHaveCount(0);
+
+  assertClean();
+  await context.close();
+});
+
+/** Well formed, and no transaction on this chain. */
+const UNKNOWN_CUBE_ID = `${'ab'.repeat(32)}i0`;
+
+/** Collects each answer to the page under `prefix`: its status and its path. */
+function answersTo(page: Page, prefix: string): string[] {
+  const seen: string[] = [];
+  page.on('response', (r) => {
+    const { pathname } = new URL(r.url());
+    if (pathname.startsWith(prefix)) seen.push(`${r.status()} ${pathname}`);
+  });
+  return seen;
+}
+
+test('site-routes: a typed inscription number becomes the id ord gives it, and one ord does not know or cannot read stays as typed', async () => {
+  const { context, page, guard, assertClean } = await openPage();
+  guard.expectBrowserError(/Failed to load resource: the server responded with a status of 404/, 'the lookup of a number no inscription has');
+  guard.expectBrowserError(/Failed to load resource: the server responded with a status of 400/, 'the lookup of a number ord cannot read');
+  const first = await fetch(`${regtestServiceUrls().ordStock}/inscription/0`, { headers: { Accept: 'application/json' } });
+  const { id } = await first.json() as { id: string };
+  expect(id).toMatch(/^[0-9a-f]{64}i\d+$/);
+
+  const lookups = answersTo(page, '/inscription/');
+  await page.goto(CUBES_URL);
+  await openDetails(page, 'configurator-advanced');
+  await page.getByTestId('cube-side-1').fill('#999999999');
+  await page.getByTestId('cube-side-2').fill('99999999999999999999');
+  await page.getByTestId('cube-side-3').fill('#0');
+
+  await expect.poll(() => [...lookups].sort()).toEqual([
+    '200 /inscription/0', '400 /inscription/99999999999999999999', '404 /inscription/999999999',
+  ]);
+  await expect(page.getByTestId('cube-side-3')).toHaveValue(id);
+  await expect(page.getByTestId('cube-side-1')).toHaveValue('#999999999');
+  await expect(page.getByTestId('cube-side-2')).toHaveValue('99999999999999999999');
+
+  assertClean();
+  await context.close();
+});
+
+test('site-routes: the start page names the block the cubes index has read up to', async () => {
+  const { context, page, assertClean } = await openPage();
+  const cursor = await (await fetch(url('regtest-cubes-index/cursor.json'))).json() as { lastScannedBlockHeight: number };
+  expect(cursor.lastScannedBlockHeight).toBeGreaterThan(0);
+  await page.goto(CUBES_URL);
+  await expect(page.locator(`a[href="https://ordpool.space/block/${cursor.lastScannedBlockHeight}"]`)).toHaveText(`#${cursor.lastScannedBlockHeight}`);
+
+  assertClean();
+  await context.close();
+});
+
+test('site-routes: a cube the index does not name says so and offers to retry', async () => {
+  const { context, page, assertClean } = await openPage();
+  await page.goto(url(`inscription/${UNKNOWN_CUBE_ID}`));
+  await expect(page.locator('app-details')).toContainText('Failed to load cube details.');
+  await expect(page.locator('app-details').getByRole('button', { name: 'Retry' })).toBeVisible();
+
+  assertClean();
+  await context.close();
+});
+
+test('site-routes: a cube the index names and ord does not have keeps the dark stage while the page asks again', async () => {
+  const { context, page, guard, assertClean } = await openPage();
+  guard.expectBrowserError(/Failed to load resource: the server responded with a status of 404/, 'the cube content ord does not have');
+  // A row as the index writes it, for an inscription this chain does not have: an index ahead of ord.
+  await page.route('**/regtest-cubes-index/cubes.json', (route) => route.fulfill({ json: [{
+    inscriptionId: UNKNOWN_CUBE_ID, inscriptionNumber: 1, blockHeight: 1, timestamp: 1687527225, contentLength: 557, attributes: [], name: 'Ordinal Cube #0',
+  }] }));
+  const asked = answersTo(page, `/content/${UNKNOWN_CUBE_ID}`);
+  await page.goto(url(`inscription/${UNKNOWN_CUBE_ID}`));
+  await expect(page.locator('app-details h3')).toHaveText('Ordinal Cube #0');
+
+  // The first request and eight more, a second apart (MAX_FETCH_RETRIES in toggle-iframe.directive.ts).
+  await expect.poll(() => asked.length).toBe(9);
+  expect(new Set(asked)).toEqual(new Set([`404 /content/${UNKNOWN_CUBE_ID}`]));
+  // The dark stage: the scheme and the stage colours, and nothing on it.
+  const srcdoc = await page.locator('app-details iframe[apptoggleiframe]').getAttribute('srcdoc');
+  expect(srcdoc).toContain('content="dark"');
+  expect(srcdoc).toContain('<body></body>');
 
   assertClean();
   await context.close();

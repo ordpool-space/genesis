@@ -52,6 +52,13 @@ describe('PriceService', () => {
     expect(await rate).toEqual({ usd: 60_002, time: 1795975204 });
   });
 
+  it('reads the rate and its time from the answer of ordpool.space', async () => {
+    const rate = firstValueFrom(svc.getBtcUsd());
+    // GET https://api.ordpool.space/api/v1/prices, 2026-11-29T18:14:03Z (ordpoolPricesFixture of ordpool-sdk/e2e).
+    httpMock.expectOne(PRICES_URL).flush({ time: 1795975204, USD: 60002, EUR: 54891, GBP: 45877, CAD: 85551, CHF: 50140, AUD: 90000, JPY: 9569030 });
+    expect(await rate).toEqual({ usd: 60_002, time: 1795975204 });
+  });
+
   it('reads a failed request as no rate', async () => {
     const rate = firstValueFrom(svc.getBtcUsd());
     httpMock.expectOne(PRICES_URL).flush('down', { status: 503, statusText: 'Service Unavailable' });
