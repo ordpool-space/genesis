@@ -25,6 +25,7 @@ import {
   makeWatchOnlyTestAccount,
   mineBlocks,
   rpc,
+  rpcRawTransaction,
   waitForElectrsSync,
   waitForOrdStockSync,
   waitForTxConfirmed,
@@ -378,11 +379,14 @@ const txLookup = async (page: Page, txid: string) => (await page.request.get(`${
 const mempool = () => JSON.parse(rpc('getrawmempool')) as string[];
 
 /** A fresh funded account on a page of its own, one click on Mint away from its signing window. */
-async function readyToMint() {
+async function readyToMint(coins = 1) {
   errorGuard.resetPerTest();
   const account = makeWatchOnlyTestAccount({ seed: randomBytes(32) });
-  await fundCommonSats(account.addressAt(0), FUND_AMOUNT_BTC);
-  await waitForUtxoAt(account.addressAt(0), FUND_SATS);
+  // Each coin has a value of its own, so the wait sees every one of them.
+  for (const sats of Array.from({ length: coins }, (_, i) => FUND_SATS + i * 10_000)) {
+    await fundCommonSats(account.addressAt(0), sats / 100_000_000);
+    await waitForUtxoAt(account.addressAt(0), sats);
+  }
 
   const context = await browser.newContext();
   const guard = installContextErrorGuard(context);
@@ -393,6 +397,51 @@ async function readyToMint() {
   await fillCubeSides(page, CUBE_SIDE_IDS);
   await openMintCheckout(page);
   return { account, context, guard, page };
+}
+
+const NOT_CONFIRMED_YET = 'A transaction you sent from this page is not confirmed yet, and your other coins do not cover this one. Wait for the next block, then try again.';
+
+interface SentMint { commitTxId: string; revealTxId: string; spends: string[]; change: string[] }
+
+/** Clicks Mint, signs offline and waits until both transactions are in the mempool. */
+async function signAndSend(page: Page, account: WatchOnlyTestAccount): Promise<SentMint> {
+  await expect(page.getByTestId('mint-btn')).toBeEnabled();
+  await page.getByTestId('mint-btn').click();
+  await page.getByTestId('watch-only-signed-psbt').fill(account.signExportedPsbt(await downloadUnsignedPsbt(page)));
+  await page.getByTestId('watch-only-submit').click();
+  await expectMintSuccess(page);
+  const commitTxId = (await page.getByTestId('mint-commit-txid').textContent())!.trim();
+  const revealTxId = (await page.getByTestId('mint-reveal-txid').getAttribute('aria-label'))!.trim();
+  await expect.poll(mempool).toEqual(expect.arrayContaining([commitTxId, revealTxId]));
+  const commit = rpcRawTransaction(commitTxId);
+  return {
+    commitTxId, revealTxId,
+    spends: commit.vin.map((i) => `${i.txid}:${i.vout}`),
+    change: commit.vout.filter((o) => o.scriptPubKey.address === account.addressAt(0)).map((o) => `${commitTxId}:${o.n}`),
+  };
+}
+
+/** From the success panel to a checkout for the next cube, at the given rate. */
+async function nextCheckout(page: Page, feeRate: string): Promise<void> {
+  // The signing window takes every click until it has faded out.
+  await expect(page.locator('ngb-modal-window')).toHaveCount(0);
+  await page.getByTestId('mint-another').click();
+  await openDetails(page, 'configurator-advanced');
+  await fillCubeSides(page, CUBE_SIDE_IDS);
+  await openMintCheckout(page);
+  await page.getByTestId('cube-fee-rate').fill(feeRate);
+}
+
+/** Every transaction of both mints confirms, and ord has both cubes. */
+async function expectBothCubes(mints: SentMint[]): Promise<void> {
+  await waitForElectrsSync(mineBlocks(1));
+  for (const { commitTxId, revealTxId } of mints) expectTipPaid(await waitForTxConfirmed(commitTxId), await waitForTxConfirmed(revealTxId));
+  await waitForOrdStockSync(Number(rpc('getblockcount').trim()));
+  expect(new Set(mints.map((m) => m.revealTxId)).size).toBe(2);
+  for (const { revealTxId } of mints) {
+    const parsed = parseRegtestCube(new TextDecoder().decode((await getStockOrdContent(`${revealTxId}i0`)).bytes));
+    expect(parsed!.filter((t) => /^Side \d$/.test(t.trait_type)).map((t) => t.value).sort()).toEqual([...CUBE_SIDE_IDS].sort());
+  }
 }
 
 /**
@@ -639,6 +688,72 @@ test('watchonly: a waiting pair kept under the earlier key is found after the up
   await page.reload();
   await expectSentAndConfirmed(page, commitTxId, revealTxId);
   await expect.poll(() => keptMints(page)).toEqual([[['confirmed', commitTxId, revealTxId]], []]);
+  guard.assertClean();
+  await context.close();
+});
+
+test('watchonly: two cubes one after the other, the second at a higher rate → each pays with a coin of its own, and both confirm', async () => {
+  const { account, context, guard, page } = await readyToMint(2);
+  guard.expectBrowserError(/Failed to load resource: the server responded with a status of 404/, 'the lookup of the handed out payment before it is sent');
+  await page.getByTestId('cube-fee-rate').fill('2');
+  const first = await signAndSend(page, account);
+  await nextCheckout(page, '10');
+  const second = await signAndSend(page, account);
+
+  expect(second.spends.filter((coin) => [...first.spends, ...first.change].includes(coin))).toEqual([]);
+  expect(mempool()).toEqual(expect.arrayContaining([first.commitTxId, first.revealTxId, second.commitTxId, second.revealTxId]));
+  await expectBothCubes([first, second]);
+  guard.assertClean();
+  await context.close();
+});
+
+test('watchonly: a second cube from a wallet with one coin → Mint waits for the block, then both cubes are there', async () => {
+  const { account, context, guard, page } = await readyToMint();
+  guard.expectBrowserError(/Failed to load resource: the server responded with a status of 404/, 'the lookup of the handed out payment before it is sent');
+  await page.getByTestId('cube-fee-rate').fill('2');
+  const first = await signAndSend(page, account);
+  await nextCheckout(page, '10');
+  await expect(page.getByTestId('mint-checkout')).toContainText(NOT_CONFIRMED_YET);
+  await expect(page.getByTestId('mint-btn')).toBeDisabled();
+  expect(mempool()).toEqual(expect.arrayContaining([first.commitTxId, first.revealTxId]));
+
+  await waitForElectrsSync(mineBlocks(1));
+  await waitForTxConfirmed(first.revealTxId);
+  // No reload: the page reads the coins again by itself.
+  await expect(page.getByTestId('mint-btn')).toBeEnabled({ timeout: 90_000 });
+  await expect(page.getByTestId('mint-checkout')).not.toContainText(NOT_CONFIRMED_YET);
+  const second = await signAndSend(page, account);
+  expect(second.spends).toEqual(first.change);
+  await expectBothCubes([first, second]);
+  guard.assertClean();
+  await context.close();
+});
+
+test('watchonly: the change of the first cube picked by hand for the second → the second follows the first, and both confirm', async () => {
+  const { account, context, guard, page } = await readyToMint();
+  guard.expectBrowserError(/Failed to load resource: the server responded with a status of 404/, 'the lookup of the handed out payment before it is sent');
+  await page.getByTestId('cube-fee-rate').fill('2');
+  const first = await signAndSend(page, account);
+  expect(first.change).toHaveLength(1);
+  // The page reads its coins for the next cube once, and electrs lets the browser keep
+  // an answer for 10 seconds. So the page itself asks until the change is listed.
+  await expect.poll(() => page.evaluate(async (address) => {
+    const coins = await (await fetch(`/api/address/${address}/utxo`)).json() as { txid: string; vout: number }[];
+    return coins.map((coin) => `${coin.txid}:${coin.vout}`);
+  }, account.addressAt(0)), { timeout: 30_000 }).toEqual(first.change);
+  await nextCheckout(page, '10');
+  await expect(page.getByTestId('mint-checkout')).toContainText(NOT_CONFIRMED_YET);
+  await expect(page.getByTestId('mint-btn')).toBeDisabled();
+  await page.locator(`[data-outpoint="${first.change[0]}"] input[type="radio"]`).check();
+  // No index reads a coin before its block, so the pick has to be confirmed.
+  await expect(page.getByTestId('mint-checkout')).not.toContainText(NOT_CONFIRMED_YET);
+  await expect(page.locator('input[type="checkbox"][data-testid^="mint-consent-input-"]')).toHaveCount(1);
+  await expect(page.getByTestId('mint-btn')).toBeDisabled();
+  await page.getByTestId('mint-consent-input-0').check();
+  const second = await signAndSend(page, account);
+  expect(second.spends).toEqual(first.change);
+  expect(mempool()).toEqual(expect.arrayContaining([first.commitTxId, first.revealTxId]));
+  await expectBothCubes([first, second]);
   guard.assertClean();
   await context.close();
 });

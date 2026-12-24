@@ -1633,6 +1633,27 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
 
       const IF_SENT_YOURSELF = 'If you sent the first transaction from your wallet, keep this page open or come back in this browser';
 
+      it('"Mint another cube" right after a sent mint: its coin is not offered again, even while the coin list still names it', async () => {
+        const { el, unsigned, sign, answerSends } = await mintAsked();
+        answerSends([accepted, () => json({ package_msg: 'success', 'tx-results': {} })]);
+        const tx = Transaction.fromPSBT(base64.decode(unsigned()));
+        tx.sign(dummy.dummyPrivateKey);
+        expect(hex.encode(tx.getInput(0).txid!)).toBe(COIN.txid);
+        sign(base64.encode(tx.toPSBT()));
+        await vi.waitFor(() => { TestBed.tick(); expect(el.querySelector('[data-testid="mint-another"]')).not.toBeNull(); }, { timeout: 10_000, interval: 50 });
+
+        el.querySelector<HTMLButtonElement>('[data-testid="mint-another"]')!.click();
+        const component = rendered!.component;
+        component.mintFormData.update((v) => ({ ...v, ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`inscriptionId${n}`, VALID_SIDE])), feeRate: 20 }));
+        TestBed.tick();
+        component.startCheckout();
+        await vi.waitFor(() => { TestBed.tick(); expect([component.fundingScanning(), component.priceChecking()]).toEqual([false, false]); }, { timeout: 10_000, interval: 50 });
+        expect(component.effectiveFundingUtxo()).toBeNull();
+        expect(el.querySelector(`[data-outpoint="${outpoint(COIN)}"]`)).toBeNull();
+        expect(mintButton(el)!.disabled).toBe(true);
+        expect(el.textContent!.replace(/\s+/g, ' ')).toContain('A transaction you sent from this page is not confirmed yet, and your other coins do not cover this one. Wait for the next block, then try again.');
+      });
+
       it('the browser has no room for the second transaction: nothing is handed out to sign, and Mint takes another click', async () => {
         stubCoin(SEPARATE.payment, builtCoin({}));
         const el = await renderedCheckout(SEPARATE);
