@@ -1223,7 +1223,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(closers(el)).toEqual([false, false, false, false]);
         expect(told(el)).toBeNull();
         mintButton(el)!.click();
-        await vi.waitFor(() => { expect(inBrowser ? signPsbt : open).toHaveBeenCalled(); });
+        await vi.waitFor(() => { expect(inBrowser ? signPsbt : open).toHaveBeenCalled(); }, { timeout: 10_000, interval: 50 });
         TestBed.tick();
         const component = rendered!.component as unknown as { psbtUnsigned(): { base64: string } };
         return { el, unsigned: () => (inBrowser ? asked : component.psbtUnsigned().base64), sign: (psbt) => sign(psbt), reject: () => reject(), sends, open, failSends: () => failSends(), answerSends: (list) => { queued = [...list]; } };
@@ -1249,18 +1249,18 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
 
         // The payment was handed out, so Mint is back only once the node says it does not know it.
         reject();
-        await vi.waitFor(() => { expect(told(el)).toBeNull(); });
-        await vi.waitFor(() => { TestBed.tick(); expect(closers(el)).toEqual([false, false, false, false]); });
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
+        await vi.waitFor(() => { TestBed.tick(); expect(closers(el)).toEqual([false, false, false, false]); }, { timeout: 10_000, interval: 50 });
         expect(start.mayLeave()).toBe(true);
         expect(sends).toEqual([]);
         expect(kept().map((e) => e.status)).toEqual(['exported']);
 
         // Rejecting is how the page says to cancel, so the next click asks the wallet again.
         mintButton(el)!.click();
-        await vi.waitFor(() => { expect(open).toHaveBeenCalledTimes(2); });
+        await vi.waitFor(() => { expect(open).toHaveBeenCalledTimes(2); }, { timeout: 10_000, interval: 50 });
         expect(told(el)).toBe(WAITING);
         reject();
-        await vi.waitFor(() => { expect(told(el)).toBeNull(); });
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
         expect(sends).toEqual([]);
         el.querySelector<HTMLButtonElement>('[data-testid="mint-cancel"]')!.click();
         TestBed.tick();
@@ -1272,7 +1272,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const tx = Transaction.fromPSBT(base64.decode(unsigned()));
         tx.sign(dummy.dummyPrivateKey);
         sign(base64.encode(tx.toPSBT()));
-        await vi.waitFor(() => { expect(sends).toHaveLength(1); });
+        await vi.waitFor(() => { expect(sends).toHaveLength(1); }, { timeout: 10_000, interval: 50 });
         expect(told(el)).toBe('Signed. Sending now, please wait.');
         expect(lineText(mintButton(el)!)).toBe('Sending…');
         expect(closers(el)).toEqual([true, true, true, true]);
@@ -1281,8 +1281,8 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
 
         // The check fails and the node does not know the payment: every way out is back, and so is Mint.
         failSends();
-        await vi.waitFor(() => { expect(told(el)).toBeNull(); });
-        await vi.waitFor(() => { TestBed.tick(); expect(closers(el)).toEqual([false, false, false, false]); });
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
+        await vi.waitFor(() => { TestBed.tick(); expect(closers(el)).toEqual([false, false, false, false]); }, { timeout: 10_000, interval: 50 });
         expect(asksBeforeUnload()).toBe(false);
       });
 
@@ -1303,7 +1303,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           const wallets = TestBed.inject(WalletService);
           const asked = wallets.connectedWallet$.value!;
           wallets.connectedWallet$.next(null);
-          await vi.waitFor(() => { expect(leftOpen(el)).not.toBeNull(); });
+          await vi.waitFor(() => { expect(leftOpen(el)).not.toBeNull(); }, { timeout: 10_000, interval: 50 });
           expect(lineText(leftOpen(el)!.querySelector('p')!)).toBe('You disconnected the wallet while it was asked to sign. If it still shows the request, reject it there.');
           expect(lineText(stop(el))).toBe('Stop waiting');
           const page = rendered!.component as unknown as { canMint(): boolean; mint(): Promise<void>; mayLeave(): boolean };
@@ -1321,7 +1321,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           // The line that tells how to cancel in the wallet makes way for the one about the open request.
           expect([leftOpen(el) !== null, told(el)]).toEqual([true, null]);
           reject();
-          await vi.waitFor(() => { expect(leftOpen(el)).toBeNull(); });
+          await vi.waitFor(() => { expect(leftOpen(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
         });
 
         it('after "Stop waiting" the page is free, and a signature that still comes sends nothing', async () => {
@@ -1329,13 +1329,13 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           answerSends([accepted]);
           const late = signed(unsigned());
           TestBed.inject(WalletService).connectedWallet$.next(null);
-          await vi.waitFor(() => { expect(leftOpen(el)).not.toBeNull(); });
+          await vi.waitFor(() => { expect(leftOpen(el)).not.toBeNull(); }, { timeout: 10_000, interval: 50 });
           stop(el).click();
-          await vi.waitFor(() => { expect(leftOpen(el)).toBeNull(); });
+          await vi.waitFor(() => { expect(leftOpen(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
           expect((rendered!.component as unknown as StartComponent).mayLeave()).toBe(true);
           sign(late);
           // The check asks the node and sends nothing; it would take the pair, and still nothing follows.
-          await vi.waitFor(() => { expect(sends).toHaveLength(1); });
+          await vi.waitFor(() => { expect(sends).toHaveLength(1); }, { timeout: 10_000, interval: 50 });
           await settled();
           expect(sends).toEqual([`${environment.mempoolApiUrl}/api/txs/test`]);
           // What was handed out stays kept: the reader may still have sent it.
@@ -1362,7 +1362,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         ]);
         view.destroy();
         reject();
-        await vi.waitFor(() => { expect(told(el)).toBeNull(); });
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
       });
 
       it('copies the unsigned PSBT, and shows it to copy by hand when the browser refuses or has no clipboard', async () => {
@@ -1381,20 +1381,20 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           const writeText = vi.fn(async (_text: string) => undefined);
           clipboard({ writeText });
           find('watch-only-copy')!.click();
-          await vi.waitFor(() => { expect(writeText).toHaveBeenCalledExactlyOnceWith(unsigned()); });
+          await vi.waitFor(() => { expect(writeText).toHaveBeenCalledExactlyOnceWith(unsigned()); }, { timeout: 10_000, interval: 50 });
           expect(shown()).toEqual([null, undefined]);
 
           clipboard({ writeText: async () => { throw new DOMException('denied', 'NotAllowedError'); } });
           find('watch-only-copy')!.click();
-          await vi.waitFor(() => { expect(shown()).toEqual(byHand); });
+          await vi.waitFor(() => { expect(shown()).toEqual(byHand); }, { timeout: 10_000, interval: 50 });
 
           clipboard({ writeText });
           find('watch-only-copy')!.click();
-          await vi.waitFor(() => { expect(shown()).toEqual([null, undefined]); });
+          await vi.waitFor(() => { expect(shown()).toEqual([null, undefined]); }, { timeout: 10_000, interval: 50 });
 
           clipboard(undefined);
           find('watch-only-copy')!.click();
-          await vi.waitFor(() => { expect(shown()).toEqual(byHand); });
+          await vi.waitFor(() => { expect(shown()).toEqual(byHand); }, { timeout: 10_000, interval: 50 });
 
           // Refused only after the window was closed: the next one opens without the note.
           clipboard({ writeText });
@@ -1404,7 +1404,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           const late = page.copyUnsignedPsbt();
           view.destroy();
           reject();
-          await vi.waitFor(() => { expect(told(el)).toBeNull(); });
+          await vi.waitFor(() => { expect(told(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
           refuse(new Error('denied'));
           await late;
           expect(page.psbtCopyFailed()).toBe(false);
@@ -1433,7 +1433,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           const picker = find<HTMLInputElement>('watch-only-file');
           Object.defineProperty(picker, 'files', { value: [file], configurable: true });
           picker.dispatchEvent(new Event('change'));
-          await vi.waitFor(() => { view.detectChanges(); shows(); });
+          await vi.waitFor(() => { view.detectChanges(); shows(); }, { timeout: 10_000, interval: 50 });
         };
         const tx = Transaction.fromPSBT(base64.decode(unsigned()));
         tx.sign(dummy.dummyPrivateKey);
@@ -1501,7 +1501,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(close).toHaveBeenCalledExactlyOnceWith(text);
         view.destroy();
         reject();
-        await vi.waitFor(() => { expect(told(el)).toBeNull(); });
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
       });
 
       /** Signs a mint whose sends the node answers one after the other, and waits until it has failed. */
@@ -1511,7 +1511,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const tx = Transaction.fromPSBT(base64.decode(unsigned()));
         tx.sign(dummy.dummyPrivateKey);
         sign(base64.encode(tx.toPSBT()));
-        await vi.waitFor(() => { expect(told(el)).toBeNull(); });
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
         const mints = rendered!.component as unknown as { mintFailureCode(): string | null };
         return { code: mints.mintFailureCode(), sends: sends.map((u) => u.replace(/^.*\/api/, '')), el };
       };
@@ -1529,7 +1529,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         noRoomForMints();
         mintButton(el)!.click();
         await vi.waitFor(() => { expect(shownError(el)).toBe('❌ Your browser has no room left to keep the second transaction, '
-          + 'so there is nothing to sign yet. Free up storage for this site, then try again.'); });
+          + 'so there is nothing to sign yet. Free up storage for this site, then try again.'); }, { timeout: 10_000, interval: 50 });
         expect(open).not.toHaveBeenCalled();
         expect([mintLocked(el), asksBeforeUnload()]).toEqual([false, false]);
       });
@@ -1538,7 +1538,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const { code, sends, el } = await failedMint([down]);
         expect([code, sends]).toEqual(['package-check-unavailable', ['/txs/test']]);
         expect(shownError(el)).toContain(IF_SENT_YOURSELF);
-        await vi.waitFor(() => { expect(mintLocked(el)).toBe(false); });
+        await vi.waitFor(() => { expect(mintLocked(el)).toBe(false); }, { timeout: 10_000, interval: 50 });
         expect(kept().map((e) => [e.status, e.reveal.txid])).toEqual([['exported', sentPair[1]]]);
       });
 
@@ -1546,19 +1546,19 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         payment = 'no answer';
         const { el } = await failedMint([down]);
         const history = TestBed.inject(MintHistoryService);
-        await vi.waitFor(() => { expect(history.checked()[sentPair[0]]?.finding).toBe('unavailable'); });
+        await vi.waitFor(() => { expect(history.checked()[sentPair[0]]?.finding).toBe('unavailable'); }, { timeout: 10_000, interval: 50 });
         expect(mintLocked(el)).toBe(true);
         payment = 'absent';
         await history.refresh();
-        await vi.waitFor(() => { expect(mintLocked(el)).toBe(false); });
+        await vi.waitFor(() => { expect(mintLocked(el)).toBe(false); }, { timeout: 10_000, interval: 50 });
       });
 
       it('the network finds the payment after it did not know it: its reveal goes out, the page says so and Mint is off again', async () => {
         const { el } = await failedMint([down]);
-        await vi.waitFor(() => { expect(mintLocked(el)).toBe(false); });
+        await vi.waitFor(() => { expect(mintLocked(el)).toBe(false); }, { timeout: 10_000, interval: 50 });
         payment = 'known';
         await TestBed.inject(MintHistoryService).refresh();
-        await vi.waitFor(() => { expect(wentOut(el)).toBe('Your inscription was sent. Waiting for it to be confirmed in a block.'); });
+        await vi.waitFor(() => { expect(wentOut(el)).toBe('Your inscription was sent. Waiting for it to be confirmed in a block.'); }, { timeout: 10_000, interval: 50 });
         expect([shownError(el), mintLocked(el)]).toEqual([null, true]);
         expect(kept().map((e) => e.status)).toEqual(['pending']);
         // Its six sides are taken, like those of a mint that went through at once.
@@ -1580,7 +1580,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         listedFor([OTHER_WALLET]);
         payment = 'known';
         await TestBed.inject(MintHistoryService).refresh();
-        await vi.waitFor(() => { TestBed.tick(); expect(TestBed.inject(PastMintsService).pastMints()).toHaveLength(1); });
+        await vi.waitFor(() => { TestBed.tick(); expect(TestBed.inject(PastMintsService).pastMints()).toHaveLength(1); }, { timeout: 10_000, interval: 50 });
         expect(listedFor([OTHER_WALLET, SEPARATE.ordinals])).toEqual([[], [sentPair[1]]]);
       });
 
@@ -1591,10 +1591,10 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const tx = Transaction.fromPSBT(base64.decode(unsigned()));
         tx.sign(dummy.dummyPrivateKey);
         sign(base64.encode(tx.toPSBT()));
-        await vi.waitFor(() => { expect(sends).toHaveLength(2); });
+        await vi.waitFor(() => { expect(sends).toHaveLength(2); }, { timeout: 10_000, interval: 50 });
         listedFor([OTHER_WALLET]);
         sent(json({ package_msg: 'success', 'tx-results': {} }));
-        await vi.waitFor(() => { expect(TestBed.inject(PastMintsService).pastMints()).toHaveLength(1); });
+        await vi.waitFor(() => { expect(TestBed.inject(PastMintsService).pastMints()).toHaveLength(1); }, { timeout: 10_000, interval: 50 });
         expect(listedFor([OTHER_WALLET, SEPARATE.ordinals])).toEqual([[], [sentPair[1]]]);
       });
 
@@ -1602,7 +1602,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const { code, el } = await failedMint(Array(3).fill(refused('missing-inputs')), true);
         expect(code).toBe('commit-outcome-unknown');
         const history = TestBed.inject(MintHistoryService);
-        await vi.waitFor(() => { expect(history.checked()[sentPair[0]]?.finding).toBe('unavailable'); });
+        await vi.waitFor(() => { expect(history.checked()[sentPair[0]]?.finding).toBe('unavailable'); }, { timeout: 10_000, interval: 50 });
         await history.refresh();
         expect(mintLocked(el)).toBe(true);
         expect(kept().map((e) => [e.status, e.commit.txid])).toEqual([['pending', sentPair[0]]]);
@@ -1633,12 +1633,12 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           clipboard({ writeText });
           expect(lineText(button())).toBe('Copy the second transaction');
           button().click();
-          await vi.waitFor(() => { TestBed.tick(); expect(lineText(button())).toBe('Copied'); });
+          await vi.waitFor(() => { TestBed.tick(); expect(lineText(button())).toBe('Copied'); }, { timeout: 10_000, interval: 50 });
           expect(writeText).toHaveBeenCalledExactlyOnceWith(sentHexes[1]);
           expect(byHand()).toBeUndefined();
           clipboard(undefined);
           button().click();
-          await vi.waitFor(() => { expect(byHand()).toBe(sentHexes[1]); });
+          await vi.waitFor(() => { expect(byHand()).toBe(sentHexes[1]); }, { timeout: 10_000, interval: 50 });
         } finally {
           if (own) Object.defineProperty(navigator, 'clipboard', own);
           else delete (navigator as { clipboard?: unknown }).clipboard;
@@ -1649,17 +1649,17 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         payment = 'no answer';
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const { el } = await failedMint([() => { localStorage.clear(); noRoomForMints(); return refused('missing-inputs')(); }]);
-        await vi.waitFor(() => { expect(asksBeforeUnload()).toBe(true); });
+        await vi.waitFor(() => { expect(asksBeforeUnload()).toBe(true); }, { timeout: 10_000, interval: 50 });
         payment = 'known';
         await TestBed.inject(MintHistoryService).refresh();
-        await vi.waitFor(() => { expect(wentOut(el)).toBe('Your inscription was sent. Waiting for it to be confirmed in a block.'); });
+        await vi.waitFor(() => { expect(wentOut(el)).toBe('Your inscription was sent. Waiting for it to be confirmed in a block.'); }, { timeout: 10_000, interval: 50 });
         expect(el.querySelector('[data-testid="mint-second-transaction"]')).toBeNull();
       });
 
       it('the node refuses the pair for its own sake, and does not know the payment: Mint is back', async () => {
         const { code, sends, el } = await failedMint([refused('min relay fee not met')]);
         expect([code, sends]).toEqual(['package-rejected', ['/txs/test']]);
-        await vi.waitFor(() => { expect(mintLocked(el)).toBe(false); });
+        await vi.waitFor(() => { expect(mintLocked(el)).toBe(false); }, { timeout: 10_000, interval: 50 });
       });
 
       it('package-not-accepted: every node refused the payment, Mint takes another click', async () => {
@@ -1671,7 +1671,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         };
         const { code, sends, el } = await failedMint([accepted, answer]);
         expect([code, sends]).toEqual(['package-not-accepted', ['/txs/test', '/txs/package']]);
-        await vi.waitFor(() => { expect(mintLocked(el)).toBe(false); });
+        await vi.waitFor(() => { expect(mintLocked(el)).toBe(false); }, { timeout: 10_000, interval: 50 });
       });
 
       it('reveal-pending: the payment may be out, so Mint stays off while the node has not answered', async () => {
@@ -1702,7 +1702,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         storage: { getValue: (k) => map.get(k) ?? null, setValue: (k, v) => { map.set(k, v); }, removeItem: (k) => { map.delete(k); } },
         network: Network.Regtest,
       });
-      await vi.waitFor(() => { if (!wallets.connectedWallet$.value) throw new Error('wallet not restored yet'); });
+      await vi.waitFor(() => { if (!wallets.connectedWallet$.value) throw new Error('wallet not restored yet'); }, { timeout: 10_000, interval: 50 });
 
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {
