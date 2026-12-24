@@ -1715,6 +1715,72 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         }
       });
 
+      describe('the wallet leaves after a mint whose payment may be out', () => {
+        const copies = (el: HTMLElement) => { TestBed.tick(); return [...el.querySelectorAll<HTMLButtonElement>('[data-testid="mint-second-transaction-copy"]')]; };
+        const byHand = (el: HTMLElement) => { TestBed.tick(); return [...el.querySelectorAll<HTMLTextAreaElement>('[data-testid="mint-second-transaction-text"]')].map((t) => t.value); };
+        const settled = () => new Promise((resolve) => { setTimeout(resolve, 50); });
+        const switchTo = async (wallet: WalletService['connectedWallet$']['value']) => {
+          TestBed.inject(WalletService).connectedWallet$.next(wallet);
+          TestBed.tick();
+          await settled();
+          TestBed.tick();
+        };
+        const own = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+        const clipboard = (value: unknown) => Object.defineProperty(navigator, 'clipboard', { value, configurable: true });
+        afterEach(() => {
+          if (own) Object.defineProperty(navigator, 'clipboard', own);
+          else delete (navigator as { clipboard?: unknown }).clipboard;
+        });
+        /** A mint with an unknown outcome whose pair the browser could not keep: only this page has it. */
+        const onlyHere = async () => {
+          payment = 'no answer';
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+          const { code, el } = await failedMint([() => { localStorage.clear(); noRoomForMints(); return refused('missing-inputs')(); }]);
+          expect(code).toBe('commit-outcome-unknown');
+          await vi.waitFor(() => { expect(asksBeforeUnload()).toBe(true); }, { timeout: 10_000, interval: 50 });
+          return { el, before: TestBed.inject(WalletService).connectedWallet$.value!, reveal: sentHexes[1] };
+        };
+
+        it('without a wallet the second transaction can still be copied, once, and by hand if the clipboard refuses', async () => {
+          const { el, reveal } = await onlyHere();
+          const sentence = shownError(el);
+          expect(sentence).toContain('do not close this page before you have copied the second one');
+          await switchTo(null);
+          expect(mintButton(el)).toBeNull();
+          expect([shownError(el), copies(el).length, asksBeforeUnload()]).toEqual([sentence, 1, true]);
+          const writeText = vi.fn(async (_text: string) => undefined);
+          clipboard({ writeText });
+          copies(el)[0].click();
+          await vi.waitFor(() => { expect(copies(el).map((b) => lineText(b))).toEqual(['Copied']); }, { timeout: 10_000, interval: 50 });
+          expect(writeText).toHaveBeenCalledExactlyOnceWith(reveal);
+          expect(byHand(el)).toEqual([]);
+          clipboard(undefined);
+          copies(el)[0].click();
+          await vi.waitFor(() => { expect(byHand(el)).toEqual([reveal]); }, { timeout: 10_000, interval: 50 });
+        });
+
+        it('the sentence that the inscription was sent stands without a wallet too', async () => {
+          const { el } = await failedMint([down]);
+          payment = 'known';
+          await TestBed.inject(MintHistoryService).refresh();
+          const SENT = 'Your inscription was sent. Waiting for it to be confirmed in a block.';
+          await vi.waitFor(() => { expect(wentOut(el)).toBe(SENT); }, { timeout: 10_000, interval: 50 });
+          await switchTo(null);
+          expect(mintButton(el)).toBeNull();
+          expect([wentOut(el), el.querySelectorAll('[data-testid="mint-went-out"]').length, shownError(el)]).toEqual([SENT, 1, null]);
+        });
+
+        it.each([['another account', true], ['the same account again', false]])('%s connects: the second transaction can still be copied', async (_, other) => {
+          const { el, before: first, reveal } = await onlyHere();
+          await switchTo(null);
+          await switchTo(other ? { ...first, ordinalsAddress: ONE_ADDRESS.payment, paymentAddress: ONE_ADDRESS.payment } : first);
+          expect([copies(el).length, asksBeforeUnload()]).toEqual([1, true]);
+          clipboard(undefined);
+          copies(el)[0].click();
+          await vi.waitFor(() => { expect(byHand(el)).toEqual([reveal]); }, { timeout: 10_000, interval: 50 });
+        });
+      });
+
       it('nothing of the pair is stored any more: this page keeps it, asks before it goes, and sends it once the payment shows', async () => {
         payment = 'no answer';
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
