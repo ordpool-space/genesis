@@ -169,7 +169,7 @@ Ref: verified in the browser, sort/page/Back/Back keep y=1556; opening a cube la
 ## RULE: keep `deployUrl: "/"`
 
 - Set in `angular.json`. It makes every resource URL in `index.html` root-absolute (`/main-XXXX.js`, `/chunk-XXXX.js`).
-- Angular emits the hint relative (`<link rel="modulepreload" href="chunk-XXXX.js">`) and Cloudflare Pages turns it into a header (`link: <chunk-XXXX.js>; rel="modulepreload"`). A relative `Link` target resolves against the REQUEST URL, not `<base href="/">`, so on a nested route (`/inscription/<id>`) the browser preloads `/inscription/chunk-XXXX.js`, the SPA fallback answers with index.html, and every deep link logs "Failed to load module script … MIME type of text/html".
+- Angular emits the hint relative (`<link rel="modulepreload" href="chunk-XXXX.js">`) and Cloudflare Pages turns it into a header (`link: <chunk-XXXX.js>; rel="modulepreload"`). A relative `Link` target resolves against the REQUEST URL, not `<base href="/">`, so on a nested route (`/inscription/<id>`) the browser preloads `/inscription/chunk-XXXX.js`, the page rule `/inscription/:inscriptionId` in `src/_redirects` answers with index.html, and every deep link logs "Failed to load module script … MIME type of text/html".
 - Only the hint misfires; the chunk still loads via `main.js`. `/faq` never showed it because a relative name under a top-level route resolves to the root.
 - A plain static server sends no such header, so this does not reproduce locally. Verify on production. `index.preloadInitial: false` would drop the hint altogether and is not the fix.
 
