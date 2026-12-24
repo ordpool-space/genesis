@@ -118,6 +118,23 @@ export async function connectDialogViolations(dialog: Locator): Promise<string[]
   }, TOLERANCE_PX);
 }
 
+/** Each text on a coin card that runs past the card's right edge, with how far. */
+export async function coinCardOverflows(list: Locator): Promise<string[]> {
+  return list.evaluate((el) => {
+    const out: string[] = [];
+    const range = document.createRange();
+    for (const card of el.querySelectorAll('.coin-card')) {
+      const edge = card.getBoundingClientRect().right;
+      for (const part of card.querySelectorAll('[data-role]')) {
+        range.selectNodeContents(part);
+        const over = Math.max(...[...range.getClientRects()].map((r) => r.right)) - edge;
+        if (over > 0) out.push(`${part.getAttribute('data-role')} "${part.textContent?.trim()}" runs ${over.toFixed(1)} px past its card`);
+      }
+    }
+    return out;
+  });
+}
+
 /**
  * A number never breaks from its unit or its word (HQ FORM-CONCEPT.md,
  * "Numbers never break"): "21 000 sats", "5 sat/vB", "block 6", "Fee 954 sats"

@@ -425,10 +425,12 @@ app-short-id:has(+ .form-link) .short-id {
   cursor: default;
 }
 
+// The badge goes under the amount where the two do not fit on one line.
 .coin-card-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--form-gap-sm);
+  column-gap: var(--form-gap-sm);
 }
 
 .coin-card-meta {

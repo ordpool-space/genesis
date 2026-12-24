@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 import { AssetLine } from './asset-line';
 import type { CoinCardView, UtxoScanBucket } from 'ordpool-sdk';
 
@@ -27,7 +27,7 @@ import type { CoinCardView, UtxoScanBucket } from 'ordpool-sdk';
              (change)="pick.emit()" />
       <span class="coin-card-body">
         <span class="coin-card-head">
-          <span data-role="amount" [attr.data-testid]="'mint-row-value-' + index()">{{ view().amountLabel }}</span>
+          <span data-role="amount" [attr.data-testid]="'mint-row-value-' + index()">{{ amount().sats }}@if (amount().value; as value) {<wbr>{{ value }}}</span>
           @if (view().badge; as badge) {
             <span class="form-small form-muted" data-role="badge" [attr.data-testid]="'mint-row-badge-' + index()">{{ badge }}</span>
           }
@@ -68,6 +68,15 @@ export class CoinCard {
   readonly index = input.required<number>();
   /** The coin's scan bucket: the content line takes the attention colour only for assets. */
   readonly bucket = input.required<UtxoScanBucket>();
+  /**
+   * The SDK's amount, split before the bracket with its value: the two stand on
+   * one line where they fit, and a narrow card breaks there and nowhere else.
+   */
+  protected readonly amount = computed(() => {
+    const label = this.view().amountLabel;
+    const bracket = label.indexOf('(');
+    return bracket < 0 ? { sats: label, value: null } : { sats: label.slice(0, bracket), value: label.slice(bracket) };
+  });
   readonly pick = output<void>();
   readonly scan = output<void>();
 }

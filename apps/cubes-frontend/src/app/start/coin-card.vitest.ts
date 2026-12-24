@@ -238,6 +238,19 @@ describe('CoinCard renders coinCardView verbatim', () => {
     expect(shown(null)).toEqual(['21 000 sats', '21 000 sats', 'Fee 1 200 sats, including 246 sats of change too small to send back']);
   });
 
+  it('the amount can break before its value and nowhere else, the text staying the SDK\'s', () => {
+    const amount = (fiat: FiatRate | null) => {
+      TestBed.resetTestingModule();
+      const { view, bucket } = cards(fiat)[0];
+      const el = (render(view, bucket).nativeElement as HTMLElement).querySelector('[data-role="amount"]')!;
+      expect(el.textContent).toBe(view.amountLabel);
+      const breaks = [...el.querySelectorAll('wbr')].map((w) => w.nextSibling?.textContent);
+      return { breaks, spaces: el.textContent?.includes(' ') };
+    };
+    expect(amount(USD)).toEqual({ breaks: ['($13.65)'], spaces: false });
+    expect(amount(null)).toEqual({ breaks: [], spaces: false });
+  });
+
   it('a counted line opens the SDK\'s full list, each asset linked, and never picks the coin', () => {
     const { view, bucket } = views[views.length - 1];
     const [line] = view.contentLines;
