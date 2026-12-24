@@ -61,6 +61,10 @@ import { InscriptionLookupService } from '../services/inscription-lookup.service
 import { PastMintsService } from '../services/past-mints.service';
 import { PriceService } from '../services/price.service';
 import { bitcoinNetwork } from '../shared/sdk-tokens';
+import { escapeCubeTitle } from '../services/cube-html';
+import { fetchCubeSrcdoc } from '../shared/utils/cube-srcdoc';
+import { MAX_CUBE_BYTES } from '../../shared/ordinals/cube-size';
+import { parseCube } from '../../shared/ordinals/parse-cube';
 import { StartComponent } from './start.component';
 
 /** These specs never reach a broadcast; any send is a test bug. */
@@ -270,6 +274,60 @@ describe('StartComponent: watch-only mint wiring', () => {
     expect(component['blackFacesLabel']()).toBe('Side 2 does not render as an image');
     expect(component['canOpenCheckout']()).toBe(false);
     expect(component['canMint']()).toBe(false);
+  });
+
+  describe('the largest cube', () => {
+    type FormDriver = { mintFormData: { update(f: (v: Record<string, unknown>) => Record<string, unknown>): void }; cubeHtml(): string };
+    const setTitle = (title: string) => {
+      (component as unknown as FormDriver).mintFormData.update((v) => ({ ...v, title }));
+      TestBed.tick();
+      setSnap({ state: 'ready', selectedUtxo: null });
+    };
+    const bytesOf = (html: string) => new TextEncoder().encode(html).byteLength;
+    /** `&` takes five bytes in the finished cube, the emoji four in UTF-8 and two in `length`. */
+    const start = 'A & B 🧊 <"Würfel"> ';
+    /** A title that makes the finished cube exactly `size` bytes. */
+    const titleFor = (size: number) => {
+      setTitle(start);
+      return start + 'x'.repeat(size - bytesOf((component as unknown as FormDriver).cubeHtml()));
+    };
+
+    it('is offered for signing, and the gallery shows exactly these bytes', async () => {
+      const title = titleFor(MAX_CUBE_BYTES);
+      setTitle(title);
+      const mintSpy = vi.spyOn(orch(), 'mint').mockResolvedValue({ commitTxId: 'c', revealTxId: 'r' });
+      const contentSpy = vi.mocked(orch().setContent);
+      await formSynced();
+      expect(component['titleTooLong']()).toBe(false);
+      expect(component['canOpenCheckout']()).toBe(true);
+
+      await component.mint();
+
+      expect(mintSpy).toHaveBeenCalledTimes(1);
+      const { body } = (contentSpy.mock.lastCall![0] as { source: { body: Uint8Array<ArrayBuffer> } }).source;
+      expect(body.byteLength).toBe(MAX_CUBE_BYTES);
+      expect(parseCube(new TextDecoder().decode(body))).toContainEqual({ trait_type: 'Title', value: title });
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(body)));
+      try {
+        expect(await fetchCubeSrcdoc('id-largest', 'https://ordinals.com/preview/')).toContain(escapeCubeTitle(title));
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('one byte more is not offered for signing', async () => {
+      setTitle(titleFor(MAX_CUBE_BYTES + 1));
+      const mintSpy = vi.spyOn(orch(), 'mint').mockResolvedValue({ commitTxId: 'c', revealTxId: 'r' });
+      await formSynced();
+      expect(bytesOf((component as unknown as FormDriver).cubeHtml())).toBe(MAX_CUBE_BYTES + 1);
+      expect(component['titleTooLong']()).toBe(true);
+      expect(component['canOpenCheckout']()).toBe(false);
+      expect(component['canMint']()).toBe(false);
+
+      await component.mint();
+
+      expect(mintSpy).toHaveBeenCalledTimes(0);
+    });
   });
 
   it('threads the psbtPrompt callback into InscribeMintOrchestrator.mint()', async () => {

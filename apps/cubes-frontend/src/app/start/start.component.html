@@ -101,6 +101,12 @@
           </div>
         }
 
+        <!-- A cube above MAX_CUBE_BYTES is not offered for signing, because the
+             gallery would not show it. -->
+        @if (titleTooLong()) {
+          <div class="alert alert-warning small mb-0" role="alert" data-testid="mint-title-too-long">{{ titleTooLongText }}</div>
+        }
+
         <!-- The probe decides whether every side decodes as an image, and the
              Mint button stays off until it answers. Saying so is the whole
              point: without this the button is disabled, every other branch
@@ -113,7 +119,7 @@
           </p>
         }
 
-        @if (!canOpenCheckout() && !suggestionResource.isLoading() && !sideImageResource.isLoading() && !blackFacesLabel()) {
+        @if (!canOpenCheckout() && !suggestionResource.isLoading() && !sideImageResource.isLoading() && !blackFacesLabel() && !titleTooLong()) {
           @if (suggestionResource.error()) {
             <div class="alert alert-warning small text-center mb-0" role="alert" data-testid="suggestion-error">
               Couldn't load a suggestion.
@@ -561,10 +567,12 @@
       }
 
       <!-- The button, and directly above it the reason a mint is refused
-           before any coin is offered: the reveal would be over the relay
-           limit, in the SDK's words. -->
+           before any coin is offered: the title is too long for a cube, or the
+           reveal would be over the relay limit, in the SDK's words. -->
       <div class="form-section" data-testid="mint-actions">
-        @if (revealVerdict()?.tooHeavy && mintUserMessage(); as reason) {
+        @if (titleTooLong()) {
+          <p class="form-small text-danger" data-testid="mint-checkout-title-too-long">{{ titleTooLongText }}</p>
+        } @else if (revealVerdict()?.tooHeavy && mintUserMessage(); as reason) {
           <p class="form-small text-danger" data-testid="mint-reveal-too-heavy">{{ reason }}</p>
         }
         <button type="button"

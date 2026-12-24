@@ -2,8 +2,8 @@
  * @test-kind unit
  * Real:   cube-srcdoc (wrapping, stage colours, ord root, srcdoc cache) and getCubeHtml /
  *         parseCube for the cube bodies
- * Faked:  global fetch -> vi.fn returning a minimal Response (`ok`, `status`, `text()`) with a
- *         getCubeHtml body or an error status
+ * Faked:  global fetch -> vi.fn returning a real Response with a getCubeHtml body, an endless
+ *         stream or an error status
  * Proves: the preview srcdoc carries the dark colour-scheme meta, the ord root base and the
  *         cube's own stage colours, is never a mintable cube, and fetchCubeSrcdoc fetches the
  *         sibling /content/<id> once per source and retries after a failure
@@ -14,6 +14,7 @@ import {
   DARK_PLACEHOLDER_SRCDOC, STAGE_DEFAULTS, fetchCubeSrcdoc, ordRootOf, stageColorsOf, stageCss, wrapCubeForSrcdoc,
 } from './cube-srcdoc';
 import { getCubeHtml } from '../../services/cube-html';
+import { MAX_CUBE_BYTES } from '../../../shared/ordinals/cube-size';
 import { parseCube } from '../../../shared/ordinals/parse-cube';
 
 const META = '<meta name="color-scheme" content="dark">';
@@ -121,8 +122,8 @@ describe('ordRootOf', () => {
 
 describe('fetchCubeSrcdoc', () => {
   const fetchMock = vi.fn();
-  const ok = (body: string) => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(body) } as Response);
-  const fail = (status: number) => Promise.resolve({ ok: false, status, text: () => Promise.resolve('') } as Response);
+  const ok = (body: string) => Promise.resolve(new Response(body));
+  const fail = (status: number) => Promise.resolve(new Response('', { status }));
 
   beforeEach(() => {
     fetchMock.mockReset();
@@ -153,6 +154,35 @@ describe('fetchCubeSrcdoc', () => {
     const out = await fetchCubeSrcdoc('id-retry-1', 'https://ordinals.com/preview/');
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(out).toContain(META);
+  });
+
+  it('shows a body up to the limit and keeps characters that arrive in two pieces', async () => {
+    const bytes = new TextEncoder().encode(getCubeHtml({ inscriptionIds: sides, title: 'Würfel', ...blank }).padEnd(MAX_CUBE_BYTES - 1, ' '));
+    expect(bytes.byteLength).toBe(MAX_CUBE_BYTES);
+    const middleOfUmlaut = bytes.indexOf(0xc3) + 1;
+    fetchMock.mockReturnValueOnce(Promise.resolve(new Response(new ReadableStream({
+      start(c) { c.enqueue(bytes.slice(0, middleOfUmlaut)); c.enqueue(bytes.slice(middleOfUmlaut)); c.close(); },
+    }))));
+    expect(await fetchCubeSrcdoc('id-limit-1', 'https://ordinals.com/preview/')).toContain('<title>Würfel</title>');
+  });
+
+  it.each([
+    ['ends', () => Promise.resolve()],
+    ['fails', () => Promise.reject(new Error('the stream broke'))],
+    ['hangs', () => new Promise<void>(() => undefined)],
+  ])('stops reading a body larger than a cube, shows the empty stage and does not ask again: the cancel %s', async (how, answer) => {
+    const cancelled = vi.fn(answer);
+    const id = `id-large-${how}`;
+    let sent = 0;
+    fetchMock.mockReturnValueOnce(Promise.resolve(new Response(new ReadableStream({
+      pull(c) { sent += 1024; c.enqueue(new Uint8Array(1024).fill(97)); },
+      cancel: cancelled,
+    }))));
+    expect(await fetchCubeSrcdoc(id, 'https://ordinals.com/preview/')).toBe(DARK_PLACEHOLDER_SRCDOC);
+    expect(cancelled).toHaveBeenCalledTimes(1);
+    expect(sent).toBeLessThanOrEqual(MAX_CUBE_BYTES + 2 * 1024);
+    await fetchCubeSrcdoc(id, 'https://ordinals.com/preview/');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('keys the cache by source, so the same id from another ord is a separate fetch', async () => {

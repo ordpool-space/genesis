@@ -113,6 +113,7 @@ import { Transaction } from '@scure/btc-signer';
 import { environment } from '../../environments/environment';
 import { bitcoinNetwork, cat21Config } from '../shared/sdk-tokens';
 import { CubePreviewComponent } from '../layout/cube-preview/cube-preview.component';
+import { MAX_CUBE_BYTES } from '../../shared/ordinals/cube-size';
 import { CubePreviewTitleComponent } from '../layout/cube-preview/cube-preview-title.component';
 import { InscriptionListItemComponent } from '../layout/inscription-list-item/inscription-list-item.component';
 import { ToggleIframeDirective } from '../layout/toggle-iframe.directive';
@@ -1190,6 +1191,34 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       id.click();
       TestBed.tick();
       expect(lineText(notice)).toContain(`UTXO ${'b'.repeat(64)}:1 is no longer`);
+    });
+
+    it('a title too long for a cube: both buttons off, each with the sentence above it, and a shorter title brings Mint back', async () => {
+      stubCoin(ONE_ADDRESS.payment, builtCoin({}));
+      const el = await renderedCheckout(ONE_ADDRESS);
+      const sentences = () => ['mint-title-too-long', 'mint-checkout-title-too-long'].map((id) => el.querySelector(`[data-testid="${id}"]`));
+      const setTitle = (title: string) => { rendered!.component.mintFormData.update((v) => ({ ...v, title })); };
+      const settled = (disabled: boolean) => vi.waitFor(() => { TestBed.tick(); expect(mintButton(el)?.disabled).toBe(disabled); }, { timeout: 10_000, interval: 50 });
+      await settled(false);
+      expect(sentences()).toEqual([null, null]);
+
+      setTitle('&'.repeat(MAX_CUBE_BYTES / 5));
+      await settled(true);
+      const [inForm, inCheckout] = sentences();
+      expect([inForm!, inCheckout!].map(lineText)).toEqual(Array(2).fill('This title is too long for a cube. Please shorten it.'));
+      const cta = el.querySelector<HTMLButtonElement>('[data-testid="mint-cta"]')!;
+      expect(before(inForm!, cta)).toBe(true);
+      expect(before(inCheckout!, mintButton(el)!)).toBe(true);
+      el.querySelector<HTMLButtonElement>('[data-testid="mint-cancel"]')!.click();
+      TestBed.tick();
+      expect(cta.disabled).toBe(true);
+      // One reason, not two: the lines about a suggestion stay away while the title is the reason.
+      expect(el.querySelector('[data-testid="suggestion-error"]')).toBeNull();
+      expect(lineText(el)).not.toContain('Loading a suggestion');
+
+      setTitle('My cube');
+      await vi.waitFor(() => { TestBed.tick(); expect(cta.disabled).toBe(false); }, { timeout: 10_000, interval: 50 });
+      expect(sentences()).toEqual([null, null]);
     });
 
     describe('while a mint runs, nothing on the page pretends to cancel it', () => {

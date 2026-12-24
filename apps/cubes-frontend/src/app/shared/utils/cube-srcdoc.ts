@@ -1,3 +1,5 @@
+import { MAX_CUBE_BYTES } from '../../../shared/ordinals/cube-size';
+
 /* eslint-disable no-useless-escape -- `<\/script>` keeps the shim safe to
    inline: a literal </script> would close an embedding script block. The
    escape is for the HTML context, which the rule cannot see. */
@@ -153,10 +155,31 @@ export function ordRootOf(previewBase: string): string {
 const CACHE_MAX = 200;
 const cache = new Map<string, Promise<string>>();
 
+/** The body as text, its size counted while reading; null above `MAX_CUBE_BYTES`, and the rest is not read. */
+async function readCubeBody(res: Response): Promise<string | null> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > MAX_CUBE_BYTES) {
+      // The answer stands whatever becomes of the stream, so a cancel that fails or hangs cannot change it.
+      reader.cancel().catch(() => undefined);
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 /**
  * Fetch a cube's on-chain HTML from the ord behind `previewBase` (its sibling
  * `/content/<id>`) and return it wrapped for srcdoc. Cached per source+id.
- * A failed fetch is evicted so a retry can succeed.
+ * A failed fetch is evicted so a retry can succeed. A body too large for a cube
+ * is an answer, not a failure: it shows the empty stage and is not asked again.
  */
 export function fetchCubeSrcdoc(inscriptionId: string, previewBase: string): Promise<string> {
   const root = ordRootOf(previewBase);
@@ -170,9 +193,9 @@ export function fetchCubeSrcdoc(inscriptionId: string, previewBase: string): Pro
   const promise = fetch(key, { headers: { Accept: 'text/html,*/*' } })
     .then((res) => {
       if (!res.ok) throw new Error(`${key} → HTTP ${res.status}`);
-      return res.text();
+      return readCubeBody(res);
     })
-    .then((body) => wrapCubeForSrcdoc(body, root));
+    .then((body) => (body === null ? DARK_PLACEHOLDER_SRCDOC : wrapCubeForSrcdoc(body, root)));
   cache.set(key, promise);
   promise.catch(() => cache.delete(key));
   if (cache.size > CACHE_MAX) {

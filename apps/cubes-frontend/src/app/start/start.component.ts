@@ -92,6 +92,7 @@ import { liveBtcUsd } from './live-btc-usd';
 import { ledgerRemainder } from './ledger-remainder';
 import { MintError } from './mint-error';
 import { RuneEtchingService } from './rune-etching.service';
+import { MAX_CUBE_BYTES } from '../../shared/ordinals/cube-size';
 import { allSidesRender, blackFaces } from './side-image-check';
 import { SideImageProbeService } from './side-image-probe.service';
 import { blackFacesLabel } from '../services/cubes-data/rarity-labels';
@@ -906,6 +907,7 @@ export class StartComponent {
     this.mintForm().valid() &&
     this.feeRateError() === null &&
     this.sidesRender() &&
+    !this.titleTooLong() &&
     !this.priceChecking() &&
     this.effectiveFundingUtxo() !== null,
   );
@@ -914,7 +916,7 @@ export class StartComponent {
   // ---------- Checkout state ----------
 
   protected readonly checkoutOpen = signal(false);
-  protected readonly canOpenCheckout = computed(() => this.mintForm().valid() && this.sidesRender());
+  protected readonly canOpenCheckout = computed(() => this.mintForm().valid() && this.sidesRender() && !this.titleTooLong());
 
   /**
    * Populated when mint() bails on either the Warning-HTML sentinel
@@ -1136,6 +1138,10 @@ export class StartComponent {
 
   /** The exact bytes inscribed for the current cube. */
   private readonly cubeBody = computed<Uint8Array>(() => new TextEncoder().encode(this.cubeHtml()));
+
+  /** The finished cube is larger than the gallery shows. Only the title has no fixed length, so it is the title. */
+  protected readonly titleTooLong = computed(() => this.cubeBody().byteLength > MAX_CUBE_BYTES);
+  protected readonly titleTooLongText = 'This title is too long for a cube. Please shorten it.';
 
   /** The SDK's "Connect a wallet", the mint button's label before a wallet is
    *  connected, so it reads the same as the dialog it opens on every site. */
