@@ -55,6 +55,10 @@ prefix `ordpool-e2e` (slot 0) or `ordpool-e2e-s<N>`. Nothing here names a port:
   every `npm run start:regtest`; `environment.regtest.ts` builds its URLs from it
   and `src/proxy.conf.regtest.mjs` its proxy targets.
 
+Without `E2E_SLOT` nothing here falls back to slot 0, whose stack can belong to
+another run: the regtest start and both chain scripts stop and say so, and the
+generated file names no port.
+
 ## Offline browsers and the net log
 
 Every wallet browser starts through `launchWalletContext` (ordpool-sdk/e2e),
@@ -133,7 +137,7 @@ under CI on a mismatch.
 npm run e2e:regtest:run -- --grep watchonly   # slot, stack, specs, teardown in one command
 npm run e2e:slots -- list                     # who holds which slot
 npm run e2e:regtest:up                        # a stack that keeps its slot after the script exits
-npm run e2e:regtest:down                      # tear down YOUR stack in slot $E2E_SLOT and release it
+E2E_SLOT=N npm run e2e:regtest:down -- --force  # tear down YOUR stack in slot N and release it; --force says it is yours
 ```
 
 `playwright-bootstrap.sh <wallet>` downloads and unpacks the .crx into

@@ -13,13 +13,15 @@
 # Usage:  ./e2e/regtest/inscribe-fixtures.sh
 # Reads:  the slot environment (E2E_SLOT, REGTEST_BITCOIND_CONTAINER,
 #         REGTEST_ORD_STOCK_CONTAINER, E2E_ORD_STOCK_HOST_PORT), anything unset
-#         filled in from slot E2E_SLOT (default 0) by the SDK's slot CLI;
+#         filled in from slot E2E_SLOT (required) by the SDK's slot CLI;
 #         REGTEST_WALLET (the SDK's regtestWallet(), the name its helpers spend from).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="$(cd "$HERE/../.." && pwd)"
-eval "$(node "$APP/node_modules/ordpool-sdk/scripts/e2e-slots.mjs" env --slot "${E2E_SLOT:-0}" --kind regtest --format sh)"
+# The stack belongs to one slot; another slot's would be somebody else's run.
+: "${E2E_SLOT:?set E2E_SLOT to the slot your stack holds, see npm run e2e:slots}"
+eval "$(node "$APP/node_modules/ordpool-sdk/scripts/e2e-slots.mjs" env --slot "$E2E_SLOT" --kind regtest --format sh)"
 WALLET="$(cd "$APP" && node -p "require('ordpool-sdk/e2e/stack').regtestWallet()")"
 ORD_PORT="$E2E_ORD_STOCK_HOST_PORT"
 OUT="$APP/src/environments/regtest-inscriptions.generated.ts"

@@ -6,7 +6,7 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
-    "prestart:regtest": "node scripts/ensure-regtest-inscriptions.mjs && node scripts/write-regtest-stack.mjs",
+    "prestart:regtest": "node scripts/ensure-regtest-inscriptions.mjs && node scripts/write-regtest-stack.mjs --require-slot",
     "start:regtest": "ng serve -c regtest",
     "prebuild": "node scripts/ensure-regtest-inscriptions.mjs && node scripts/write-regtest-stack.mjs && node scripts/inject-env.mjs",
     "build": "ng build --stats-json",

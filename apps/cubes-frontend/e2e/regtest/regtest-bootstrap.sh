@@ -14,7 +14,8 @@
 #   node node_modules/ordpool-sdk/scripts/e2e-slots.mjs run --kind regtest -- bash -c 'bash e2e/regtest/regtest-bootstrap.sh && ...'
 #   ./e2e/regtest/regtest-bootstrap.sh
 #       (acquires a slot of its own; the stack keeps it until
-#        `node node_modules/ordpool-sdk/scripts/e2e-slots.mjs down <slot>`)
+#        `node node_modules/ordpool-sdk/scripts/e2e-slots.mjs down <slot> --force`;
+#        --force says the slot is yours, so check the number first)
 
 set -euo pipefail
 
@@ -178,5 +179,5 @@ jq -n \
 if [ "$STACK_SLOT_ACQUIRED_HERE" = 1 ]; then
   echo "regtest-bootstrap: the stack holds slot $E2E_SLOT ($E2E_PREFIX) until it is torn down." >&2
   echo "  its environment, for the specs: eval \"\$(node $STACK_SLOTS_CLI env --slot $E2E_SLOT --kind regtest)\"" >&2
-  echo "  tear it down:                   node $STACK_SLOTS_CLI down $E2E_SLOT" >&2
+  echo "  tear it down:                   node $STACK_SLOTS_CLI down $E2E_SLOT --force" >&2
 fi

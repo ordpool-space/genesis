@@ -234,7 +234,7 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   expect(
     pool.map((u) => `${u.txid}:${u.vout}`),
     `this wallet must hold exactly the coin this run seeded. The chain is not fresh: ` +
-    `run this spec first, or reset the stack (npm run e2e:regtest:down && npm run e2e:regtest:up).`,
+    `run this spec first, or reset the stack (npm run e2e:regtest:down -- --force && npm run e2e:regtest:up).`,
   ).toEqual([`${dirty.txid}:${dirty.vout}`]);
 
   await cubes.reload({ waitUntil: 'domcontentloaded' });

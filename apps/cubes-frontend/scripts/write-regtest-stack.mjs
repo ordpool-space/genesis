@@ -2,9 +2,9 @@
 // Writes `src/environments/regtest-stack.generated.ts`: the host ports of the
 // regtest stack the regtest build talks to, read from the slot environment
 // (`E2E_ELECTRS_HOST_PORT`, `E2E_ORD_HOST_PORT`, `E2E_ORD_STOCK_HOST_PORT`,
-// `E2E_ORDPOOL_BACKEND_HOST_PORT`) through the SDK's `stackPort`, which falls
-// back to slot 0's ports when a variable is unset, exactly as every SDK helper
-// does.
+// `E2E_ORDPOOL_BACKEND_HOST_PORT`) through the SDK's `stackPort`. Without a slot
+// (`E2E_SLOT` unset) every port is null, never another slot's: that stack can
+// belong to somebody else's run.
 //
 // A stack runs in a machine-wide slot (`node_modules/ordpool-sdk/scripts/e2e-slots.mjs`)
 // and slot N publishes its services at base + 10 N, so the ports are only
@@ -12,9 +12,10 @@
 // this file, and `src/proxy.conf.regtest.mjs` reads the same file, so the app
 // and its dev-server proxy always address one stack.
 //
-// Runs before every regtest serve (`prestart:regtest`) and before typecheck,
-// build and tests, which only need the module to exist. Gitignored: its
-// content belongs to one machine and one slot.
+// Runs before every regtest serve (`prestart:regtest`, with `--require-slot`:
+// that one talks to the stack, so it stops without a slot) and before
+// typecheck, build and tests, which only need the module to exist. Gitignored:
+// its content belongs to one machine and one slot.
 import { writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,12 +35,18 @@ if (rarePalindromes !== 'on' && rarePalindromes !== 'off') {
   throw new Error(`CUBES_RARE_PALINDROMES must be 'on' or 'off' (got ${rarePalindromes})`);
 }
 
+const slot = process.env.E2E_SLOT || null;
+if (slot === null && process.argv.includes('--require-slot')) {
+  throw new Error('E2E_SLOT is not set, so there is no regtest stack to talk to. Start one with "npm run e2e:regtest:up" and take over the environment it prints.');
+}
+const portOf = (service) => (slot === null ? null : e2e.stackPort(service));
+
 const ports = {
-  slot: process.env.E2E_SLOT ?? null,
-  electrs: e2e.stackPort('electrs'),
-  ord: e2e.stackPort('ord'),
-  ordStock: e2e.stackPort('ordStock'),
-  ordpoolBackend: e2e.stackPort('ordpoolBackend'),
+  slot,
+  electrs: portOf('electrs'),
+  ord: portOf('ord'),
+  ordStock: portOf('ordStock'),
+  ordpoolBackend: portOf('ordpoolBackend'),
   rarePalindromes,
 };
 

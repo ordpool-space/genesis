@@ -20,6 +20,9 @@ if (!literal) {
   throw new Error(`${generated} carries no regtestStack literal; run node scripts/write-regtest-stack.mjs`);
 }
 const stack = JSON.parse(literal[1]);
+if (stack.slot === null) {
+  throw new Error('The regtest build was generated without a slot, so there is no stack to talk to; use "npm run start:regtest" with E2E_SLOT set');
+}
 const target = (port) => `http://127.0.0.1:${port}`;
 
 export default {
