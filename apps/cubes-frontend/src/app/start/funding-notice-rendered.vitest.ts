@@ -737,6 +737,42 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
     expect(lineText(el.querySelector('[data-testid="mint-row-fee-0"]') ?? el)).toMatch(/^Fee [\d ]+ sats \(\$\d+\.\d\d\)$/);
   });
 
+  it('a card says why its coin cannot be picked in sentences for people, each amount with its value', async () => {
+    // One coin that pays and three below what the mint needs: 700 and 300 sats below the commit output too.
+    const small = [700, 300, 1_600].map((value, i) => electrsConfirmedUtxoFixture({ txid: String(i + 1).repeat(64), vout: 0, value }));
+    stubNetwork(SEPARATE.payment, Object.fromEntries([COIN, ...small].map((c) => [outpoint(c), cleanOutputFixture()])), [COIN, ...small]);
+    const el = await renderedCheckout(SEPARATE);
+    const orch = rendered?.component.orch as unknown as { patch(next: object): void };
+    const snap = () => (rendered?.component as unknown as { snap(): { candidateFees: { value: number; finalFeeSats: number | null }[] } }).snap();
+    (rendered?.component as unknown as { setFeePreset(rate: number): void }).setFeePreset(10);
+    await openCoinList(el);
+    answerRate();
+
+    const reasons = () => [...el.querySelectorAll('[data-role="disabled-reason"]')].map((r) => lineText(r));
+    await vi.waitFor(() => {
+      TestBed.tick();
+      if (reasons().length !== small.length) throw new Error(`${reasons().length} reasons`);
+    }, { timeout: 10_000, interval: 50 });
+    expect(reasons()).toEqual(small.map(() => 'Can\u2019t be picked: too small at 10 sat/vB.'));
+
+    // The builder fails with a developer's text: the card says the SDK's sentence, never the text.
+    const rows = snap().candidateFees;
+    const withRow = (extra: object) => {
+      orch.patch({ candidateFees: rows.map((r) => (r.finalFeeSats === null ? { ...r, ...extra } : r)) });
+      TestBed.tick();
+      return new Set(reasons());
+    };
+    const forTheLog = 'Funding insufficient: input=700, padding=0, commitOutput=1546, commitFee=0';
+    expect(withRow({ unavailableReason: forTheLog })).toEqual(new Set(['Can\u2019t be picked: the transaction cannot be built with this coin.']));
+    expect(el.innerHTML).not.toContain('commitOutput');
+
+    // The builder worded it for the person: its sentence, the amount with its value.
+    const { userMessageParts } = tooSmallACoin();
+    expect(withRow({ unavailableReason: forTheLog, unavailableReasonParts: userMessageParts }))
+      .toEqual(new Set(['Can\u2019t be picked: This coin holds 700 sats ($0.46), which does not cover the inscription and its fees.']));
+    expect(amountsWithoutValue(el)).toEqual([]);
+  });
+
   it('a failed mint whose sentence names an amount shows its value with a rate, and the sentence alone without', async () => {
     stubNetwork(SEPARATE.payment, cleanOutputFixture());
     const el = await renderedCheckout(SEPARATE);

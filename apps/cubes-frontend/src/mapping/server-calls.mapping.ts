@@ -92,7 +92,7 @@ export const SERVER_CALLS: ServerCall[] = [
     answers: [
       { when: 'the cube is inscribed', reads: 'its HTML, shown as srcdoc', test: UNISAT_MINT },
       {
-        when: 'ord does not have the cube (404)', reads: 'throws; the frame stays the dark stage and asks again',
+        when: 'ord does not have the cube (404); another error or no answer goes the same way', reads: 'throws; the frame stays the dark stage and asks again',
         test: e2e('site-routes', 'site-routes: a cube the index names and ord does not have keeps the dark stage while the page asks again'),
       },
     ],
