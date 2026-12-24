@@ -132,7 +132,7 @@ jobs:
       env:
         GH_TOKEN: ${{ secrets.GH_TOKEN }}
       run: |
-        npx angular-cli-ghpages \
+        npx angular-cli-ghpages@3.1.2 \
           --repo=https://github.com/haushoppe/cubes-frontend-build.git \
           --branch=main \
           --dir=dist \
