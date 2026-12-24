@@ -20,8 +20,6 @@ import {
   InscribeInputError,
   inscribeSentNothing,
   EXPORT_COMMIT_WARNING,
-  historyEntryTxid,
-  historySentence,
   readSignedPsbt,
   FundingSelectionChangedError,
   isFundingSelectionChangedError,
@@ -84,6 +82,8 @@ import { allSidesFilled, pickSides, SIDE_KEYS, SideValues, suggestionMayReplace 
 import { AssetLine } from './asset-line';
 import { PastMints } from './past-mints';
 import { MintHistoryService } from '../services/mint-history.service';
+import { OpenMintsService } from '../services/open-mints.service';
+import { SecondTransactions } from './second-transactions';
 import { SentenceCounts } from './sentence-counts';
 import { CoinCard } from './coin-card';
 import { FundingDroppedSelection } from './funding-dropped-selection';
@@ -249,6 +249,7 @@ function scanForUtxo(
     FundingExpertRequired,
     MintError,
     PastMints,
+    SecondTransactions,
   ],
   host: {
     '(window:keydown)': 'onKeydown($event)',
@@ -281,31 +282,24 @@ export class StartComponent {
 
   private readonly history = inject(MintHistoryService);
 
-  /**
-   * The last mint, where its payment may be out although it failed. The
-   * history finds out: the node knows the payment and the cube follows, or it
-   * does not and the reader can mint again.
-   */
-  private readonly openMint = signal<{ commitTxId: string; sides: string[]; ordinalsAddress: string } | null>(null);
-  private readonly openMintEntry = computed(() => {
-    const open = this.openMint();
-    return open && (this.history.entries().find((e) => historyEntryTxid(e) === open.commitTxId) ?? null);
-  });
-  private readonly openMintFinding = computed(() => {
-    const entry = this.openMintEntry();
-    if (!entry) return null;
-    return entry.status === 'confirmed' ? 'confirmed' : this.history.checked()[historyEntryTxid(entry)]?.finding ?? null;
-  });
-  /** The network has the payment of a mint that had failed: what the history says about it, in place of the failure. */
+  private readonly openMints = inject(OpenMintsService);
+  /** The payment of the last mint, where it may be out although the mint failed. */
+  private readonly openMintTxid = signal<string | null>(null);
+  /** That mint, once the node was asked about it. */
+  private readonly openMint = computed(() => this.openMints.mints().find((m) => m.commitTxId === this.openMintTxid() && this.openMints.wasAsked(m)) ?? null);
+  /** The network has the payment of the last mint, which had failed: what the history says about it, in place of the failure. */
   protected readonly openMintWentOut = computed(() => {
-    const [entry, finding] = [this.openMintEntry(), this.openMintFinding()];
-    return entry && (finding === 'waiting' || finding === 'confirmed' || finding === 'commit-only')
-      ? historySentence(entry, finding).sentence : null;
+    const last = this.openMint();
+    return last && this.openMints.wentOut(last);
   });
 
-  /** The signed second transaction of a mint whose payment may be out, when the browser did not keep it: the reader can copy it. */
-  protected readonly secondTransaction = signal<string | null>(null);
-  protected readonly secondTransactionCopy = signal<'none' | 'copied' | 'by-hand'>('none');
+  /** The signed second transactions only this page has. */
+  protected readonly secondTransactions = this.openMints.onlyHere;
+  /** A button says which payment it is about unless there is only the one of the last mint. */
+  protected readonly nameThePayments = computed(() => this.secondTransactions().some((m) => m.commitTxId !== this.openMintTxid()));
+  /** The failure on the page already says to copy the second transaction first. */
+  protected readonly toldToCopy = computed(() => this.mintState() === 'error' && !this.openMintWentOut()
+    && !!this.mintUserMessage()?.includes('do not close this page before you have copied the second one'));
 
   /**
    * Where a running mint stands: the wallet is asked, or the signed pair is
@@ -321,7 +315,10 @@ export class StartComponent {
    * out and Mint stays off, until the node says it does not know an exported one.
    */
   private readonly stoppedBeforeSending = signal(false);
-  private readonly mayMintAgain = computed(() => this.stoppedBeforeSending() || this.openMintFinding() === 'exported');
+  private readonly mayMintAgain = computed(() => {
+    const last = this.openMint();
+    return this.stoppedBeforeSending() || (last !== null && this.openMints.findingOf(last) === 'exported');
+  });
 
   /**
    * The SDK's framework-agnostic inscribe orchestrator (plain class, no
@@ -1186,16 +1183,6 @@ export class StartComponent {
       if (this.commitHandedOut()) untracked(() => void this.history.refresh());
     });
 
-    // A mint that failed and went out after all: its six sides are taken, like those of any other.
-    effect(() => {
-      const [open, entry] = [this.openMint(), this.openMintEntry()];
-      if (!this.openMintWentOut() || !open || entry?.kind !== 'inscribe') return;
-      untracked(() => {
-        if (this.pastMints.pastMints().some((m) => m.revealTxId === entry.reveal.txid)) return;
-        this.pastMints.record({ commitTxId: open.commitTxId, revealTxId: entry.reveal.txid, ordinalsAddress: open.ordinalsAddress, inscriptionIds: open.sides });
-      });
-    });
-
     // A tick binds to its request's token. Once a preview has settled, a tick
     // whose token it no longer carries is dropped, so the confirmation the
     // SDK holds and the boxes the reader sees stay the same set. A preview
@@ -1458,14 +1445,6 @@ export class StartComponent {
     this.orch.abandonSignature();
   }
 
-  async copySecondTransaction(): Promise<void> {
-    const signed = this.secondTransaction();
-    if (signed === null) return;
-    // Outside a secure context the browser offers no clipboard at all.
-    this.secondTransactionCopy.set(await (navigator.clipboard?.writeText(signed) ?? Promise.reject(new Error('no clipboard')))
-      .then(() => 'copied' as const, () => 'by-hand' as const));
-  }
-
   /**
    * The watch-only signing bridge. `InscribeMintOrchestrator.mint()` invokes
    * this only for a watch-only (xpub) wallet: it hands us the commit's
@@ -1619,7 +1598,7 @@ export class StartComponent {
 
     const sides = INSCRIPTION_ID_FIELDS.map((k) => this.mintFormData()[k]);
     this.fundingReconfirm.set(null);
-    this.forgetOpenMint();
+    this.startAttempt();
     const attempt = this.attempt;
     const startedAt = Date.now();
     this.stoppedBeforeSending.set(false);
@@ -1633,11 +1612,14 @@ export class StartComponent {
       void this.history.showSent();
     } catch (err) {
       this.stoppedBeforeSending.set(inscribeSentNothing(err, this.orch.getSnapshot().commitHandedOut));
-      // The SDK's sentence asks the reader to copy the second transaction, so the button stands beside it at once.
-      if (err instanceof InscribeInputError && err.signedPair && err.details['kept'] === false) {
-        this.secondTransaction.set(err.signedPair.reveal.hex);
+      if (!this.stoppedBeforeSending()) {
+        const pair = err instanceof InscribeInputError ? err.signedPair : null;
+        // Where the SDK's sentence asks the reader to copy the second transaction, the button stands beside it at once.
+        const notKept = err instanceof InscribeInputError && err.details['kept'] === false;
+        void this.openMints.follow({ pair, notKept, startedAt, sides, wallet }, (commitTxId) => {
+          if (attempt === this.attempt) this.openMintTxid.set(commitTxId);
+        });
       }
-      if (!this.stoppedBeforeSending()) void this.followOpenMint(err, { attempt, startedAt, sides, wallet });
       // The picked coin is gone or stopped covering, so the SDK refused the
       // click instead of spending the coin it would have chosen instead.
       // Nothing was signed.
@@ -1663,30 +1645,10 @@ export class StartComponent {
   /** Counts the mints, so an answer about an earlier one never speaks for the current one. */
   private attempt = 0;
 
-  private forgetOpenMint(): void {
+  /** What became of earlier mints stays with `OpenMintsService`; only the last failure makes way. */
+  private startAttempt(): void {
     this.attempt += 1;
-    this.openMint.set(null);
-    this.secondTransaction.set(null);
-    this.secondTransactionCopy.set('none');
-  }
-
-  /**
-   * The payment may be out: the pair is held here if the browser did not keep
-   * it, and the node is asked. From then on the history goes on asking and
-   * sends the second transaction as soon as the payment shows.
-   */
-  private async followOpenMint(
-    err: unknown,
-    mint: { attempt: number; startedAt: number; sides: string[]; wallet: { paymentAddress: string; ordinalsAddress: string } },
-  ): Promise<void> {
-    const pair = err instanceof InscribeInputError ? err.signedPair : null;
-    const onlyHere = pair !== null && await this.history.holdUnlessStored(pair, mint.wallet);
-    if (pair && onlyHere && mint.attempt === this.attempt) this.secondTransaction.set(pair.reveal.hex);
-    await this.history.refresh();
-    // Without a signed pair the mint stopped at the export, which the history has.
-    const exported = this.history.entries().find((e) => e.kind === 'inscribe' && e.createdAt >= mint.startedAt);
-    const commitTxId = pair?.commit.txid ?? (exported && historyEntryTxid(exported));
-    if (commitTxId && mint.attempt === this.attempt) this.openMint.set({ commitTxId, sides: mint.sides, ordinalsAddress: mint.wallet.ordinalsAddress });
+    this.openMintTxid.set(null);
   }
 
   /**
@@ -1850,7 +1812,7 @@ export class StartComponent {
 
   mintAnother() {
     this.orch.reset();
-    this.forgetOpenMint();
+    this.startAttempt();
     this.fundingReconfirm.set(null);
     const rate = this.recommendedFees()?.fastestFee ?? INITIAL_MINT_FORM.feeRate;
     this.autoFeeRate = rate;

@@ -609,25 +609,10 @@
     <ng-template #mintOutcome>
       @if (openMintWentOut(); as sentence) {
         <p role="status" data-testid="mint-went-out">{{ sentence }}</p>
-      } @else {
-        @if (mintState() === 'error' && mintError(); as errorMessage) {
-          <app-mint-error [userMessage]="mintUserMessage()" [userMessageCounts]="mintUserMessageCounts()" [errorMessage]="errorMessage" [failureCode]="mintFailureCode()" />
-        }
-        <!-- Keyed on the transaction alone, never on the mint state: the state
-             machine moves on whenever the form is touched, and the only copy
-             of a signed transaction must not disappear with it. -->
-        @if (secondTransaction(); as signed) {
-          <div class="form-section" data-testid="mint-second-transaction">
-            <p><button type="button" class="btn btn-sm btn-primary" data-testid="mint-second-transaction-copy"
-                       (click)="copySecondTransaction()">{{ secondTransactionCopy() === 'copied' ? 'Copied' : 'Copy the second transaction' }}</button></p>
-            @if (secondTransactionCopy() === 'by-hand') {
-              <p class="form-small">Copying did not work. Select the text here and copy it yourself.</p>
-              <textarea class="form-control form-control-sm font-monospace" rows="3" readonly aria-label="Second transaction"
-                        data-testid="mint-second-transaction-text">{{ signed }}</textarea>
-            }
-          </div>
-        }
+      } @else if (mintState() === 'error' && mintError(); as errorMessage) {
+        <app-mint-error [userMessage]="mintUserMessage()" [userMessageCounts]="mintUserMessageCounts()" [errorMessage]="errorMessage" [failureCode]="mintFailureCode()" />
       }
+      <ng-container [ngTemplateOutlet]="onlyHere" />
     </ng-template>
     <!-- Stands without a connected wallet too: the one that was asked is gone. -->
     @if (requestLeftOpen(); as sentence) {
@@ -639,6 +624,17 @@
   </section>
 }
 
+<!-- Keyed on the transactions alone, never on the mint state, the wallet or the
+     open checkout: the only copy of a signed transaction must not disappear
+     with any of them. -->
+<ng-template #onlyHere>
+  @if (secondTransactions().length > 0) {
+    <app-second-transactions [mints]="secondTransactions()" [named]="nameThePayments()" [alreadyTold]="toldToCopy()" />
+  }
+</ng-template>
+@if (!checkoutOpen() && secondTransactions().length > 0) {
+  <div class="form-column mt-4"><ng-container [ngTemplateOutlet]="onlyHere" /></div>
+}
 
 @if (mintSuccess(); as res) {
   @let ss = mintStatus.statusOf(res.revealTxId)();

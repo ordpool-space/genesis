@@ -86,6 +86,12 @@ export class MintHistoryService {
   /** The page holds the only copy of a signed transaction, or is sending one. */
   readonly pageIsNeeded = computed(() => this.sending() || this.heldHere().entries.some((e) => e.status !== 'confirmed'));
   private readonly sending = signal(false);
+  /** The second transactions of the signed pairs the browser has stored. An export holds one too, but no signed payment yet. */
+  readonly storedReveals = computed<ReadonlySet<string>>(() =>
+    new Set(this.kept().entries.flatMap((e) => (e.kind === 'inscribe' && e.status !== 'exported' && e.reveal.hex !== null ? [e.reveal.hex] : []))));
+  private readonly takenOff = signal<ReadonlySet<string>>(new Set());
+  /** The payments of the mints the reader took off the list. */
+  readonly removed = this.takenOff.asReadonly();
 
   private queue: Promise<unknown> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -149,6 +155,7 @@ export class MintHistoryService {
     return this.inTurn(async () => {
       await removeFromWalletHistory(this.stores, txid);
       await removeFromWalletHistory(this.held, txid);
+      this.takenOff.update((all) => new Set([...all, txid]));
       await this.reload();
     });
   }
