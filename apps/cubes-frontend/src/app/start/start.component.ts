@@ -52,6 +52,8 @@ import {
   formatSatAmount,
   formatCount,
   formatSatsWithUsd,
+  type FiatRate,
+  sentenceWithFiat,
   feeRateInputError,
   FEE_RATE_INPUT_MAX_SAT_PER_VBYTE,
   formatFeeRateInput,
@@ -379,6 +381,11 @@ export class StartComponent {
 
   /** The dollar rate beside every amount; null without one. */
   protected readonly btcUsd = liveBtcUsd();
+  /** The same rate as the SDK's cards and sentences take it; null without one, and they show sats alone. */
+  private readonly fiatRate = computed<FiatRate | null>(() => {
+    const rate = this.btcUsd();
+    return rate === null ? null : { rate, currency: 'USD' };
+  });
 
   /**
    * The list's order and page live in the query string (`?sort=newest&page=3`),
@@ -523,12 +530,20 @@ export class StartComponent {
   protected readonly pickHonoured = computed(() => this.selectedUtxo() !== null && this.droppedSelection() === null);
   /** What to say when nothing covers (the case, the amount, the address), the SDK's; null otherwise. */
   protected readonly insufficientFunds = computed(() => this.snap().insufficientFunds);
+  /** Its sentence, the amount to send with its value at the live rate. */
+  protected readonly insufficientFundsText = computed(() => {
+    const shortfall = this.insufficientFunds();
+    return shortfall && sentenceWithFiat(shortfall.userMessageParts, this.fiatRate());
+  });
   /** The address "Copy address" last put on the clipboard. */
   protected readonly copiedAddress = signal<string | null>(null);
   /** Orchestrator error message + success result, off the snapshot. */
   protected readonly mintError = computed(() => this.snap().errorMessage);
-  /** The same failure written for the person minting, when the SDK has one. */
-  protected readonly mintUserMessage = computed(() => this.snap().userMessage);
+  /** The same failure written for the person minting, when the SDK has one, its amounts with their value at the live rate. */
+  protected readonly mintUserMessage = computed(() => {
+    const { userMessage, userMessageParts } = this.snap();
+    return userMessage === null ? null : sentenceWithFiat(userMessageParts, this.fiatRate());
+  });
   /** The assets behind every count in that sentence. */
   protected readonly mintUserMessageCounts = computed(() => this.snap().userMessageCounts);
   /** The SDK's code for the failure, for the console line and the error box's data attribute. */
@@ -1030,6 +1045,7 @@ export class StartComponent {
             recommendation: { status: rec.status, recommended: this.snap().recommendedUsable ? (rec.recommended ?? null) : null },
             pickedOutpoint: picked ? outpointKey(picked) : null,
             fee: fees.find((f) => f.txid === row.utxo.txid && f.vout === row.utxo.vout) ?? null,
+            fiat: this.fiatRate(),
             runeEtchingTxid: this.runeEtchingTxid,
           },
         ),

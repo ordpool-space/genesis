@@ -222,7 +222,7 @@
            transaction to fix nothing. -->
       @if (insufficientFunds(); as shortfall) {
         <div class="alert alert-warning form-notice" role="alert" data-testid="mint-insufficient-funds" [attr.data-kind]="shortfall.kind">
-          <p class="form-statement" data-testid="mint-insufficient-funds-message">{{ shortfall.userMessage }}</p>
+          <p class="form-statement" data-testid="mint-insufficient-funds-message">{{ insufficientFundsText() }}</p>
           <p>
             <button type="button" class="form-link" data-testid="mint-copy-payment-address"
                     (click)="copyPaymentAddress(shortfall.paymentAddress)">{{ copiedAddress() === shortfall.paymentAddress ? 'Copied' : 'Copy address' }}</button>

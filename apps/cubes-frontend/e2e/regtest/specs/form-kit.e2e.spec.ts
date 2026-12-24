@@ -24,7 +24,7 @@ import {
   launchOfflineBrowser,
   ordpoolPricesFixture,
 } from 'ordpool-sdk/e2e';
-import { COST_LINE_LABELS, FEE_TIER_LABELS, feeRateInputError, feeTierMarkerPosition, formatFiatAmount, LEDGER_LABELS, matchFeeTiers, parseFeeRateInput } from 'ordpool-sdk';
+import { COST_LINE_LABELS, FEE_TIER_LABELS, feeRateInputError, feeTierMarkerPosition, formatFiatAmount, LEDGER_LABELS, matchFeeTiers, parseFeeRateInput, satsWithFiat } from 'ordpool-sdk';
 import { connectDialogViolations, costLineReading, feeStripReading, ledgerFitReading, ledgerSum, formColumnViolations, ledgerSizeViolations, ledgerTextEdgeViolations, numberBreaks } from '../form-alignment';
 import {
   openWalletPopover,
@@ -605,6 +605,19 @@ test('form-kit: with a BTC rate the fiat amounts render, and the cost line and t
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await stateShots(page, page.getByTestId('mint-checkout'), 'form-wide-rate');
+
+  // The coin list: the coin's amount and its fee with their value, the radio
+  // named with the same words, and no amount apart from its value at any width.
+  await page.getByTestId('mint-change-coin').click();
+  const coin = satsWithFiat(COIN_SATS, { rate: usdRate, currency: 'USD' });
+  await expect(page.getByTestId('mint-row-value-0')).toHaveText(coin);
+  await expect(page.getByTestId('mint-expert-pick-0')).toHaveAttribute('aria-label', coin);
+  await expect(page.getByTestId('mint-row-fee-0')).toHaveText(/^Fee\u00a0[\d\u00a0]+\u00a0sats\u00a0\(\$[\d,.]+\)$/);
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: width === 1280 ? 900 : 844 });
+    expect(await numberBreaks(page.getByTestId('mint-expert-details')), `the coin list at ${width} px with a wide rate`).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `the page at ${width} px with a wide rate`).toBeLessThanOrEqual(0);
+  }
 
   errorGuard.assertClean();
   await context.close();

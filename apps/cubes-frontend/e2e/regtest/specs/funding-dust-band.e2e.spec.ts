@@ -15,6 +15,7 @@ import {
   changeDustFloor,
   formatFiatAmount,
   formatSatAmount,
+  satsWithFiat,
   LEDGER_LABELS,
   getDummyKeypair,
   Network,
@@ -193,7 +194,7 @@ test('funding-dust-band: a coin just above the requirement says it over-pays, an
   const changeOutputVsize = roomy.commitVsize - bandBuild.commitVsize;
   expect(changeOutputVsize).toBeGreaterThan(0);
   const folded = Math.floor(floor / 2) + APP_FEE_RATE * changeOutputVsize;
-  await expect(overpay).toContainText(`including ${formatSatAmount(folded)} of change too small to send back`);
+  await expect(overpay).toContainText(`including\u00a0${satsWithFiat(folded, { rate: usdRate, currency: 'USD' })} of change too small to send back`);
   await stateShots(page, overpay, 'funding-dust-band');
 
   // Picked, the coin's fold is its own ledger row, named with the SDK's label

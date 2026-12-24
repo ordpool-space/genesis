@@ -7,7 +7,7 @@
  *         the fee line, the outpoint line with the full outpoint in title, each content line
  *         with its link and title (a rune with its amount), the reason a coin cannot be
  *         picked, each status note, the scan button's label, and the radio checked and
- *         disabled as the view says
+ *         disabled as the view says; with a rate each amount carries its value in dollars
  *
  * Load-bearing seam test: the SDK's own suite pins coinCardView's strings, and only this
  * spec pins that cubes renders them verbatim. A card that retypes, drops or reorders one
@@ -16,7 +16,7 @@
 import { Input, provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CoinCardView, coinCardView, UtxoScanBucket } from 'ordpool-sdk';
+import { CoinCardView, coinCardView, FiatRate, UtxoScanBucket } from 'ordpool-sdk';
 
 import { AssetLine } from './asset-line';
 import { AssetLineText } from './asset-line-text';
@@ -25,8 +25,10 @@ import { CoinCard } from './coin-card';
 const INSCRIPTION = `${'ab'.repeat(32)}i0`;
 const RARE_TXID = 'cd'.repeat(32);
 
+const USD: FiatRate = { rate: 65_000, currency: 'USD' };
+
 /** One card per kind of coin a list meets. */
-const views: { name: string; bucket: UtxoScanBucket; view: CoinCardView }[] = [
+const cards = (fiat: FiatRate | null): { name: string; bucket: UtxoScanBucket; view: CoinCardView }[] => [
   {
     // Recommended, picked, over-paying, plain bitcoin, unconfirmed.
     name: 'a recommended plain coin that over-pays',
@@ -35,6 +37,7 @@ const views: { name: string; bucket: UtxoScanBucket; view: CoinCardView }[] = [
       { txid: 'ef'.repeat(32), vout: 1, value: 21_000, bucket: 'clean', status: { confirmed: false } },
       {
         feeRate: 5,
+        fiat,
         recommendation: { status: 'auto', recommended: { txid: 'ef'.repeat(32), vout: 1 } },
         pickedOutpoint: `${'ef'.repeat(32)}:1`,
         fee: { txid: 'ef'.repeat(32), vout: 1, finalFeeSats: 1_200, vsize: 240, absorbedSubDustSats: 246 },
@@ -65,6 +68,7 @@ const views: { name: string; bucket: UtxoScanBucket; view: CoinCardView }[] = [
       },
       {
         feeRate: 5,
+        fiat,
         recommendation: { status: 'expert-required', recommended: { txid: RARE_TXID, vout: 0 } },
         pickedOutpoint: null,
         fee: { txid: RARE_TXID, vout: 0, finalFeeSats: 765, vsize: 153, absorbedSubDustSats: 0 },
@@ -79,6 +83,7 @@ const views: { name: string; bucket: UtxoScanBucket; view: CoinCardView }[] = [
       { txid: '12'.repeat(32), vout: 2, value: 546, bucket: 'unscanned', status: { confirmed: false } },
       {
         feeRate: 5,
+        fiat,
         recommendation: null,
         pickedOutpoint: null,
         fee: { txid: '12'.repeat(32), vout: 2, finalFeeSats: null, vsize: null, absorbedSubDustSats: null },
@@ -93,6 +98,7 @@ const views: { name: string; bucket: UtxoScanBucket; view: CoinCardView }[] = [
       { txid: '56'.repeat(32), vout: 1, value: 40_000, bucket: 'unscanned', status: { confirmed: true } },
       {
         feeRate: 5,
+        fiat,
         recommendation: null,
         pickedOutpoint: null,
         fee: { txid: '56'.repeat(32), vout: 1, finalFeeSats: 750, vsize: 150, absorbedSubDustSats: 0 },
@@ -107,6 +113,7 @@ const views: { name: string; bucket: UtxoScanBucket; view: CoinCardView }[] = [
       { txid: '34'.repeat(32), vout: 0, value: 50_000, bucket: 'failed', status: { confirmed: true } },
       {
         feeRate: 0.5,
+        fiat,
         recommendation: null,
         pickedOutpoint: null,
         fee: { txid: '34'.repeat(32), vout: 0, finalFeeSats: 300, vsize: 150, absorbedSubDustSats: 0 },
@@ -129,6 +136,7 @@ const views: { name: string; bucket: UtxoScanBucket; view: CoinCardView }[] = [
       },
       {
         feeRate: 5,
+        fiat,
         recommendation: null,
         pickedOutpoint: null,
         fee: { txid: '78'.repeat(32), vout: 0, finalFeeSats: 765, vsize: 153, absorbedSubDustSats: 0 },
@@ -136,6 +144,7 @@ const views: { name: string; bucket: UtxoScanBucket; view: CoinCardView }[] = [
     ),
   },
 ];
+const views = cards(null);
 
 function render(view: CoinCardView, bucket: UtxoScanBucket): ComponentFixture<CoinCard> {
   TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
@@ -209,6 +218,25 @@ describe('CoinCard renders coinCardView verbatim', () => {
       expect(radio.disabled).toBe(view.disabledReason !== null);
     });
   }
+
+  it('with a rate every amount carries its value, the radio is named with it once, and without a rate no value shows', () => {
+    const shown = (fiat: FiatRate | null) => {
+      TestBed.resetTestingModule();
+      const { view, bucket } = cards(fiat)[0];
+      const root: HTMLElement = render(view, bucket).nativeElement;
+      return [
+        text(root.querySelector('[data-role="amount"]')),
+        root.querySelector('input[type="radio"]')?.getAttribute('aria-label'),
+        text(root.querySelector('[data-role="fee"]')),
+      ].map((t) => t?.replace(/\u00a0/g, ' '));
+    };
+    expect(shown(USD)).toEqual([
+      '21 000 sats ($13.65)',
+      '21 000 sats ($13.65)',
+      'Fee 1 200 sats ($0.78), including 246 sats ($0.16) of change too small to send back',
+    ]);
+    expect(shown(null)).toEqual(['21 000 sats', '21 000 sats', 'Fee 1 200 sats, including 246 sats of change too small to send back']);
+  });
 
   it('a counted line opens the SDK\'s full list, each asset linked, and never picks the coin', () => {
     const { view, bucket } = views[views.length - 1];

@@ -127,7 +127,7 @@ export async function connectDialogViolations(dialog: Locator): Promise<string[]
  */
 export async function numberBreaks(root: Locator): Promise<string[]> {
   return root.evaluate((el) => {
-    const pairs = /\d[\d\u00a0 ]*[\u00a0 ](?:sat\/vB|sats?|vB|weight[\u00a0 ]units)\b|(?:block|Fee|Cat|Cube|commit|reveal)[\u00a0 ]#?\d[\d\u00a0 ]*\d|(?:block|Fee|Cat|Cube|commit|reveal)[\u00a0 ]#?\d/g;
+    const pairs = /\d[\d\u00a0 ]*[\u00a0 ](?:sat\/vB|sats?(?:\u00a0\([^)]*\))?|vB|weight[\u00a0 ]units)(?![a-z])|(?:block|Fee|Cat|Cube|commit|reveal)[\u00a0 ]#?\d[\d\u00a0 ]*\d|(?:block|Fee|Cat|Cube|commit|reveal)[\u00a0 ]#?\d/g;
     const out: string[] = [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const range = document.createRange();

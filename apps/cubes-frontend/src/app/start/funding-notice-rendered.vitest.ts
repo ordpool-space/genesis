@@ -10,7 +10,7 @@
  *         an in-memory map holding a persisted watch-only identity; environment -> the real one
  *         with loopback hosts, a regtest network and tip, and no cubes index or archive
  *         (vi.mock spreading vi.importActual); SideImageProbeService -> every side renders;
- *         HttpClient -> HttpTestingController, nothing answered
+ *         HttpClient -> HttpTestingController, which answers the dollar rate where a test calls answerRate
  * Proves: what a reader SEES in the checkout, read from the DOM: when the coin to be spent
  *         carries an inscription, a cat, a rune or a rare sat, a warning naming that asset sits
  *         above the Mint button; on a wallet with a separate payment address the button stays
@@ -26,7 +26,8 @@
  *         count in a statement, the intro and an info line has its own list directly under
  *         it, one per destination, before the box is ticked; a confirmation gone stale at the
  *         click leaves an empty box and the new list; when
- *         nothing covers, the SDK's sentence for the case and the address to copy.
+ *         nothing covers, the SDK's sentence for the case and the address to copy; with a dollar rate
+ *         no sat amount in the checkout stands without its value, without one no value shows.
  *         LOAD-BEARING: the sibling specs read the component's view model (noticeView,
  *         expertNoticeView), so deleting the notice block or the <app-funding-expert-required>
  *         element from start.component.html leaves them green. This spec is the one that turns
@@ -36,7 +37,7 @@
 import '@angular/localize/init';
 import { Input, Output, TemplateRef, ViewChild, provideZonelessChangeDetection, ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -74,7 +75,10 @@ import {
   Cat21SdkConfig,
   Cat21Service,
   cat21OrdKeyOfCat,
+  createInscribeTransactions,
   getDummyKeypair,
+  formatSatsWithFiat,
+  InscribeInputError,
   InscribeMintOrchestrator,
   InsufficientFunds,
   KnownOrdinalWalletType,
@@ -231,6 +235,55 @@ function stubCoin(payment: string, content: OutputFixture | CapturedCoinAnswers)
   if (!('ordInscriptions' in content)) return stubNetwork(payment, content);
   const urls = { ordApiUrl: environment.ordApiUrl, cat21OrdApiUrl: environment.cat21OrdApiUrl, esploraApiUrl: `${environment.mempoolApiUrl}/api` };
   stubNetwork(payment, content as unknown as OutputFixture, [COIN], routesForCoinAnswers(content, urls));
+}
+
+const USD_RATE = 65_000;
+
+/** Answers the page's open request for the rate, dated now, and renders it. */
+function answerRate(): void {
+  const requests = TestBed.inject(HttpTestingController).match(`${environment.mempoolApiUrl}/api/v1/prices`);
+  expect(requests).toHaveLength(1);
+  requests[0].flush({ time: Math.floor(Date.now() / 1000), USD: USD_RATE });
+  TestBed.tick();
+}
+
+/**
+ * Every sat amount a reader or a screen reader gets in `el` that has no dollar
+ * value: neither in brackets behind it nor in the ledger's cell for it.
+ */
+function amountsWithoutValue(el: HTMLElement): string[] {
+  const bare = (text: string) => text.match(/\d[\d\u00a0 ]*[\u00a0 ]sats(?![\u00a0 ]\([^)]*\$)/g) ?? [];
+  const missing: string[] = [];
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT);
+  for (let node = walker.currentNode as Element | null; node; node = walker.nextNode() as Element | null) {
+    const own = [...node.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? '').join('');
+    const cell = node.getAttribute('data-testid');
+    const partner = cell === 'mint-total-cost' ? 'mint-total-fiat' : `${cell?.replace(/-fee$/, '')}-fiat`;
+    const valued = cell !== null && /\$/.test(el.querySelector(`[data-testid="${partner}"]`)?.textContent ?? '');
+    if (!valued) missing.push(...bare(own));
+    for (const name of ['aria-label', 'title']) missing.push(...bare(node.getAttribute(name) ?? ''));
+  }
+  return missing;
+}
+
+/** The SDK's own refusal of a 700 sat coin. */
+function tooSmallACoin(): InscribeInputError {
+  try {
+    createInscribeTransactions({
+      paymentOutput: { ...COIN, value: 700 },
+      paymentPublicKey: dummy.dummyPublicKey,
+      paymentAddress: SEPARATE.payment,
+      recipientAddress: SEPARATE.ordinals,
+      body: new TextEncoder().encode('x'),
+      contentType: 'text/plain',
+      feeRatePerVbyte: 10,
+      network: Network.Regtest,
+    });
+  } catch (err) {
+    if (err instanceof InscribeInputError) return err;
+    throw err;
+  }
+  throw new Error('the SDK priced a coin that is too small');
 }
 
 /** Waits for the one checkbox the SDK asks for after a pick and ticks it. */
@@ -647,6 +700,12 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(lineText(box ?? el)).toBe(`${c.sentence(amount)}Copy address`);
         expect(mintButton(el)?.disabled).toBe(true);
 
+        // With the rate the value stands behind the amount, and the button still copies the address alone.
+        answerRate();
+        const valued = formatSatsWithFiat(shortfall?.requiredSats ?? 0, USD_RATE, { currency: 'USD' }).replace(/\u00a0/g, ' ');
+        expect(valued).toMatch(/^\d[\d ]* sats \(\$\d+\.\d\d\)$/);
+        expect(lineText(message ?? el)).toBe(c.sentence(amount).replace(`${amount} sats`, valued));
+
         const writeText = vi.fn(async () => undefined);
         vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));
         copy?.click();
@@ -657,6 +716,40 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(writeText.mock.calls).toEqual([[SEPARATE.payment]]);
       });
     }
+  });
+
+  it('with a rate no amount in the checkout stands without its value, without one no value shows', async () => {
+    // One coin that pays and one too small to be picked, so the list shows both kinds of card.
+    const small = electrsConfirmedUtxoFixture({ txid: 'd'.repeat(64), vout: 0, value: 700 });
+    stubNetwork(SEPARATE.payment, { [outpoint(COIN)]: cleanOutputFixture(), [outpoint(small)]: cleanOutputFixture() }, [COIN, small]);
+    const el = await renderedCheckout(SEPARATE);
+    await openCoinList(el);
+    expect(el.textContent).not.toContain('$');
+    // The page without a rate is what the finder calls bare, so it can find one.
+    const sats = amountsWithoutValue(el);
+    expect(sats.map((t) => t.replace(/\u00a0/g, ' '))).toEqual(expect.arrayContaining(['40 000 sats', '700 sats']));
+
+    answerRate();
+    expect(amountsWithoutValue(el)).toEqual([]);
+    expect(['mint-row-value-0', 'mint-row-value-1'].map((id) => lineText(el.querySelector(`[data-testid="${id}"]`) ?? el)))
+      .toEqual(['40 000 sats ($26.00)', '700 sats ($0.46)']);
+    expect(el.querySelector('[data-testid="mint-expert-pick-0"]')?.getAttribute('aria-label')).toBe('40\u00a0000\u00a0sats\u00a0($26.00)');
+    expect(lineText(el.querySelector('[data-testid="mint-row-fee-0"]') ?? el)).toMatch(/^Fee [\d ]+ sats \(\$\d+\.\d\d\)$/);
+  });
+
+  it('a failed mint whose sentence names an amount shows its value with a rate, and the sentence alone without', async () => {
+    stubNetwork(SEPARATE.payment, cleanOutputFixture());
+    const el = await renderedCheckout(SEPARATE);
+    const refusal = tooSmallACoin();
+    (rendered?.component.orch as unknown as { patch(next: object): void }).patch({
+      state: 'error', errorMessage: refusal.message, userMessage: refusal.userMessage,
+      userMessageParts: refusal.userMessageParts, userMessageCounts: [], failureCode: refusal.code,
+    });
+    TestBed.tick();
+    const shown = () => lineText(el.querySelector('[data-testid="mint-error-message"]') ?? el);
+    expect(shown()).toBe('❌ This coin holds 700 sats, which does not cover the inscription and its fees.');
+    answerRate();
+    expect(shown()).toBe('❌ This coin holds 700 sats ($0.46), which does not cover the inscription and its fees.');
   });
 
   it('a coin whose content could not be checked, picked explicitly: the notice says so above Mint', async () => {

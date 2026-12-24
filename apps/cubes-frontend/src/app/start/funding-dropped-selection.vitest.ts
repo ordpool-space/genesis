@@ -453,7 +453,7 @@ describe('droppedSelection: a replaced funding pick is named, never shown as the
   });
 
   it('renders the SDK\'s sentence for each reason verbatim, the reason on the line', () => {
-    for (const reason of ['gone', 'below-requirement'] as const) {
+    for (const reason of ['gone', 'below-requirement', 'contents-changed', 'scan-failed', 'not-scanned'] as const) {
       const dropped: DroppedSelection = { txid: BIG.txid, vout: BIG.vout, reason };
       const el = renderLine(dropped);
       expect(el.querySelector('[data-testid="mint-dropped-selection"]')?.getAttribute('data-reason')).toBe(reason);
@@ -466,5 +466,11 @@ describe('droppedSelection: a replaced funding pick is named, never shown as the
     const el = renderLine(dropped);
     expect(el.querySelector('[data-testid="mint-dropped-selection"]')?.getAttribute('data-reason')).toBe('contents-changed');
     expect(collapsed(el)).toBe('What the coin you picked carries has changed since you picked it, so your pick was set aside. Pick it again to pay with it as it is now.');
+  });
+
+  it('says a pick that could not be checked was set aside, in a full sentence', () => {
+    const el = renderLine({ txid: BIG.txid, vout: BIG.vout, reason: 'scan-failed' });
+    expect(el.querySelector('[data-testid="mint-dropped-selection"]')?.getAttribute('data-reason')).toBe('scan-failed');
+    expect(collapsed(el)).toBe('The coin you picked could not be checked just now, so your pick was set aside. Pick it again in a moment.');
   });
 });
