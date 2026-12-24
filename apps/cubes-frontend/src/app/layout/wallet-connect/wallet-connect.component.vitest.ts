@@ -3,10 +3,11 @@
  * Real:   WalletConnectComponent class through Angular DI (no template), detectWalletPlatform
  *         and the connect strings from ordpool-sdk
  * Faked:  WalletService -> hand-built object with the members the component reads and a
- *         connectXpub spy (shape: the fields the component touches, no capture); NgbModal and
+ *         connectXpub and a connectWallet spy (shape: the fields the component touches, no capture); NgbModal and
  *         ChangeDetectorRef -> empty stand-ins; cat21Config -> example.test ord URLs
  * Proves: watch-only connect hands the pasted key and the picked script type to
- *         connectXpub, re-asks on an ambiguous key, guards an empty key; detectWalletPlatform
+ *         connectXpub, re-asks on an ambiguous key, guards an empty key; a wallet that does not
+ *         connect is quoted in its own words, never as JSON or a code; detectWalletPlatform
  *         classifies iPad, Mac, iPhone and Windows user agents
  */
 import { ChangeDetectorRef, provideZonelessChangeDetection } from '@angular/core';
@@ -14,7 +15,7 @@ import { TestBed } from '@angular/core/testing';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import {
   CONNECT_BUTTON_ACCESSIBLE_NAME, CONNECT_BUTTON_LABEL, CONNECT_PANEL_HEADING,
-  detectWalletPlatform, KnownOrdinalWalletType, WalletPlatform, WalletService,
+  detectWalletPlatform, KnownOrdinalWalletType, WalletPlatform, WalletRequestError, WalletService,
 } from 'ordpool-sdk';
 
 import { cat21Config } from '../../shared/sdk-tokens';
@@ -32,11 +33,13 @@ import { WalletConnectComponent } from './wallet-connect.component';
  */
 describe('WalletConnectComponent: watch-only connect', () => {
   let connectXpub: ReturnType<typeof vi.fn>;
+  let connectWallet: ReturnType<typeof vi.fn>;
   let component: WalletConnectComponent;
 
   beforeEach(() => {
     TestBed.resetTestingModule();
     connectXpub = vi.fn();
+    connectWallet = vi.fn();
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
@@ -50,6 +53,7 @@ describe('WalletConnectComponent: watch-only connect', () => {
             walletConnectRequested$: new Subject<void>(),
             getInstalledWallets: () => ({ installedWallets: [], notInstalledWallets: [] }),
             connectXpub,
+            connectWallet,
           },
         },
         { provide: NgbModal, useValue: {} },
@@ -143,6 +147,19 @@ describe('WalletConnectComponent: watch-only connect', () => {
     // A screen reader gets no icon, so the accessible name restores the noun.
     expect(c.connectButtonAccessibleName).toBe(CONNECT_BUTTON_ACCESSIBLE_NAME);
     expect(c.connectButtonAccessibleName).not.toBe(c.connectButtonLabel);
+  });
+
+  it.each<[string, unknown, string]>([
+    ['Leather\'s JSON-RPC refusal', { jsonrpc: '2.0', id: '1', error: { code: 4001, message: 'User rejected request' } }, 'Connection failed: User rejected request'],
+    ['an Error with words', new Error('Wallet is locked'), 'Connection failed: Wallet is locked'],
+    ['a refusal of the SDK that carries the wallet\'s words', new WalletRequestError('connect: No account (code -32002)', { code: -32002, walletMessage: 'No account' }), 'Connection failed: No account'],
+    ['a refusal with a code and no words', { code: 4001 }, 'Connection failed.'],
+    ['an object nobody can read', { error: { code: -32603, data: { stack: 'x' } } }, 'Connection failed.'],
+    ['a refusal whose message is for the log', new WalletRequestError('Request was cancelled', { code: null, walletMessage: null }), 'Connection failed.'],
+  ])('a wallet that does not connect is quoted in its own words: %s', (_, thrown, sentence) => {
+    connectWallet.mockReturnValueOnce(throwError(() => thrown));
+    component.connectWallet(KnownOrdinalWalletType.leather);
+    expect((component as unknown as { connectError(): string | null }).connectError()).toBe(sentence);
   });
 
   it('guards an empty key: shows the paste hint and makes no wallet call', () => {

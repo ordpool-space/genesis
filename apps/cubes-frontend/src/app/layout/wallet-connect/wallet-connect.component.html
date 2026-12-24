@@ -5,7 +5,7 @@
   </div>
   <div class="modal-body">
     @if (connectError(); as err) {
-      <p class="alert alert-danger py-2 px-3 mb-3 small" role="alert">Connection failed: {{ err }}</p>
+      <p class="alert alert-danger py-2 px-3 mb-3 small" role="alert">{{ err }}</p>
     }
 
     <!-- One row per wallet: logo, name, button (HQ FORM-CONCEPT.md, "The
