@@ -3,7 +3,8 @@
  * Real:   WalletConnectComponent class through Angular DI (no template), detectWalletPlatform
  *         and the connect strings from ordpool-sdk
  * Faked:  WalletService -> hand-built object with the members the component reads and a
- *         connectXpub and a connectWallet spy (shape: the fields the component touches, no capture); NgbModal and
+ *         connectXpub and a connectWallet spy (shape: the fields the component touches, no capture); a refused
+ *         connect runs the SDK's real connectWallet against a Leather provider that rejects; NgbModal and
  *         ChangeDetectorRef -> empty stand-ins; cat21Config -> example.test ord URLs
  * Proves: watch-only connect hands the pasted key and the picked script type to
  *         connectXpub, re-asks on an ambiguous key, guards an empty key; a wallet that does not
@@ -15,7 +16,7 @@ import { TestBed } from '@angular/core/testing';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import {
   CONNECT_BUTTON_ACCESSIBLE_NAME, CONNECT_BUTTON_LABEL, CONNECT_PANEL_HEADING,
-  detectWalletPlatform, KnownOrdinalWalletType, WalletPlatform, WalletRequestError, WalletService,
+  detectWalletPlatform, KnownOrdinalWalletType, Network, WalletPlatform, WalletRequestError, WalletService,
 } from 'ordpool-sdk';
 
 import { cat21Config } from '../../shared/sdk-tokens';
@@ -156,10 +157,20 @@ describe('WalletConnectComponent: watch-only connect', () => {
     ['a refusal with a code and no words', { code: 4001 }, 'Connection failed.'],
     ['an object nobody can read', { error: { code: -32603, data: { stack: 'x' } } }, 'Connection failed.'],
     ['a refusal whose message is for the log', new WalletRequestError('Request was cancelled', { code: null, walletMessage: null }), 'Connection failed.'],
-  ])('a wallet that does not connect is quoted in its own words: %s', (_, thrown, sentence) => {
-    connectWallet.mockReturnValueOnce(throwError(() => thrown));
+  ])('a wallet that does not connect is quoted in its own words: %s', async (_, thrown, sentence) => {
+    // The SDK's own connect in front of a wallet that refuses with exactly this.
+    vi.stubGlobal('LeatherProvider', { request: () => Promise.reject(thrown) });
+    const storage = { getValue: () => null, setValue: () => undefined, removeItem: () => undefined };
+    const wallets = new WalletService({ storage, network: Network.Regtest });
+    connectWallet.mockImplementationOnce((type: KnownOrdinalWalletType) => wallets.connectWallet(type));
     component.connectWallet(KnownOrdinalWalletType.leather);
-    expect((component as unknown as { connectError(): string | null }).connectError()).toBe(sentence);
+    const shown = () => (component as unknown as { connectError(): string | null }).connectError();
+    try {
+      await vi.waitFor(() => { expect(shown()).not.toBeNull(); }, { timeout: 10_000, interval: 50 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(shown()).toBe(sentence);
   });
 
   it('guards an empty key: shows the paste hint and makes no wallet call', () => {

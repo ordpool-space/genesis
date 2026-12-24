@@ -155,7 +155,7 @@
         <button type="submit"
                 class="btn btn-primary btn-lg text-nowrap"
                 data-testid="mint-cta"
-                [disabled]="!canOpenCheckout() || checkoutOpen()">
+                [disabled]="!canOpenCheckout() || (checkoutOpen() && !!connectedWallet())">
           <!-- Before a wallet is connected the button connects one, with the
                SDK's words, and opens the same dialog as the header's Connect
                (HQ FORM-CONCEPT.md, "A form before a wallet is connected"). The
@@ -488,27 +488,7 @@
         }
       }
 
-      @if (openMintWentOut(); as sentence) {
-        <p role="status" data-testid="mint-went-out">{{ sentence }}</p>
-      } @else {
-        @if (mintState() === 'error' && mintError(); as errorMessage) {
-          <app-mint-error [userMessage]="mintUserMessage()" [userMessageCounts]="mintUserMessageCounts()" [errorMessage]="errorMessage" [failureCode]="mintFailureCode()" />
-        }
-        <!-- Keyed on the transaction alone, never on the mint state: the state
-             machine moves on whenever the form is touched, and the only copy
-             of a signed transaction must not disappear with it. -->
-        @if (secondTransaction(); as signed) {
-          <div class="form-section" data-testid="mint-second-transaction">
-            <p><button type="button" class="btn btn-sm btn-primary" data-testid="mint-second-transaction-copy"
-                       (click)="copySecondTransaction()">{{ secondTransactionCopy() === 'copied' ? 'Copied' : 'Copy the second transaction' }}</button></p>
-            @if (secondTransactionCopy() === 'by-hand') {
-              <p class="form-small">Copying did not work. Select the text here and copy it yourself.</p>
-              <textarea class="form-control form-control-sm font-monospace" rows="3" readonly aria-label="Second transaction"
-                        data-testid="mint-second-transaction-text">{{ signed }}</textarea>
-            }
-          </div>
-        }
-      }
+      <ng-container [ngTemplateOutlet]="mintOutcome" />
       @if (mintGateError(); as msg) {
         <div class="alert alert-danger form-notice" role="alert" data-testid="mint-gate-error">
           <span data-testid="mint-gate-error-message">❌ {{ msg }}</span>
@@ -620,6 +600,35 @@
                    [disabled]="mintRunning()" (click)="cancelCheckout()">Cancel</button></p>
       </div>
     }
+    <!-- What became of the click stands without a wallet too: a wallet that no
+         longer knows this site is gone together with its answer, and the
+         sentence says to connect it again. -->
+    @if (!connectedWallet()) {
+      <ng-container [ngTemplateOutlet]="mintOutcome" />
+    }
+    <ng-template #mintOutcome>
+      @if (openMintWentOut(); as sentence) {
+        <p role="status" data-testid="mint-went-out">{{ sentence }}</p>
+      } @else {
+        @if (mintState() === 'error' && mintError(); as errorMessage) {
+          <app-mint-error [userMessage]="mintUserMessage()" [userMessageCounts]="mintUserMessageCounts()" [errorMessage]="errorMessage" [failureCode]="mintFailureCode()" />
+        }
+        <!-- Keyed on the transaction alone, never on the mint state: the state
+             machine moves on whenever the form is touched, and the only copy
+             of a signed transaction must not disappear with it. -->
+        @if (secondTransaction(); as signed) {
+          <div class="form-section" data-testid="mint-second-transaction">
+            <p><button type="button" class="btn btn-sm btn-primary" data-testid="mint-second-transaction-copy"
+                       (click)="copySecondTransaction()">{{ secondTransactionCopy() === 'copied' ? 'Copied' : 'Copy the second transaction' }}</button></p>
+            @if (secondTransactionCopy() === 'by-hand') {
+              <p class="form-small">Copying did not work. Select the text here and copy it yourself.</p>
+              <textarea class="form-control form-control-sm font-monospace" rows="3" readonly aria-label="Second transaction"
+                        data-testid="mint-second-transaction-text">{{ signed }}</textarea>
+            }
+          </div>
+        }
+      }
+    </ng-template>
     <!-- Stands without a connected wallet too: the one that was asked is gone. -->
     @if (requestLeftOpen(); as sentence) {
       <div class="form-section" role="status" data-testid="mint-request-left-open">

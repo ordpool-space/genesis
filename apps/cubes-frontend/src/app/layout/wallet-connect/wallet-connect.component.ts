@@ -6,7 +6,7 @@ import { NgbModal, NgbModalRef, NgbPopover, NgbPopoverModule } from '@ng-bootstr
 // Both dist outputs are built by the SDK's prepare hook at install time.
 import {
   CONNECT_BUTTON_ACCESSIBLE_NAME, CONNECT_BUTTON_LABEL, CONNECT_PANEL_HEADING,
-  KnownOrdinalWallets, KnownOrdinalWalletType, makeWatchOnlyProbe, toWalletRequestError,
+  KnownOrdinalWallets, KnownOrdinalWalletType, makeWatchOnlyProbe,
   WalletCapability, WalletPickerView, walletPickerView, WalletRequestError, WalletService,
   WatchOnlyScriptType,
 } from 'ordpool-sdk';
@@ -21,9 +21,8 @@ import { CopyId } from '../copy-id';
  * behind the fact, or the fact alone when it gave none. The `message` of a
  * `WalletRequestError` is for a log and can be JSON or a bare code.
  */
-function connectFailure(err: unknown): string {
-  const failure = toWalletRequestError(err);
-  const words = failure instanceof WalletRequestError ? failure.walletMessage : failure.message;
+function connectFailure(err: Error): string {
+  const words = err instanceof WalletRequestError ? err.walletMessage : err.message;
   return words === null ? 'Connection failed.' : `Connection failed: ${words}`;
 }
 
@@ -176,7 +175,7 @@ export class WalletConnectComponent {
           // button repaints immediately.
           this.cdr.markForCheck();
         },
-        error: (err) => {
+        error: (err: Error) => {
           this.connectError.set(connectFailure(err));
           this.connectButtonDisabled.set(false);
           this.cdr.markForCheck();
