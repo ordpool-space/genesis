@@ -1,6 +1,6 @@
 /**
  * @test-kind unit
- * Real:   scripts/built-files.sh, git, a bare repository, the three build workflows, the deploy tool's package files
+ * Real:   scripts/built-files.sh, git, a bare repository, the three build workflows, the deploy tool's package files, the shell of the step that compares with main
  * Faked:  nothing
  * Proves: a folder that is not the built one, and a branch that does not exist, stop the deploy job before the step with the
  *         token; that job installs the deploy tool from a lockfile that names every package with its hash, and nothing else
@@ -159,6 +159,47 @@ describe('the deploy job of', () => {
     expect(build!.steps[1]).toContain('echo "sha=$sha" >> "$GITHUB_OUTPUT"');
     expect(deploy!.steps[0]).toContain('ref: ${{ needs.build.outputs.sha }}');
     expect(deploy!.steps[1]).toMatch(/^name: Still the head of main\n[\s\S]*if \[ "\$sha" != "\$main" \]; then\n[^\n]*\n +exit 1\n/);
+  });
+});
+
+describe('the step "Still the head of main"', () => {
+  let dir: string;
+  let main: string;
+  let job: string;
+
+  const git = (repo: string, ...args: string[]) =>
+    execFileSync('git', ['-C', repo, '-c', 'user.name=x', '-c', 'user.email=x@example.org', ...args], { encoding: 'utf8' }).trim();
+  /** The shell of the step as it stands in the workflow, run in the checkout of the job. */
+  const run = () => {
+    const step = jobsOf('build-cubes-frontend.yml')['deploy']!.steps.find((text) => text.startsWith('name: Still the head of main'))!;
+    const shell = step.split('run: |\n')[1]!.replace(/^ {8}/gm, '');
+    const r = spawnSync('bash', ['-e', '-c', shell], { cwd: job, encoding: 'utf8' });
+    return { status: r.status, out: r.stdout + r.stderr };
+  };
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'head-of-main-'));
+    main = join(dir, 'main');
+    job = join(dir, 'job');
+    execFileSync('git', ['init', '--quiet', '-b', 'main', main]);
+    git(main, 'commit', '--quiet', '--allow-empty', '-m', 'built');
+    execFileSync('git', ['clone', '--quiet', `file://${main}`, job]);
+  });
+  afterEach(() => rmSync(dir, { recursive: true }));
+
+  it('lets the head of main pass', () => {
+    expect(run()).toEqual({ status: 0, out: '' });
+  });
+
+  it('stops a build that main has moved past, and names both commits', () => {
+    const built = git(job, 'rev-parse', 'HEAD');
+    git(main, 'commit', '--quiet', '--allow-empty', '-m', 'newer');
+    expect(run()).toEqual({ status: 1, out: `::error::${built} is not the head of main (${git(main, 'rev-parse', 'HEAD')}), not deployed\n` });
+  });
+
+  it('stops when main cannot be read', () => {
+    git(main, 'branch', '-m', 'main', 'other');
+    expect(run()).toEqual({ status: 128, out: expect.stringContaining("couldn't find remote ref main") });
   });
 });
 

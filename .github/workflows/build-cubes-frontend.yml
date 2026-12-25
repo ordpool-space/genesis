@@ -194,8 +194,9 @@ jobs:
       run: scripts/built-files.sh check built "$BUILT" https://github.com/haushoppe/cubes-frontend-build.git main
 
     # A page that is still open loads its scripts by the names of its own build.
-    # The repository variable DROP_PREVIOUS_BUILD=true leaves them out, for a
-    # deploy that closes a security hole; it is deleted again right after.
+    # The repository variable DROP_PREVIOUS_BUILD=true leaves them out of the
+    # build repository; the CDN may still serve them. It is deleted again right
+    # after that deploy.
     - name: Keep the scripts of the build that is live now
       env:
         GH_TOKEN: ${{ secrets.GH_TOKEN }}

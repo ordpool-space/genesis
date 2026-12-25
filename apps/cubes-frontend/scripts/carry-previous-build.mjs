@@ -5,8 +5,8 @@
 //
 //   node scripts/carry-previous-build.mjs <new build> <live build>
 //
-// DROP_PREVIOUS_BUILD=true carries nothing. It is for a deploy that closes a
-// security hole, where the scripts before it must not stay reachable.
+// DROP_PREVIOUS_BUILD=true carries nothing: the build repository then holds the
+// new scripts only. The CDN may still serve the ones before them.
 import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
