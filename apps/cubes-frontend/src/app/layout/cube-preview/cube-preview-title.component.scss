@@ -1,9 +1,15 @@
 cite {
   font-weight: 500;
 
+  // A box of its own that leaves room for the quote marks beside it, so neither
+  // they nor a long word make the page wider than the screen.
+  display: inline-block;
+  max-width: calc(100% - 8rem);
+  overflow-wrap: anywhere;
+
   position: relative;
   margin: 0 auto;
-  padding: .5rem;
+  padding: 0 .5rem;
 }
 
 cite:before,
@@ -20,11 +26,11 @@ cite:after {
 cite:before {
   content: '“';
   left: -4rem;
-  top: -1rem;
+  top: -1.5rem;
 }
 
 cite:after {
   content: '”';
   right: -3rem;
-  bottom: -1rem;
+  bottom: -1.5rem;
 }

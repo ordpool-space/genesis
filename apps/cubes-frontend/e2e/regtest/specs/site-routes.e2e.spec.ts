@@ -6,10 +6,11 @@
  * Proves: the start page shows its title, the configurator heading, the six side inputs,
  *         the preview and its controls, the banner and an FAQ link to /faq; what the page makes of
  *         ord's and the cubes index's answers for what they have and do not have; /faq and an unknown
- *         route render; the detail route drops the banner; any console.error
+ *         route render; the detail route drops the banner; a long title makes no page wider than
+ *         the screen; any console.error
  *         or uncaught exception on an app page fails it
  */
-import { test, expect, Browser, BrowserContext, Page } from '@playwright/test';
+import { test, expect, Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { installContextErrorGuard, launchOfflineBrowser, regtestServiceUrls } from 'ordpool-sdk/e2e';
 
 import { CUBES_URL, openDetails, RENDERABLE_SIDE_IDS } from '../regtest-helpers';
@@ -206,6 +207,55 @@ test('site-routes: a cube the index names and ord does not have keeps the dark s
   const srcdoc = await page.locator('app-details iframe[apptoggleiframe]').getAttribute('srcdoc');
   expect(srcdoc).toContain('content="dark"');
   expect(srcdoc).toContain('<body></body>');
+
+  assertClean();
+  await context.close();
+});
+
+test('site-routes: a title of one long word fits the screen, in the form and on the detail page', async () => {
+  const { context, page, guard, assertClean } = await openPage();
+  const title = 'W'.repeat(60);
+  guard.expectBrowserError(/Failed to load resource: the server responded with a status of 404/, 'the cube content ord does not have');
+  const fits = async (shown: Locator, where: string) => {
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(shown).toBeVisible();
+      const box = await shown.boundingBox();
+      expect(box && box.x >= 0 && box.x + box.width <= width, `the title ${where} at ${width} px`).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `sideways scroll ${where} at ${width} px`).toBe(0);
+    }
+  };
+
+  await page.goto(CUBES_URL);
+  await openDetails(page, 'configurator-advanced');
+  await page.getByTestId('cube-title').fill(title);
+  await fits(page.locator('app-cube-preview-title cite').getByText(title, { exact: true }), 'in the form');
+
+  // A row as the index writes it, for an inscription this chain does not have.
+  await page.route('**/regtest-cubes-index/cubes.json', (route) => route.fulfill({ json: [{
+    inscriptionId: UNKNOWN_CUBE_ID, inscriptionNumber: 1, blockHeight: 1, timestamp: 1687527225, contentLength: 557 + title.length,
+    attributes: [{ trait_type: 'Title', value: title }], name: `Ordinal Cube #0 (${title})`,
+  }] }));
+  await page.goto(url(`inscription/${UNKNOWN_CUBE_ID}`));
+  await fits(page.locator('app-details').getByRole('heading', { name: `Ordinal Cube #0 (${title})`, exact: true }), 'in the heading of the detail page');
+  await fits(page.locator('app-details').getByRole('cell', { name: title, exact: true }), 'in the attributes of the detail page');
+
+  assertClean();
+  await context.close();
+});
+
+test('site-routes: the quote marks beside a title stay on the screen, however long its last line is', async () => {
+  const { context, page, assertClean } = await openPage();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(CUBES_URL);
+  await openDetails(page, 'configurator-advanced');
+  // One short word more each time, so the last line takes every length from nearly empty to full.
+  for (let words = 10; words <= 30; words++) {
+    const title = Array(words).fill('cube').join(' ');
+    await page.getByTestId('cube-title').fill(title);
+    await expect(page.locator('app-cube-preview-title cite')).toHaveText(title);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `sideways scroll with ${words} words`).toBe(0);
+  }
 
   assertClean();
   await context.close();

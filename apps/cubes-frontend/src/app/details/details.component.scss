@@ -33,6 +33,12 @@
   table-layout: fixed;
 }
 
+// A title may be one long word, and the name repeats it.
+h3,
+.attribute-value {
+  overflow-wrap: anywhere;
+}
+
 // The badge for a cube whose sides the browser refuses as a texture. Same
 // register as the family footer: dark card surface, hairline border, sharp
 // corners, orange only as the accent that marks it.

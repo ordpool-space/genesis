@@ -128,7 +128,7 @@
     @for (attribute of insc.meta?.attributes ?? []; track attribute) {
       <tr>
         <td>{{ attribute.trait_type }}:</td>
-        <td class="ps-2">
+        <td class="ps-2 attribute-value">
           @if (attribute.trait_type.includes('Side')) {
             <a [href]="environment.ordinalsExplorerDetails + attribute.value" target="_blank" rel="noopener" [title]="attribute.value">
               ◉ {{ attribute.value | shortId }}
