@@ -1651,7 +1651,8 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(component.effectiveFundingUtxo()).toBeNull();
         expect(el.querySelector(`[data-outpoint="${outpoint(COIN)}"]`)).toBeNull();
         expect(mintButton(el)!.disabled).toBe(true);
-        expect(el.textContent!.replace(/\s+/g, ' ')).toContain('A transaction you sent from this page is not confirmed yet, and your other coins do not cover this one. Wait for the next block, then try again.');
+        // The sentence asks to wait, so nothing beside it helps to send more bitcoin.
+        expect(lineText(el.querySelector('[data-testid="mint-insufficient-funds"]') ?? el)).toBe('A transaction you sent from this page is not confirmed yet, and your other coins do not cover this one. Wait for the next block, then try again.');
       });
 
       it('the browser has no room for the second transaction: nothing is handed out to sign, and Mint takes another click', async () => {

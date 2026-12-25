@@ -216,17 +216,20 @@
       }
 
       <!-- Nothing covers: the SDK's sentence for this case, word for word (how
-           much to send and where), and the address to copy. While the coins are
+           much to send and where), and the address to copy; the sentence that asks
+           to wait for a block names no address, so it has none. While the coins are
            still being read there is no such sentence: "send bitcoin" would name
            a cause this wallet does not have, and a reader who acts on it pays a
            transaction to fix nothing. -->
       @if (insufficientFunds(); as shortfall) {
         <div class="alert alert-warning form-notice" role="alert" data-testid="mint-insufficient-funds" [attr.data-kind]="shortfall.kind">
           <p class="form-statement" data-testid="mint-insufficient-funds-message">{{ insufficientFundsText() }}</p>
-          <p>
-            <button type="button" class="form-link" data-testid="mint-copy-payment-address"
-                    (click)="copyPaymentAddress(shortfall.paymentAddress)">{{ copiedAddress() === shortfall.paymentAddress ? 'Copied' : 'Copy address' }}</button>
-          </p>
+          @if (shortfall.kind !== 'waiting-for-block') {
+            <p>
+              <button type="button" class="form-link" data-testid="mint-copy-payment-address"
+                      (click)="copyPaymentAddress(shortfall.paymentAddress)">{{ copiedAddress() === shortfall.paymentAddress ? 'Copied' : 'Copy address' }}</button>
+            </p>
+          }
         </div>
       } @else if (viableRows().length === 0 && mintState() === 'ready' && fundingScanning()) {
         <p class="form-muted" data-testid="mint-funding-scanning">
