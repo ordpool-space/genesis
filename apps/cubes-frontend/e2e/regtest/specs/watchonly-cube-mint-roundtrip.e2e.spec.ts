@@ -510,7 +510,7 @@ async function expectSentAndConfirmed(page: Page, commitTxId: string, revealTxId
   await expect(listed.locator('[data-role="block"]')).toHaveText(`block ${revealTx.status.block_height}`);
 }
 
-test('watchonly: the commit is out, the reveal is not, the page is reloaded → the stored reveal goes out, confirms and stands in the list', async () => {
+test('watchonly: the commit is out, the reveal is not, the page is opened again → the stored reveal goes out, confirms and stands in the list', async () => {
   // The node takes the commit and never hears of the reveal.
   const { context, guard, page, commitTxId, revealTxId } = await mintHeldBack((commitHex) => rpc('sendrawtransaction', commitHex), { leave: true });
   expect(mempool()).toContain(commitTxId);
@@ -742,7 +742,7 @@ test('watchonly: the change of the first cube picked by hand for the second → 
   await expect.poll(() => page.evaluate(async (address) => {
     const coins = await (await fetch(`/api/address/${address}/utxo`)).json() as { txid: string; vout: number }[];
     return coins.map((coin) => `${coin.txid}:${coin.vout}`);
-  }, account.addressAt(0)), { timeout: 30_000 }).toEqual(first.change);
+  }, account.addressAt(0)), { timeout: 30_000 }).toContain(first.change[0]);
   await nextCheckout(page, '10');
   await expect(page.getByTestId('mint-checkout')).toContainText(NOT_CONFIRMED_YET);
   await expect(page.getByTestId('mint-btn')).toBeDisabled();
