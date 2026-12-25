@@ -448,8 +448,9 @@ async function expectBothCubes(mints: SentMint[]): Promise<void> {
  * A cube minted up to the first send, which `onPackage` answers for the node;
  * the page's other sends end without an answer, so it holds a signed pair and
  * lists the mint as open. Afterwards every request reaches the real services again.
+ * With `leave` the page is gone by then: a page that finds the commit sends the reveal at once.
  */
-async function mintHeldBack(onPackage: (commitHex: string) => void) {
+async function mintHeldBack(onPackage: (commitHex: string) => void, { leave = false } = {}) {
   const { account, context, guard, page } = await readyToMint();
 
   let pair: string[] = [];
@@ -475,6 +476,7 @@ async function mintHeldBack(onPackage: (commitHex: string) => void) {
   await gaveUp;
   // A row, not a tile: the page has asked the node about this mint and got its answer.
   await expect(listedMint(page, revealTxId).locator('[data-role="sentence"]')).toBeVisible();
+  if (leave) await page.goto('about:blank');
   await page.unrouteAll();
   guard.expectBrowserError(/Failed to load resource: the server responded with a status of 404/, 'the lookup of a transaction the network does not have');
   return { context, guard, page, commitHex: pair[0], commitTxId, revealTxId };
@@ -510,14 +512,14 @@ async function expectSentAndConfirmed(page: Page, commitTxId: string, revealTxId
 
 test('watchonly: the commit is out, the reveal is not, the page is reloaded → the stored reveal goes out, confirms and stands in the list', async () => {
   // The node takes the commit and never hears of the reveal.
-  const { context, guard, page, commitTxId, revealTxId } = await mintHeldBack((commitHex) => rpc('sendrawtransaction', commitHex));
+  const { context, guard, page, commitTxId, revealTxId } = await mintHeldBack((commitHex) => rpc('sendrawtransaction', commitHex), { leave: true });
   expect(mempool()).toContain(commitTxId);
   expect(mempool()).not.toContain(revealTxId);
-  // electrs has to know the commit, or the reloaded page rightly finds neither.
+  // electrs has to know the commit, or the page rightly finds neither.
   await expect.poll(() => txLookup(page, commitTxId)).toBe(200);
 
-  // The page goes, and with it everything it held in memory.
-  await page.reload();
+  // The page comes back without everything it held in memory.
+  await page.goto(CUBES_URL);
   await expectSentAndConfirmed(page, commitTxId, revealTxId);
   guard.assertClean();
   await context.close();
