@@ -689,7 +689,11 @@ test('watchonly: a waiting pair kept under the earlier key is found after the up
   await expect.poll(() => txLookup(page, commitTxId)).toBe(200);
   await page.reload();
   await expectSentAndConfirmed(page, commitTxId, revealTxId);
-  await expect.poll(() => keptMints(page)).toEqual([[['confirmed', commitTxId, revealTxId]], []]);
+  // One block deep it keeps its transactions where they are.
+  await expect.poll(() => keptMints(page)).toEqual([[], [['confirmed', commitTxId, revealTxId]]]);
+  // Six deep it is settled. No reload: the page looks again every 30 seconds.
+  await waitForElectrsSync(mineBlocks(5));
+  await expect.poll(() => keptMints(page), { timeout: 60_000 }).toEqual([[['confirmed', commitTxId, revealTxId]], []]);
   guard.assertClean();
   await context.close();
 });
