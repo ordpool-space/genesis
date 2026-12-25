@@ -57,6 +57,17 @@ The signed ticket for `mintAllowlist` contains the address of the buyer and the 
 - `price` is 0 after deployment. Without a signer, `setSaleStatus(true)` lets everybody mint for free, bots included. Set price and signer first, then open the sale.
 - A borrower can use a lent GenesisToken or MosaicToken as a tile of a mosaic. That is intended, but each token can be a tile only once, and the lender gets it back used.
 
-## BEFORE LENDING IS SWITCHED ON
+## CAN THE ARTISTTOKEN BE USED?
 
-The deployed ArtistToken can be used with lending, if the admin knows the way out above. A corrected ArtistToken is the better choice for a fresh start, because then the lender does not depend on the admin.
+**Yes.** The deployed ArtistToken works for what it was built for: mint or gift a token, agree to the terms on-chain, take the agreement back, pass the token on, lend it and get it back. Minting counts as agreeing. The agreement does not travel with the token, a new holder agrees on their own.
+
+Its flaw costs convenience, not tokens:
+
+- **Lending:** can be switched on, if the admin knows the way out described under flaw 1. Without the admin, a lender may have to wait for the borrower.
+- **Marketplaces:** holders who agreed have to take the agreement back before they sell their last token.
+
+**It is not soulbound.** Everybody can give away, sell or lend it. That cannot be added to the deployed contract.
+
+**For a real start, deploy a new one.** Nothing is lost by that: only token 0 exists, and it belongs to the owner of the contract. A new version contains the fix from flaw 1. If the token is meant to stay with the artist, forbid transfers and lending in the new version, then the faulty function is not needed at all.
+
+The other five contracts can be used as they are. Set price, signer and metadata address before the sale is opened.
