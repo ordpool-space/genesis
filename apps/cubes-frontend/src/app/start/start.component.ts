@@ -916,6 +916,16 @@ export class StartComponent {
   // ---------- Checkout state ----------
 
   protected readonly checkoutOpen = signal(false);
+  /**
+   * Whether the open checkout has anything to say. Without a wallet that is
+   * only what became of a click on Mint: a request still open, a signed pair
+   * on its way, an error, a mint that went out, a second transaction to copy.
+   * It is hidden rather than closed, so it is back with the next wallet.
+   */
+  protected readonly checkoutShown = computed(() => this.checkoutOpen() && (
+    this.connectedWallet() !== null || this.mintRunning() || this.requestLeftOpen() !== null
+    || this.openMintWentOut() !== null || (this.mintState() === 'error' && !!this.mintError()) || this.secondTransactions().length > 0
+  ));
   protected readonly canOpenCheckout = computed(() => this.mintForm().valid() && this.sidesRender() && !this.titleTooLong());
 
   /**

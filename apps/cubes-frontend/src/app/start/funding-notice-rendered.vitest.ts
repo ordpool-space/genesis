@@ -1875,6 +1875,60 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           await vi.waitFor(() => { expect(byHand(el)).toEqual([reveal]); }, { timeout: 10_000, interval: 50 });
         });
 
+        const checkout = (el: HTMLElement) => { TestBed.tick(); return el.querySelector('[data-testid="mint-checkout"]'); };
+        const signed = (unsigned: string) => {
+          const tx = Transaction.fromPSBT(base64.decode(unsigned));
+          tx.sign(dummy.dummyPrivateKey);
+          return base64.encode(tx.toPSBT());
+        };
+
+        it('nothing was sent: without a wallet the open checkout is hidden, and it is back with the next wallet', async () => {
+          stubCoin(SEPARATE.payment, builtCoin({}));
+          const el = await renderedCheckout(SEPARATE);
+          const first = TestBed.inject(WalletService).connectedWallet$.value!;
+          expect([checkout(el) !== null, el.querySelector('[data-testid="mint-cost-estimate"]')]).toEqual([true, null]);
+          await switchTo(null);
+          expect(checkout(el)).toBeNull();
+          expect(lineText(el.querySelector('[data-testid="mint-cta"]')!)).toBe('Connect a wallet');
+          expect(el.querySelector('[data-testid="mint-cost-estimate"]')).not.toBeNull();
+          await switchTo(first);
+          expect(checkout(el)).not.toBeNull();
+          await vi.waitFor(() => { expect(mintLocked(el)).toBe(false); }, { timeout: 10_000, interval: 50 });
+        });
+
+        it('the signed pair is on its way: the page still says so without a wallet, and then what became of it', async () => {
+          payment = 'no answer';
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+          const { el, unsigned, sign, sends, answerSends } = await mintAsked();
+          let answer: (response: Response) => void = () => undefined;
+          answerSends([accepted, () => new Promise<Response>((resolve) => { answer = resolve; }), down, down, down, down]);
+          sign(signed(unsigned()));
+          await vi.waitFor(() => { expect(sends.map((u) => u.replace(/^.*\/api/, ''))).toEqual(['/txs/test', '/txs/package']); }, { timeout: 10_000, interval: 50 });
+          await switchTo(null);
+          expect(mintButton(el)).toBeNull();
+          expect([checkout(el) !== null, told(el), el.querySelectorAll('[data-testid="mint-running"]').length]).toEqual([true, 'Signed. Sending now, please wait.', 1]);
+          // Nothing offers to give up what is already out.
+          expect(el.querySelector('[data-testid="mint-stop-waiting"]')).toBeNull();
+          answer(down());
+          await vi.waitFor(() => { expect(told(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
+          expect(checkout(el)).not.toBeNull();
+          expect(shownError(el)).toBe('❌ Your payment may already be on its way, but the inscription transaction was not accepted. '
+            + 'Nothing is lost while the signed transaction is kept: keep this page open and send it again.');
+          expect(kept().map((e) => [e.commit.txid, e.reveal.txid])).toEqual([sentPair]);
+        });
+
+        it('a second transaction of an earlier click stays without a wallet, named by its payment', async () => {
+          const { el, before: first } = await onlyHere();
+          const [paid] = sentPair;
+          await switchTo(null);
+          await switchTo(first);
+          await vi.waitFor(() => { expect(mintLocked(el)).toBe(false); }, { timeout: 10_000, interval: 50 });
+          mintButton(el)!.click();
+          await vi.waitFor(() => { expect(shownError(el)).toContain('Your browser has no room left to keep the second transaction'); }, { timeout: 10_000, interval: 50 });
+          await switchTo(null);
+          expect([checkout(el) !== null, copies(el).length, [...el.querySelectorAll('[data-testid="mint-second-transaction-payment"] button')].map((b) => b.getAttribute('title'))]).toEqual([true, 1, [paid]]);
+        });
+
         it('the sentence that the inscription was sent stands without a wallet too', async () => {
           const { el } = await failedMint([down]);
           payment = 'known';
