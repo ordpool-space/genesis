@@ -51,6 +51,9 @@ jobs:
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.head.outputs.sha }}
+      sha256: ${{ steps.digest.outputs.sha256 }}
     defaults:
       run:
         working-directory: apps/cubes-frontend
@@ -60,8 +63,10 @@ jobs:
       with:
         # The sha the e2e run tested; empty on workflow_dispatch, which checks out main.
         ref: ${{ github.event.workflow_run.head_sha }}
+        persist-credentials: false
 
     - name: Only the head of main, tested green by the e2e matrix
+      id: head
       env:
         GH_TOKEN: ${{ github.token }}
         REPO: ${{ github.repository }}
@@ -81,6 +86,7 @@ jobs:
           echo "::error::no successful e2e run on main for $sha, not deployed. Dispatch e2e-cubes-regtest.yml on main first."
           exit 1
         fi
+        echo "sha=$sha" >> "$GITHUB_OUTPUT"
         echo "deploying $sha, the head of main, with $green successful e2e run(s)"
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
       with:
@@ -116,6 +122,77 @@ jobs:
         HAUSHOPPE_TIP_ADDRESS: ${{ secrets.HAUSHOPPE_TIP_ADDRESS }}
       run: npm run build
 
+    - name: Digest of the built files
+      id: digest
+      run: |
+        sha256=$(../../scripts/built-files.sh digest dist)
+        echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+
+    - name: Hand the built files to the deploy job
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: cubes-frontend-dist
+        path: apps/cubes-frontend/dist
+        include-hidden-files: true
+        if-no-files-found: error
+        retention-days: 7
+
+  # A machine of its own: where the deploy token is, no package of the build runs,
+  # only the deploy tool, whose lockfile names every package with its hash.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    # One deploy at a time, and none is cut off halfway.
+    concurrency:
+      group: deploy-cubes-frontend-build
+      cancel-in-progress: false
+
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        ref: ${{ needs.build.outputs.sha }}
+        persist-credentials: false
+        sparse-checkout: |
+          .github/deploy-tool
+          apps/cubes-frontend/scripts
+          scripts
+    # This job can be started again on its own, long after its build.
+    - name: Still the head of main
+      run: |
+        set -euo pipefail
+        sha="$(git rev-parse HEAD)"
+        git fetch --quiet --depth=1 origin main
+        main="$(git rev-parse FETCH_HEAD)"
+        if [ "$sha" != "$main" ]; then
+          echo "::error::$sha is not the head of main ($main), not deployed"
+          exit 1
+        fi
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: '26.15.1'
+
+    - name: Install the deploy tool
+      working-directory: .github/deploy-tool
+      run: npm ci --ignore-scripts
+
+    - name: Fetch the built files
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name cubes-frontend-dist --dir built
+
+    # The repository is private, so git asks gh for the token to see the branch.
+    - name: Check that they are the files that were built
+      env:
+        BUILT: ${{ needs.build.outputs.sha256 }}
+        GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        GIT_CONFIG_COUNT: "1"
+        GIT_CONFIG_KEY_0: credential.helper
+        GIT_CONFIG_VALUE_0: '!gh auth git-credential'
+      run: scripts/built-files.sh check built "$BUILT" https://github.com/haushoppe/cubes-frontend-build.git main
+
     # A page that is still open loads its scripts by the names of its own build.
     # The repository variable DROP_PREVIOUS_BUILD=true leaves them out, for a
     # deploy that closes a security hole; it is deleted again right after.
@@ -126,16 +203,16 @@ jobs:
       run: |
         set -euo pipefail
         gh repo clone haushoppe/cubes-frontend-build "$RUNNER_TEMP/live-build" -- --quiet --depth 1 --branch main
-        node scripts/carry-previous-build.mjs dist "$RUNNER_TEMP/live-build"
+        node apps/cubes-frontend/scripts/carry-previous-build.mjs built "$RUNNER_TEMP/live-build"
 
     - name: Deploy to haushoppe/cubes-frontend-build@main
       env:
         GH_TOKEN: ${{ secrets.GH_TOKEN }}
       run: |
-        npx angular-cli-ghpages@3.1.2 \
+        .github/deploy-tool/node_modules/.bin/angular-cli-ghpages \
           --repo=https://github.com/haushoppe/cubes-frontend-build.git \
           --branch=main \
-          --dir=dist \
+          --dir=built \
           --name="The Buildbot" \
           --email=noreply@haushoppe.art \
           --no-notfound \
