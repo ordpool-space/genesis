@@ -8,7 +8,8 @@
  * Faked:  nothing
  * Proves: a cube's detail page loads from the index, ArrowRight and ArrowLeft move to the
  *         older and the newer neighbour, and ArrowRight on the start page moves the cube list
- *         to its second page, each landing on the exact cube the mint order puts there
+ *         to its second page, each landing on the exact cube the mint order puts there; a click on
+ *         the picture of a cube in the list opens its detail page
  */
 import { test, expect, Browser, BrowserContext, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -42,7 +43,7 @@ import {
 } from 'ordpool-sdk/e2e';
 
 import { environment as regtestEnvironment } from '../../../src/environments/environment.regtest';
-import { CUBES_URL, expectedRegtestCubeHtml, RENDERABLE_SIDE_IDS } from '../regtest-helpers';
+import { cubeDrawn, CUBES_URL, expectedRegtestCubeHtml, RENDERABLE_SIDE_IDS } from '../regtest-helpers';
 
 /**
  * One more cube than the start page lists per page (12), so the list has a
@@ -323,6 +324,22 @@ test('cube-navigation: ArrowRight advances the cube list to the next page', asyn
   await expect(page).toHaveURL(new URL('?page=2', CUBES_URL).href);
   await expect(page.locator('ngb-pagination .page-item.active')).toContainText('2');
   await expect.poll(tileHrefs).toEqual([href(1)]);
+
+  assertClean();
+  await context.close();
+});
+
+test('cube-navigation: a click on a cube in the list opens its detail page', async () => {
+  const { context, page, assertClean } = await openPage();
+  await page.goto(CUBES_URL);
+  const cube = page.locator(`[data-testid="minted-cubes-grid"] a[href="/inscription/${cubeIds[MIDDLE]}"] iframe`);
+  // Drawn, so the frame is really the thing under the pointer.
+  await cubeDrawn(cube);
+  const box = (await cube.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+  await expect(page).toHaveURL(detailUrl(cubeIds[MIDDLE]));
+  await expect(heading(page)).toHaveText(cubeName(MIDDLE));
 
   assertClean();
   await context.close();

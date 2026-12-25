@@ -391,11 +391,14 @@ jobs:
         # Build electrs + the shared ord image via buildx bake against the SDK's
         # shipped compose + gha-cache overlay (from node_modules) so the overlay's
         # cache_from/to take effect; bake loads the image (it has an `image:` name)
-        # for the following --no-build up. ord + ord-stock share ONE image, so the
-        # build produces it once and both containers start from it. E2E_PREFIX
-        # and the host ports come from the slot, the build contexts job-level.
+        # for the following --no-build up. ord + ord-stock share ONE image name,
+        # and two services of one build call store it at the same time, which can
+        # fail with "already exists": so ord-stock gets its own call, answered from
+        # the layers of the first. E2E_PREFIX and the host ports come from the slot,
+        # the build contexts job-level.
         run: |
-          docker compose -f node_modules/ordpool-sdk/e2e/docker-compose.regtest.yml -f node_modules/ordpool-sdk/e2e/docker-compose.gha-cache.yml --profile ord-stock --profile cat21-ord --profile ordpool-backend build electrs ord-stock ord ordpool-backend
+          docker compose -f node_modules/ordpool-sdk/e2e/docker-compose.regtest.yml -f node_modules/ordpool-sdk/e2e/docker-compose.gha-cache.yml --profile ord-stock --profile cat21-ord --profile ordpool-backend build electrs ord ordpool-backend
+          docker compose -f node_modules/ordpool-sdk/e2e/docker-compose.regtest.yml -f node_modules/ordpool-sdk/e2e/docker-compose.gha-cache.yml --profile ord-stock --profile cat21-ord --profile ordpool-backend build ord-stock
           docker compose -f node_modules/ordpool-sdk/e2e/docker-compose.regtest.yml --profile ord-stock --profile cat21-ord --profile ordpool-backend up -d --no-build bitcoind electrs ord-stock ord ordpool-backend
 
       - name: Mine 101 blocks + create funding wallet

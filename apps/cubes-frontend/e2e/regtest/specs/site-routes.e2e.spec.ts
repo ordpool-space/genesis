@@ -7,11 +7,12 @@
  *         the preview and its controls, the banner and an FAQ link to /faq; what the page makes of
  *         ord's and the cubes index's answers for what they have and do not have; /faq and an unknown
  *         route render; the detail route drops the banner; a long title makes no page wider than
- *         the screen; any console.error
+ *         the screen; a tap on the wallet dialog the moment it opens reaches the dialog, and a
+ *         clicked cube gets the keyboard; any console.error
  *         or uncaught exception on an app page fails it
  */
 import { test, expect, Browser, BrowserContext, Locator, Page } from '@playwright/test';
-import { installContextErrorGuard, launchOfflineBrowser, regtestServiceUrls } from 'ordpool-sdk/e2e';
+import { installContextErrorGuard, launchOfflineBrowser, phoneContextOptions, regtestServiceUrls } from 'ordpool-sdk/e2e';
 
 import { CUBES_URL, openDetails, RENDERABLE_SIDE_IDS } from '../regtest-helpers';
 
@@ -255,6 +256,60 @@ test('site-routes: the quote marks beside a title stay on the screen, however lo
     await page.getByTestId('cube-title').fill(title);
     await expect(page.locator('app-cube-preview-title cite')).toHaveText(title);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `sideways scroll with ${words} words`).toBe(0);
+  }
+
+  assertClean();
+  await context.close();
+});
+
+test('site-routes: a tap on the wallet dialog the moment it opens reaches the dialog, twenty times in a row', async () => {
+  const context = await browser.newContext(phoneContextOptions('iphone'));
+  const guard = installContextErrorGuard(context);
+  let spot: { x: number; y: number } | undefined;
+  const reached: string[] = [];
+  // A new page each time: the first opening is the one a reader taps into.
+  for (let i = 0; i < 20; i++) {
+    const page = await context.newPage();
+    await page.goto(CUBES_URL);
+    // The banner's cube runs behind the dialog's first row on a phone.
+    await expect(page.locator('app-banner iframe')).toBeVisible();
+    await page.evaluate(() => {
+      const taps: string[] = [];
+      Object.assign(window, { taps });
+      document.addEventListener('pointerdown', (e) => {
+        taps.push((e.target as Element).closest('[data-testid]')?.getAttribute('data-testid') ?? '');
+      }, true);
+    });
+    await page.getByTestId('wallet-connect-btn').click();
+    const row = page.getByTestId('wallet-row-xverse');
+    // No wait for the dialog to stand still: a quick reader taps while it still slides in.
+    await row.waitFor();
+    if (!spot) {
+      const box = (await row.boundingBox())!;
+      spot = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    }
+    await page.mouse.click(spot.x, spot.y);
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    reached.push((await page.evaluate(() => (window as unknown as { taps: string[] }).taps))[1]);
+    await page.close();
+  }
+  expect(reached).toEqual(Array(20).fill('wallet-row-xverse'));
+
+  guard.assertClean();
+  await context.close();
+});
+
+test('site-routes: a clicked cube gets the keyboard, for the key that stops it', async () => {
+  const { context, page, assertClean } = await openPage();
+  await page.goto(CUBES_URL);
+  for (const place of ['app-banner', 'app-cube-preview']) {
+    const cube = page.locator(`${place} iframe`);
+    await cube.scrollIntoViewIfNeeded();
+    await expect(cube, place).toHaveCSS('pointer-events', 'none');
+    const box = (await cube.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(cube, place).toBeFocused();
   }
 
   assertClean();

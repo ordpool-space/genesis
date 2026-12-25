@@ -16,7 +16,11 @@
   border: 0;
 }
 
-.banner-poster { object-fit: cover; }
+.banner-poster {
+  object-fit: cover;
+  // A click belongs to the box both share, which hands the cube the keyboard.
+  pointer-events: none;
+}
 
 // https://www.w3schools.com/howto/howto_css_cutout_text.asp
 .image-container {

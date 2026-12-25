@@ -97,7 +97,7 @@ export async function stateShots(page: Page, target: Locator, name: string, cube
  * scrolled to, and the scene counts only in an iframe that is still there after
  * two of its frames.
  */
-async function cubeDrawn(cube?: Locator): Promise<void> {
+export async function cubeDrawn(cube?: Locator): Promise<void> {
   if (!cube) return;
   const twoFrames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   await cube.locator('..').scrollIntoViewIfNeeded();

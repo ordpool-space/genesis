@@ -51,6 +51,17 @@ p, app-alert {
   }
 }
 
+// A cube takes no touch and no click: the page around it does. The browser
+// hands a tap on a dialog that has just opened to the frame behind it, because
+// it still goes by the picture before; a frame that never takes one leaves
+// nothing to mix up. The rule holds at all times for that reason, one that
+// starts with the dialog comes too late. A clicked cube still gets the keyboard
+// (cube-focus.ts). Every cube's frame is sandboxed; a frame a wallet puts on the
+// page is not ours and keeps its clicks.
+iframe[sandbox] {
+  pointer-events: none;
+}
+
 button:disabled {
   cursor: not-allowed;
   pointer-events: all !important;

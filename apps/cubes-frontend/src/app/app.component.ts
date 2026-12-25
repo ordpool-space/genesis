@@ -11,6 +11,7 @@ import { BannerComponent } from './layout/banner/banner.component';
 import { FooterComponent } from './layout/footer/footer.component';
 import { HeaderComponent } from './layout/header/header.component';
 import { CustomScrollService } from './custom-scroll.service';
+import { focusClickedCube } from './shared/utils/cube-focus';
 
 @Component({
   // Native element selector on purpose: this component IS the page's <body>.
@@ -19,6 +20,7 @@ import { CustomScrollService } from './custom-scroll.service';
   styleUrls: ['./app.component.scss'],
   host: {
     'data-bs-theme': 'dark',
+    '(click)': 'focusClickedCube($event)',
   },
   imports: [
     BannerComponent,
@@ -31,6 +33,8 @@ export class AppComponent {
   customScroll = inject(CustomScrollService);
 
   router = inject(Router);
+
+  protected readonly focusClickedCube = focusClickedCube;
 
   hideBanner = toSignal(
     this.router.events.pipe(
