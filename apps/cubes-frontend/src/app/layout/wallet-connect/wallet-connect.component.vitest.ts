@@ -173,6 +173,23 @@ describe('WalletConnectComponent: watch-only connect', () => {
     expect(shown()).toBe(sentence);
   });
 
+  it('a connect declined in Xverse reads as the fact alone, and the button takes the next click', async () => {
+    // Xverse's whole answer to a declined address request is this bare word (ordpool-sdk, docs/wallet-providers-mapping.md, ERR-03).
+    vi.stubGlobal('XverseProviders', { BitcoinProvider: { connect: () => Promise.reject('cancel') } });
+    const storage = { getValue: () => null, setValue: () => undefined, removeItem: () => undefined };
+    const wallets = new WalletService({ storage, network: Network.Regtest });
+    connectWallet.mockImplementationOnce((type: KnownOrdinalWalletType) => wallets.connectWallet(type));
+    const c = component as unknown as { connectError(): string | null; connectButtonDisabled(): boolean };
+    component.connectWallet(KnownOrdinalWalletType.xverse);
+    expect(c.connectButtonDisabled()).toBe(true);
+    try {
+      await vi.waitFor(() => { expect(c.connectError()).not.toBeNull(); }, { timeout: 10_000, interval: 50 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect([c.connectError(), c.connectButtonDisabled()]).toEqual(['Connection failed.', false]);
+  });
+
   it('guards an empty key: shows the paste hint and makes no wallet call', () => {
     component.setXpubInput('   ');
     component.connectXpub();

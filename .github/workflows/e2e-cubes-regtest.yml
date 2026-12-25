@@ -134,6 +134,10 @@ jobs:
           # (before a wallet, a clean coin, Details, the coin list), pictured at
           # 1280 and 390 px. Watch-only, no extension needed.
           - form-kit
+          # A phone: the picker's link into Xverse's app, a declined connect and a
+          # declined signature, then a mint, on Android and iPhone profiles. The
+          # app's browser is the SDK's replica, so it needs no extension.
+          - phone-app-mint
           # Oyl removed 2026-08-06: vendor decommissioned the mainnet.ordit.io
           # relay-validator backend the extension calls during signPsbt
           # (DNS NXDOMAIN). The .crx still installs but every sign attempt
