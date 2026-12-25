@@ -141,8 +141,12 @@ const SEPARATE = { ordinals: dummy.addressP2TR, payment: dummy.addressP2WPKH };
 /** Watch-only identity that keeps ordinals and spending money on ONE address. */
 const ONE_ADDRESS = { ordinals: dummy.addressP2TR, payment: dummy.addressP2TR };
 
-/** The wallet's only coin; it covers the mint at the spec's fee rate. */
-const COIN: TxnOutput = electrsConfirmedUtxoFixture({ txid: 'c'.repeat(64), vout: 0, value: 40_000 });
+/** The id of the wallet's only coin in the nth test: the SDK keeps the coins a page has spent, and one file is one page. */
+const coinTxid = (n: number) => `${'c'.repeat(8)}${n.toString(16).padStart(48, '0')}${'c'.repeat(8)}`;
+/** The wallet's only coin; it covers the mint at the spec's fee rate. Every test has its own. */
+const COIN: TxnOutput = electrsConfirmedUtxoFixture({ txid: coinTxid(0), vout: 0, value: 40_000 });
+let testNumber = 0;
+beforeEach(() => { COIN.txid = coinTxid(++testNumber); });
 const outpoint = (u: TxnOutput) => `${u.txid}:${u.vout}`;
 
 const INSCRIPTION = `${'1'.repeat(64)}i0`;
@@ -2330,9 +2334,9 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           if (mintButton(el)?.disabled !== false) throw new Error('Mint still disabled after the tick');
         }, { timeout: 10_000, interval: 50 });
 
-        // One inscription exchanged for another: the sentence, with its count, reads the same.
-        const exchanged = [...toMiner.slice(0, 11), `${'9'.repeat(64)}i0`];
-        stubCapturedCoin(SEPARATE.payment, twoDestinations(toTip, exchanged));
+        // Two inscriptions have changed places: the sentences, with their counts, read the same.
+        const exchanged = [...toMiner.slice(0, 11), toTip[11]];
+        stubCapturedCoin(SEPARATE.payment, twoDestinations([...toTip.slice(0, 11), toMiner[11]], exchanged));
         const given = vi.spyOn(InscribeMintOrchestrator.prototype, 'setAssetConsents');
         mintButton(el)?.click();
         await vi.waitFor(() => {
