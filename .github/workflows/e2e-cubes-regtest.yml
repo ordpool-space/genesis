@@ -70,8 +70,7 @@ jobs:
         wallet:
           # Adding a wallet: create
           # `apps/cubes-frontend/e2e/regtest/specs/<name>-cube-mint-roundtrip.e2e.spec.ts`
-          # + add it here + add a matching Cache/Download step in
-          # the .crx block below.
+          # + add it here + in WALLETS_WITH_CRX, if it comes as a .crx.
           #
           # See ../WALLET-COMPATIBILITY.md for the coverage matrix +
           # per-wallet blockers (most non-Xverse connectors ignore
@@ -104,7 +103,7 @@ jobs:
           # everything, so this is the blocking case.
           - funding-warning
           # The notice half, on Leather, which hands out a separate payment
-          # address. Needs the leather .crx, so it reuses that cache step below.
+          # address. Needs the leather .crx (WALLET_EXTENSION).
           - funding-notice
           # The third funding state: a coin that CAN fund and over-pays, because
           # its change is too small to keep. Watch-only, no extension needed.
@@ -112,7 +111,7 @@ jobs:
           # Xverse with its separate payment address: a cat coin and an inscription
           # coin on the ORDINALS address are never offered in the coin list and
           # never spent by a mint clicked through to the broadcast (asset-safety
-          # matrix row 12). Needs the xverse .crx, so it reuses those steps below.
+          # matrix row 12). Needs the xverse .crx (WALLET_EXTENSION).
           - ordinals-coins
           # Not a wallet: the one lane built with the rare palindrome check ON
           # (CUBES_RARE_PALINDROMES=on, set on the run step below). Every other
@@ -158,6 +157,13 @@ jobs:
       # The production cubes indexer, run against this lane's chain by
       # regtest-bootstrap.sh (build-cubes-index.sh).
       CUBES_INDEX_SRC: ${{ github.workspace }}/_ordinal-cubes-index
+      # The extension this lane drives: its own wallet, or the one a lane that
+      # is no wallet borrows. The specs load it from WALLET_EXTENSION_DIR.
+      WALLET_EXTENSION: ${{ matrix.wallet == 'ordinals-coins' && 'xverse' || matrix.wallet == 'funding-notice' && 'leather' || matrix.wallet }}
+      WALLET_EXTENSION_DIR: ${{ github.workspace }}/apps/cubes-frontend/e2e/regtest/extensions/${{ matrix.wallet == 'ordinals-coins' && 'xverse' || matrix.wallet == 'funding-notice' && 'leather' || matrix.wallet }}
+      WALLET_CRX_DIR: ${{ github.workspace }}/apps/cubes-frontend/e2e/regtest/extensions/.crx/${{ matrix.wallet == 'ordinals-coins' && 'xverse' || matrix.wallet == 'funding-notice' && 'leather' || matrix.wallet }}
+      # The wallets that come as a .crx. The CAT-21 wallet is built from source.
+      WALLETS_WITH_CRX: '["xverse", "leather", "unisat", "wizz", "okx", "alby"]'
     defaults:
       run:
         working-directory: apps/cubes-frontend
@@ -272,39 +278,30 @@ jobs:
       - name: Install Playwright chromium + system deps
         run: ./node_modules/.bin/playwright install --with-deps chromium
 
-      # Cache the unpacked wallet extension keyed by the version
-      # pinned in playwright-bootstrap.sh. First run per version:
-      # download + unzip (~5 s + GitHub API call). Subsequent
-      # runs: cache hit, no PAT scope needed.
-      - name: Cache Xverse extension
-        if: matrix.wallet == 'xverse' || matrix.wallet == 'ordinals-coins'
-        id: xverse-cache
+      # The wallet file comes from ordpool-sdk's release mirror through the
+      # SDK's own script, which knows the version, the sha256 and the signing
+      # key of each file. The cache holds the .crx alone. The script runs on
+      # every run, cached or not: it checks the file and unpacks it anew.
+      - name: Cache the wallet's .crx
+        if: contains(fromJSON(env.WALLETS_WITH_CRX), env.WALLET_EXTENSION)
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: apps/cubes-frontend/e2e/regtest/extensions/xverse
-          # Version tag lives in playwright-bootstrap.sh; keep in
-          # sync manually — a bump there needs a bump here.
-          key: xverse-extension-v2.3.2
+          path: ${{ env.WALLET_CRX_DIR }}
+          key: wallet-crx-${{ env.WALLET_EXTENSION }}-${{ hashFiles('apps/cubes-frontend/node_modules/ordpool-sdk/e2e/playwright/playwright-bootstrap.sh') }}
 
-      - name: Fetch Xverse .crx from ordpool-sdk release mirror
-        # Not gated on cache-hit: the bootstrap re-reads the cached
-        # manifest version and only re-downloads on a mismatch (else it
-        # exits in <1s). So a VERSION bump in the script self-heals even if
-        # the cache key below wasn't bumped — a stale key costs a re-fetch,
-        # never a wrong build.
-        if: matrix.wallet == 'xverse' || matrix.wallet == 'ordinals-coins'
+      - name: Check and unpack the wallet's .crx
+        if: contains(fromJSON(env.WALLETS_WITH_CRX), env.WALLET_EXTENSION)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash e2e/regtest/playwright-bootstrap.sh xverse
+        run: bash node_modules/ordpool-sdk/e2e/playwright/playwright-bootstrap.sh "$WALLET_EXTENSION"
 
       # CAT-21 wallet doesn't ship a published .crx yet (unlike
       # Xverse/Leather/Unisat/OKX/Phantom/Wizz/Alby which are
       # mirrored on ordpool-space/ordpool-sdk releases). Same pattern
       # as cat21-indexer/.github/workflows/e2e-regtest-mint-cat21wallet.yml:
       # checkout cat21-wallet source, pnpm build, then hand the
-      # unpacked dist to playwright-bootstrap.sh via the
-      # CAT21_WALLET_LOCAL_DIST env-var branch (the bootstrap script
-      # already supports this at line 97).
+      # unpacked dist to the SDK's playwright-bootstrap.sh in
+      # CAT21_WALLET_LOCAL_DIST.
       - name: Checkout cat21-wallet (extension source)
         if: matrix.wallet == 'cat21wallet'
         working-directory: ${{ github.workspace }}
@@ -377,86 +374,7 @@ jobs:
         if: matrix.wallet == 'cat21wallet'
         env:
           CAT21_WALLET_LOCAL_DIST: ${{ github.workspace }}/_cat21-wallet-src/apps/extension/dist
-        run: bash e2e/regtest/playwright-bootstrap.sh cat21wallet
-
-      - name: Cache Leather extension
-        # funding-notice drives Leather too: it is the only wallet here that
-        # hands out a SEPARATE payment address, which is what makes the notice
-        # path reachable at all.
-        if: matrix.wallet == 'leather' || matrix.wallet == 'funding-notice'
-        id: leather-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: apps/cubes-frontend/e2e/regtest/extensions/leather
-          # Version tag lives in playwright-bootstrap.sh; keep in sync
-          # manually — a bump there needs a bump here.
-          key: leather-extension-v6.102.0
-
-      - name: Fetch Leather .crx from ordpool-sdk release mirror
-        if: matrix.wallet == 'leather' || matrix.wallet == 'funding-notice'   # not cache-gated: bootstrap self-heals on version mismatch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash e2e/regtest/playwright-bootstrap.sh leather
-
-      - name: Cache Unisat extension
-        if: matrix.wallet == 'unisat'
-        id: unisat-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: apps/cubes-frontend/e2e/regtest/extensions/unisat
-          # Version tag lives in playwright-bootstrap.sh; keep in sync.
-          key: unisat-extension-v1.7.15
-
-      - name: Fetch Unisat .crx from ordpool-sdk release mirror
-        if: matrix.wallet == 'unisat'   # not cache-gated: bootstrap self-heals on version mismatch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash e2e/regtest/playwright-bootstrap.sh unisat
-
-      - name: Cache Wizz extension
-        if: matrix.wallet == 'wizz'
-        id: wizz-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: apps/cubes-frontend/e2e/regtest/extensions/wizz
-          # Version tag lives in playwright-bootstrap.sh; keep in sync.
-          key: wizz-extension-v2.13.4
-
-      - name: Fetch Wizz .crx from ordpool-sdk release mirror
-        if: matrix.wallet == 'wizz'   # not cache-gated: bootstrap self-heals on version mismatch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash e2e/regtest/playwright-bootstrap.sh wizz
-
-      - name: Cache OKX extension
-        if: matrix.wallet == 'okx'
-        id: okx-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: apps/cubes-frontend/e2e/regtest/extensions/okx
-          # Version tag lives in playwright-bootstrap.sh; keep in sync.
-          key: okx-extension-v4.1.0
-
-      - name: Fetch OKX .crx from ordpool-sdk release mirror
-        if: matrix.wallet == 'okx'   # not cache-gated: bootstrap self-heals on version mismatch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash e2e/regtest/playwright-bootstrap.sh okx
-
-      - name: Cache Alby extension
-        if: matrix.wallet == 'alby'
-        id: alby-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: apps/cubes-frontend/e2e/regtest/extensions/alby
-          # Version tag lives in playwright-bootstrap.sh; keep in sync.
-          key: alby-extension-v3.14.2
-
-      - name: Fetch Alby .crx from ordpool-sdk release mirror
-        if: matrix.wallet == 'alby'   # not cache-gated: bootstrap self-heals on version mismatch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash e2e/regtest/playwright-bootstrap.sh alby
+        run: bash node_modules/ordpool-sdk/e2e/playwright/playwright-bootstrap.sh cat21wallet
 
       - name: Bring up bitcoind + electrs + ord-stock + cat21-ord + ordpool-backend
         # The funding-safety scan hits BOTH ord instances (same binary/image,

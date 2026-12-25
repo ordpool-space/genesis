@@ -6,6 +6,7 @@ import {
   esploraInscribeTransport,
   historyEntryTxid,
   type InscribeBroadcastTransport,
+  isSettledEntry,
   loadWalletHistory,
   pageQueue,
   readWalletHistory,
@@ -22,7 +23,7 @@ import {
 
 import { bitcoinNetwork } from '../shared/sdk-tokens';
 
-/** The pause before the next look at the entries no block has yet. It doubles every ten looks. */
+/** The pause before the next look at the entries that are not settled yet. It doubles every ten looks. */
 export const LOOK_AGAIN_MS = 30_000;
 const LOOK_AGAIN_MAX_MS = 5 * 60_000;
 
@@ -110,7 +111,7 @@ export class MintHistoryService {
     });
   }
 
-  /** Shows what is stored, then asks the node about it, again and again until every mint is in a block. */
+  /** Shows what is stored, then asks the node about it, again and again until the block of every mint is deep enough. */
   async start(): Promise<void> {
     await this.inTurn(() => this.reload());
     await this.refresh();
@@ -127,7 +128,7 @@ export class MintHistoryService {
     this.plan();
   }
 
-  /** Asks the node about every mint without a block and sends what is missing. */
+  /** Asks the node about every mint that is not settled and sends what is missing. */
   async refresh(): Promise<void> {
     this.quietLooks = 0;
     await this.look();
@@ -225,9 +226,14 @@ export class MintHistoryService {
     }
   }
 
+  /**
+   * A mint one block deep keeps its transactions, because its block can still
+   * fall out of the chain. Looking on until it is settled also makes the room
+   * in the browser that a full one tells the reader to wait for.
+   */
   private plan(): void {
     clearTimeout(this.timer);
-    if (this.destroyed || !this.entries().some((e) => e.status !== 'confirmed' && e.status !== 'not-sent')) return;
+    if (this.destroyed || !this.entries().some((e) => !isSettledEntry(e) && e.status !== 'not-sent')) return;
     const pause = Math.min(LOOK_AGAIN_MS * 2 ** Math.floor(this.quietLooks / 10), LOOK_AGAIN_MAX_MS);
     this.timer = setTimeout(() => {
       this.quietLooks += 1;

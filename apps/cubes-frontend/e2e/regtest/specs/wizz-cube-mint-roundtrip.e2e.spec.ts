@@ -108,7 +108,7 @@ test.beforeAll(async () => {
   if (!fs.existsSync(path.join(EXT_PATH, 'manifest.json'))) {
     throw new Error(
       `Wizz extension not unpacked at ${EXT_PATH}. ` +
-      `Run: bash e2e/regtest/playwright-bootstrap.sh wizz`,
+      `See "Wallet files" in e2e/regtest/README.md`,
     );
   }
 

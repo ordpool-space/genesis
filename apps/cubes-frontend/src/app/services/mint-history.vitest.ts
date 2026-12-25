@@ -4,7 +4,7 @@
  *         reveal are real transactions, their ids computed from the bytes
  * Faked:  the node (fetch)
  * Proves: a signed pair is in the browser's storage before anything is sent and stays there until
- *         a block has it; a mint that cannot be stored is not sent; what only this page holds is
+ *         its block is six deep; a mint that cannot be stored is not sent; what only this page holds is
  *         sent and stored as soon as that is possible; pairs under the earlier key are found, sent
  *         and moved; nothing unreadable is ever dropped; the one-time key is never written
  */
@@ -50,6 +50,9 @@ const signedPairOf = (p: SignedCommitAndReveal) => ({
 /** The coin `pairOf(n)`'s commit spends. */
 const coinOf = (n: number) => `${n.toString(16).padStart(64, '0')}:0`;
 
+/** The block of every confirmed transaction here. */
+const BLOCK = 981_176;
+
 type Where = 'missing' | 'mempool' | 'confirmed' | 'unanswered' | 'no status';
 
 /**
@@ -61,7 +64,7 @@ function lookup(txid: string, at: Where): Response {
   if (at === 'unanswered') return new Response('upstream down', { status: 502 });
   if (at === 'no status') return new Response('{}');
   const status = at === 'confirmed'
-    ? { block_hash: '00000000000000000000dc579939c28edcb6b56dc5e8bbc8a2e98ec4e295a18b', block_height: 981176, block_time: 1797945704, confirmed: true }
+    ? { block_hash: '00000000000000000000dc579939c28edcb6b56dc5e8bbc8a2e98ec4e295a18b', block_height: BLOCK, block_time: 1797945704, confirmed: true }
     : { confirmed: false };
   return at === 'missing' ? new Response('Transaction not found', { status: 404 }) : new Response(JSON.stringify({ txid, status }));
 }
@@ -73,7 +76,8 @@ function stubNode() {
     /** Who spends a coin, and in which block; an unlisted coin is unspent. */
     spenders: new Map<string, { txid: string; block: number }>(),
     hexes: new Map<string, string>(),
-    tip: 1_000,
+    /** Six blocks with the one of the confirmed transactions, so those are settled. */
+    tip: BLOCK + 5,
     calls: [] as string[],
     sent: [] as string[],
     /** What storage held at the moment of the first send. */
@@ -701,6 +705,51 @@ describe('a signed mint is kept in the browser until a block has it', () => {
     await after(2 * LOOK_AGAIN_MS);
     expect(service.entries().map((e) => e.status)).toEqual(['confirmed']);
     expect(await after(20 * LOOK_AGAIN_MS)).toBe(0);
+  });
+
+  describe('in a block that is not deep yet', () => {
+    const shallow = async () => {
+      timers();
+      const node = stubNode();
+      node.tip = BLOCK;
+      const pair = pairOf(1);
+      await send(load(), pair);
+      node.where.set(pair.commitTxId, 'confirmed').set(pair.revealTxId, 'confirmed');
+      const service = load();
+      await service.start();
+      expect([findingOf(service, pair), stored().map((r) => [r.status, r.commit.hex, r.reveal.hex])])
+        .toEqual(['confirmed', [['confirmed', pair.commitHex, pair.revealHex]]]);
+      node.calls.length = 0;
+      node.sent.length = 0;
+      return { node, pair, service };
+    };
+    const hexes = () => stored().map((r) => [r.commit.hex, r.reveal.hex]);
+
+    it('the signed transactions stay until it is six deep, and an open page finds that out by itself, then stops asking', async () => {
+      const { node, pair, service } = await shallow();
+      // One look reads the transaction twice: its status and its block.
+      let reads = 0;
+      node.beforeStatus = () => { reads += 1; };
+      node.tip = BLOCK + 4;
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+      await service.remove('none');
+      expect([reads, hexes()]).toEqual([2, [[pair.commitHex, pair.revealHex]]]);
+      node.tip = BLOCK + 5;
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+      await service.remove('none');
+      expect([reads, hexes(), statuses()]).toEqual([4, [[null, null]], { [pair.revealTxId]: 'confirmed' }]);
+      await vi.advanceTimersByTimeAsync(20 * LOOK_AGAIN_MS);
+      expect([reads, node.sent, vi.getTimerCount()]).toEqual([4, [], 0]);
+    });
+
+    it('the block is replaced and only the payment is known again: the kept second transaction goes out', async () => {
+      const { node, pair, service } = await shallow();
+      node.where.set(pair.commitTxId, 'mempool').delete(pair.revealTxId);
+      node.takes = true;
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+      await vi.waitFor(() => { expect(findingOf(service, pair)).toBe('waiting'); });
+      expect([node.sent, statuses()]).toEqual([[pair.revealHex], { [pair.revealTxId]: 'pending' }]);
+    });
   });
 
   it('the exported pair is stored by the SDK under this list', async () => {

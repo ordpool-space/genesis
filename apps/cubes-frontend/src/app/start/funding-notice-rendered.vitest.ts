@@ -1691,7 +1691,8 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         noRoomForMints();
         mintButton(el)!.click();
         await vi.waitFor(() => { expect(shownError(el)).toBe('❌ Your browser has no room left to keep the second transaction, '
-          + 'so there is nothing to sign yet. Free up storage for this site, then try again.'); }, { timeout: 10_000, interval: 50 });
+          + 'so there is nothing to sign yet. If you inscribed a lot in the last hour, wait until that has six confirmations, then try again. '
+          + 'Do not clear the data of this site: it may hold transactions you still need.'); }, { timeout: 10_000, interval: 50 });
         expect(open).not.toHaveBeenCalled();
         expect([mintLocked(el), asksBeforeUnload()]).toEqual([false, false]);
       });

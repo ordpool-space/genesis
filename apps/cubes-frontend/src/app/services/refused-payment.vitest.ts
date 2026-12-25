@@ -23,13 +23,13 @@ function spend(txid: string): { txid: string; hex: string } {
 const commit = spend('1'.repeat(64));
 const reveal = spend(commit.txid);
 
-/** What the broadcast fails with when the node refuses the payment with `reason` and answers no lookup. */
-async function failureOf(reason: string | null | undefined, walletType: KnownOrdinalWalletType): Promise<unknown> {
+/** What the broadcast fails with when the node refuses the payment with `reason`, the reveal with `ofReveal`, and answers no lookup. */
+async function failureOf(reason: string | null | undefined, walletType: KnownOrdinalWalletType, ofReveal: string | null = 'missing-inputs'): Promise<unknown> {
   let list: unknown = null;
   const transport: InscribeBroadcastTransport = {
     // Without its payment the reveal is refused too; asked about alone it passes.
     testPackage: async (hexes) => (hexes.length === 2
-      ? [{ allowed: false, 'reject-reason': reason }, { allowed: false, 'reject-reason': 'missing-inputs' }] : [{ allowed: true }]) as never,
+      ? [{ allowed: false, 'reject-reason': reason }, { allowed: false, 'reject-reason': ofReveal }] : [{ allowed: true }]) as never,
     txStatus: async () => { throw new Error('upstream down'); },
     submitPackage: async () => { throw new Error('unexpected submitPackage'); },
     sendTransaction: async () => { throw new Error('refused'); },
@@ -53,9 +53,6 @@ const REASONS: readonly [string | null | undefined, 'reveal-pending' | 'commit-o
   ['bip125-replacement-disallowed', 'package-rejected'],
   ['insufficient fee', 'package-rejected'],
   ['a reason nobody has listed', 'package-rejected'],
-  ['', 'package-rejected'],
-  [null, 'package-rejected'],
-  [undefined, 'package-rejected'],
   ['min relay fee not met', 'package-rejected'],
   ['mempool min fee not met', 'package-rejected'],
   ['max-fee-exceeded', 'package-rejected'],
@@ -75,4 +72,18 @@ describe('a payment the node refused', () => {
       expect(inscribeSentNothing(await failureOf(reason, KnownOrdinalWalletType.xpub), true)).toBe(false);
     });
   }
+
+  // Then what it says about the reveal counts: a missing coin there can mean that the payment is out.
+  describe.each([['an empty reason', ''], ['null', null], ['undefined', undefined]] as const)('without a reason (%s)', (_, silent) => {
+    it.each([
+      ['no reason either', null, 'package-rejected'],
+      ['another reason', 'dust', 'package-rejected'],
+      ['a missing coin', 'missing-inputs', 'commit-outcome-unknown'],
+    ] as const)('and the reveal with %s', async (__, ofReveal, code) => {
+      const own = await failureOf(silent, KnownOrdinalWalletType.unisat, ofReveal);
+      expect((own as InscribeInputError).code).toBe(code);
+      expect(inscribeSentNothing(own, false)).toBe(code === 'package-rejected');
+      expect(inscribeSentNothing(await failureOf(silent, KnownOrdinalWalletType.xpub, ofReveal), true)).toBe(false);
+    });
+  });
 });

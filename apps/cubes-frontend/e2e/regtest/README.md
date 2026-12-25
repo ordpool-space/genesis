@@ -24,9 +24,7 @@ browser-error guard (`installContextErrorGuard`) come from the same barrel.
 Kept local to this suite (genesis-specific, not sourced from the SDK):
 `regtest-helpers.ts` (cubes-only helpers such as `openDetails` and
 `fillCubeSides`, each marked app-specific), `global-setup.ts` (Xverse seed
-hydration), `playwright.config.ts`, and the `*-bootstrap.sh` scripts.
-`playwright-bootstrap.sh <wallet>` fetches the wallet `.crx` from private
-`ordpool-sdk` releases (needs `GH_TOKEN`).
+hydration), `playwright.config.ts`, and `regtest-bootstrap.sh`.
 
 The regtest Docker stack (bitcoind + electrs + ord-stock + cat21-ord +
 ordpool-backend) is the SDK's shipped `docker-compose.regtest.yml`, loaded
@@ -140,16 +138,23 @@ npm run e2e:regtest:up                        # a stack that keeps its slot afte
 E2E_SLOT=N npm run e2e:regtest:down -- --force  # tear down YOUR stack in slot N and release it; --force says it is yours
 ```
 
-`playwright-bootstrap.sh <wallet>` downloads and unpacks the .crx into
-`extensions/<wallet>/`. Requires `GH_TOKEN` (hans-crypto scope) since
-the binaries live in private releases on
-`ordpool-space/ordpool-sdk`.
+## Wallet files
+
+The specs load a wallet from `extensions/<wallet>/`. The SDK's
+`node_modules/ordpool-sdk/e2e/playwright/playwright-bootstrap.sh <wallet>` puts it
+there, with `WALLET_EXTENSION_DIR` set to that folder and `WALLET_CRX_DIR` to
+`extensions/.crx/<wallet>`. It downloads the `.crx` from the releases of
+`ordpool-space/ordpool-sdk` (needs `GH_TOKEN`), and unpacks it only when it has the
+pinned sha256 and the signature of the wallet's store entry. These files run in CI.
+
+`cat21wallet` is built from source: the same script copies the build that
+`CAT21_WALLET_LOCAL_DIST` names.
 
 ## CI
 
 `.github/workflows/e2e-cubes-regtest.yml` mirrors `ordpool-sdk`'s
-Playwright job: ubuntu-latest + xvfb + docker compose. Wallet .crx
-cached per version. Timeout ~45 min. Runs the whole wallet matrix on
+Playwright job: ubuntu-latest + xvfb + docker compose. The wallet .crx is
+cached, and checked and unpacked anew on every run. Timeout ~45 min. Runs the whole wallet matrix on
 every push to `main` + on PRs that touch `apps/cubes-frontend/**`.
 
 ## Coverage
