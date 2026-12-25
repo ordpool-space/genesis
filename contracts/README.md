@@ -1,5 +1,7 @@
 # Solidity contracts
 
+**Audited in December 2026: read [SECURITY-AUDIT.md](SECURITY-AUDIT.md) before using these contracts, above all the ArtistToken.**
+
 ## Final Contracts
 
 GenesisToken on Goerli
