@@ -206,4 +206,14 @@ export class PastMintsService {
       ...list,
     ]);
   }
+
+  /** Moves the mints whose payment was replaced to the pair that counts now. `insteadOf` names it by the earlier payment. */
+  moveReplaced(insteadOf: (commitTxId: string) => { commitTxId: string; revealTxId: string } | null): void {
+    const list = this.pastMints();
+    const moved = list.map((mint) => {
+      const instead = insteadOf(mint.commitTxId);
+      return instead ? { ...mint, ...instead } : mint;
+    });
+    if (moved.some((mint, i) => mint !== list[i])) this.pastMints.set(moved);
+  }
 }

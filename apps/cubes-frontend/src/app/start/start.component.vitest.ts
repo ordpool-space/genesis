@@ -230,7 +230,7 @@ describe('StartComponent: watch-only mint wiring', () => {
         { provide: CubeSuggestionService, useValue: { getCubeSuggestion: () => of(null) } },
         { provide: InscriptionLookupService, useValue: { lookupById: () => of(null) } },
         { provide: PriceService, useValue: { getBtcUsd: () => of(null) } },
-        { provide: PastMintsService, useValue: { record: pastMintsRecord } },
+        { provide: PastMintsService, useValue: { record: pastMintsRecord, moveReplaced: () => undefined } },
         // Stand-in for the browser image probe: any id ending in `i1` is a
         // side that does not render, everything else does.
         {

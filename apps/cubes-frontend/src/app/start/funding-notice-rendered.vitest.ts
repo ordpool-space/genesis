@@ -86,6 +86,7 @@ import {
   Network,
   parseCatId,
   KEEP_FIRST_FEE,
+  OPEN_INSCRIBE_REMADE,
   ONLY_COPY_QUESTION,
   REPEAT_INSCRIBE,
   toScureNetwork,
@@ -112,7 +113,7 @@ import {
 } from 'ordpool-sdk/testing';
 import { electrsConfirmedUtxoFixture, preciseFeesFixture } from 'ordpool-sdk/testing';
 import { base64, hex } from '@scure/base';
-import { Transaction } from '@scure/btc-signer';
+import { p2wpkh, Transaction } from '@scure/btc-signer';
 
 import { environment } from '../../environments/environment';
 import { bitcoinNetwork, cat21Config } from '../shared/sdk-tokens';
@@ -1272,6 +1273,8 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       let payment: 'absent' | 'known' | 'no answer' = 'absent';
       /** Payments the network knows whatever it says about that pair. */
       let knownPayments: string[] = [];
+      /** Payments the reader's wallet sent in place of the page's, raw by txid. */
+      let replacements = new Map<string, string>();
       /** What was sent on its own, and whether the network takes it. */
       let sentAlone: string[] = [];
       let takesReveals = true;
@@ -1283,6 +1286,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         payment = 'absent';
         [knownPayments, sentAlone, takesReveals] = [[], [], true];
         coinAnswer = () => json({ spent: false });
+        replacements = new Map();
         takesPayment = false;
         // The list under the form draws cubes, and jsdom has no viewport to see them in.
         vi.stubGlobal('IntersectionObserver', class { observe(): void { /* never in view */ } disconnect(): void { /* nothing held */ } unobserve(): void { /* nothing held */ } });
@@ -1302,7 +1306,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
           const looked = /\/api\/tx\/([0-9a-f]{64})(\/hex|\/outspend\/\d+)?$/.exec(String(input));
           if (looked?.[2]?.startsWith('/outspend')) return coinAnswer();
-          if (looked?.[2]) return new Response(sentHexes[0]);
+          if (looked?.[2]) return new Response(replacements.get(looked[1]) ?? sentHexes[0]);
           if (looked) {
             if (knownPayments.includes(looked[1])) return json({ txid: looked[1], status: { confirmed: true, block_height: 1 } });
             if (payment === 'no answer') return new Response('upstream down', { status: 502 });
@@ -1694,6 +1698,94 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       const down = () => new Response('upstream down', { status: 502 });
 
       const IF_SENT_YOURSELF = 'If you sent the first transaction from your wallet, keep this page open or come back in this browser';
+
+      describe('the reader raises the fee of the payment in the wallet while the page is open', () => {
+        /** The same payment with 2,000 sats more for the miner, taken from the change: the network has it now and knows the first one no more. */
+        const raiseFee = () => {
+          const first = Transaction.fromRaw(hex.decode(sentHexes[0]));
+          const raised = new Transaction();
+          raised.addInput({ txid: COIN.txid, index: COIN.vout, witnessUtxo: { script: p2wpkh(dummy.dummyPublicKey).script, amount: BigInt(COIN.value) } });
+          for (let i = 0; i < first.outputsLength; i++) {
+            const { script, amount } = first.getOutput(i);
+            if (!script || amount === undefined) throw new Error('an output without a script or an amount');
+            raised.addOutput({ script, amount: i === first.outputsLength - 1 ? amount - 2_000n : amount });
+          }
+          raised.sign(dummy.dummyPrivateKey);
+          raised.finalize();
+          replacements.set(raised.id, raised.hex);
+          [payment, knownPayments] = ['absent', [raised.id]];
+          coinAnswer = () => json({ ...OUTSPEND_ANSWERS.mempool, txid: raised.id });
+          return raised.id;
+        };
+        /** Waits until the SDK has looked, for the first time after 15 seconds, and made the second transaction again. */
+        const remade = async (state: 'sent' | 'unclear' = 'sent') => {
+          await vi.waitFor(() => { expect(TestBed.inject(OpenSendsService).sends.list.map((e) => [e.state, e.replacedTxids.length])).toEqual([[state, 1]]); }, { timeout: 30_000, interval: 100 });
+          TestBed.tick();
+        };
+        const recorded = () => { TestBed.tick(); return TestBed.inject(PastMintsService).pastMints().map((m) => [m.commitTxId, m.revealTxId, m.inscriptionIds]); };
+        const inStorage = () => (JSON.parse(localStorage.getItem('cube_past') ?? '[]') as { commitTxId: string; revealTxId: string }[]).map((m) => [m.commitTxId, m.revealTxId]);
+        const sides = Array(6).fill(VALID_SIDE);
+
+        it('after a success: the panel, its link and the local list are about the new pair, and the page says what happened', async () => {
+          const { el, unsigned, sign, answerSends } = await mintAsked();
+          answerSends([accepted, () => json({ package_msg: 'success', 'tx-results': {} })]);
+          const tx = Transaction.fromPSBT(base64.decode(unsigned()));
+          tx.sign(dummy.dummyPrivateKey);
+          sign(base64.encode(tx.toPSBT()));
+          const panel = () => {
+            TestBed.tick();
+            const link = el.querySelector<HTMLAnchorElement>('[data-testid="mint-success"] a[href*="/tx/"]');
+            return link && [el.querySelector('[data-testid="mint-commit-txid"]')?.textContent, link.href, link.querySelector('code')?.title];
+          };
+          const panelOf = (commit: string, reveal: string) => [commit, `https://ordpool.space/tx/${reveal}`, reveal];
+          await vi.waitFor(() => { expect(panel()).toEqual(panelOf(sentPair[0], sentPair[1])); }, { timeout: 10_000, interval: 50 });
+          expect(recorded()).toEqual([[...sentPair, sides]]);
+
+          const first = [...sentPair];
+          const paid = raiseFee();
+          await remade();
+          const reveal = txidOf(sentAlone[0]);
+          expect(first).not.toContain(reveal);
+          expect(panel()).toEqual(panelOf(paid, reveal));
+          expect([recorded(), inStorage()]).toEqual([[[paid, reveal, sides]], [[paid, reveal]]]);
+          expect(lineText(el.querySelector('[data-testid="open-send-sentence"]')!)).toBe(OPEN_INSCRIBE_REMADE);
+        }, 60_000);
+
+        it('after a failure: the page says that it went out, also once the reader has closed the entry, and the six sides are taken', async () => {
+          const { el } = await failedMint([down]);
+          expect([wentOut(el), recorded()]).toEqual([null, []]);
+          const paid = raiseFee();
+          await remade();
+          expect([wentOut(el), shownError(el), startOver(el)]).toEqual([OPEN_INSCRIBE_REMADE, null, null]);
+
+          el.querySelector<HTMLButtonElement>('[data-testid="open-send-close"]')!.click();
+          await TestBed.inject(MintHistoryService).refresh();
+          await vi.waitFor(() => { expect(wentOut(el)).toBe('Your inscription was sent. Waiting for it to be confirmed in a block.'); }, { timeout: 10_000, interval: 50 });
+          expect(el.querySelector('[data-testid="open-send"]')).toBeNull();
+          expect(recorded()).toEqual([[paid, txidOf(sentAlone[0]), sides]]);
+        }, 60_000);
+
+        it('the browser cannot keep the new second transaction: clearing the row of the replaced payment away leaves that only copy', async () => {
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+          const { el } = await failedMint([down]);
+          noRoomForMints();
+          takesReveals = false;
+          const [first] = sentPair;
+          const paid = raiseFee();
+          await remade('unclear');
+          const onlyCopies = () => { TestBed.tick(); return [el.querySelectorAll('[data-testid="mint-second-transaction-copy"]').length, asksBeforeUnload()]; };
+          expect(onlyCopies()).toEqual([1, true]);
+
+          vi.mocked(Storage.prototype.setItem).mockRestore();
+          await TestBed.inject(MintHistoryService).remove(first);
+          expect(kept()).toEqual([]);
+          expect(onlyCopies()).toEqual([1, true]);
+
+          // The payment that counts now is given up: its entry goes.
+          await TestBed.inject(MintHistoryService).remove(paid);
+          expect(onlyCopies()).toEqual([0, false]);
+        }, 60_000);
+      });
 
       it('"Mint another cube" right after a sent mint: its coin is not offered again, even while the coin list still names it', async () => {
         const { el, unsigned, sign, answerSends } = await mintAsked();

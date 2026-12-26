@@ -98,7 +98,9 @@ export class MintHistoryService {
   /**
    * The page's list of open sends with what this history knows on top. It asks
    * the node in a rhythm of its own, and it may have stored a pair later on:
-   * then the second transaction is not only here any more.
+   * then the second transaction is not only here any more. Only an entry the
+   * list cannot judge yet takes the history's word: on what was sent or
+   * replaced the list has the more exact sentence.
    */
   readonly openSends = computed(() => this.sends.open().map((entry): OpenSend => {
     const finding = entry.txid === null ? undefined : this.checked()[entry.txid]?.finding;
@@ -107,7 +109,7 @@ export class MintHistoryService {
     const isSafe = isOut || (second?.onlyCopy != null && this.storedReveals().has(second.onlyCopy));
     return {
       ...entry,
-      ...(isOut ? { state: 'sent', sentence: OPEN_SEND_SENT } : {}),
+      ...(isOut && entry.state === 'unclear' ? { state: 'sent', sentence: OPEN_SEND_SENT } : {}),
       second: second && isSafe ? { ...second, onlyCopy: null } : second,
     };
   }));
@@ -126,8 +128,14 @@ export class MintHistoryService {
       if (event.key === null || this.keys.some((key) => key === event.key)) void this.inTurn(() => this.reload());
     };
     window.addEventListener('storage', otherTab);
+    // The list of open sends stores a pair of its own when a first transaction was replaced. A browser tells only the other tabs about that.
+    const unsubscribe = this.sends.sends.subscribe((open) => {
+      const known = new Set(this.entries().map(historyEntryTxid));
+      if (open.some((e) => e.txid !== null && !e.second?.onlyCopy && !known.has(e.txid))) void this.showSent();
+    });
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
+      unsubscribe();
       clearTimeout(this.timer);
       window.removeEventListener('storage', otherTab);
     });

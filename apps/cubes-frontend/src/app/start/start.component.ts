@@ -286,8 +286,10 @@ export class StartComponent {
 
   private readonly openMints = inject(OpenMintsService);
   private readonly openSends = inject(OpenSendsService);
-  /** The payment of the last mint, where it may be out although the mint failed. */
-  private readonly openMintTxid = signal<string | null>(null);
+  /** The payment of the last mint, where it may be out although the mint failed, as it was signed. */
+  private readonly openMintBegan = signal<string | null>(null);
+  /** The one that counts now. */
+  private readonly openMintTxid = computed(() => { const began = this.openMintBegan(); return began && this.openMints.paymentNow(began); });
   /** That mint, once the node was asked about it. */
   private readonly openMint = computed(() => this.openMints.mints().find((m) => m.commitTxId === this.openMintTxid() && this.openMints.wasAsked(m)) ?? null);
   /**
@@ -1658,7 +1660,7 @@ export class StartComponent {
         this.repeatConfirmed.set(false);
         const pair = err instanceof InscribeInputError ? err.signedPair : null;
         void this.openMints.follow({ pair, startedAt, sides, wallet }, (commitTxId) => {
-          if (attempt === this.attempt) this.openMintTxid.set(commitTxId);
+          if (attempt === this.attempt) this.openMintBegan.set(commitTxId);
         });
       }
       // The picked coin is gone or stopped covering, so the SDK refused the
@@ -1689,7 +1691,7 @@ export class StartComponent {
   /** What became of earlier mints stays on the page's list; only the last failure makes way. */
   private startAttempt(): void {
     this.attempt += 1;
-    this.openMintTxid.set(null);
+    this.openMintBegan.set(null);
     this.stoppedBeforeSending.set(false);
     this.mintFailed.set(false);
   }

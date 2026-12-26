@@ -6,15 +6,17 @@
  * Proves: a signed pair is in the browser's storage before anything is sent and stays there until
  *         its block is six deep; a mint that cannot be stored is not sent; what only this page holds is
  *         sent and stored as soon as that is possible; pairs under the earlier key are found, sent
- *         and moved; nothing unreadable is ever dropped; the one-time key is never written
+ *         and moved; a pair made again for a replaced payment is listed at once, and every earlier payment leads to the pair that counts; nothing unreadable is ever dropped; the one-time key is never written
  */
 import '@angular/compiler';
 import { TestBed } from '@angular/core/testing';
-import { hex } from '@scure/base';
-import { Transaction } from '@scure/btc-signer';
+import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
+import { base64, hex } from '@scure/base';
+import { p2tr, p2wpkh, TEST_NETWORK, Transaction } from '@scure/btc-signer';
+import { firstValueFrom, of } from 'rxjs';
 import {
-  broadcastCommitAndReveal, Cat21Service, inscribeHistoryRecord, InscribeInputError, InscribeRevealPendingError, inscribeSentNothing,
-  KnownOrdinalWalletType, Network, recordWalletHistory, type SignedCommitAndReveal, type WalletHistoryEntry,
+  ASK_FIRST_MS, broadcastCommitAndReveal, Cat21Service, historyEntryTxid, inscribeAndBroadcast, type InscribeAndBroadcastArgs, inscribeHistoryRecord, InscribeInputError, InscribeRevealPendingError, inscribeSentNothing,
+  KnownOrdinalWalletType, Network, OPEN_INSCRIBE_REMADE, recordWalletHistory, type SignedCommitAndReveal, type WalletHistoryEntry,
 } from 'ordpool-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -25,7 +27,10 @@ import { OpenSendsService } from './open-sends.service';
 const NODE = 'http://node.test';
 const KEY = 'cube_wallet_history_regtest';
 const EARLIER = 'cube_signed_reveals_regtest';
-const EPHEMERAL = new Uint8Array(32).fill(7);
+const ONE_TIME_KEY = new Uint8Array(32).fill(7);
+/** What the SDK hands out to make a second transaction again. */
+type RevealRemaker = Parameters<NonNullable<InscribeAndBroadcastArgs['onRemaker']>>[0];
+const REGTEST = { ...TEST_NETWORK, bech32: 'bcrt' };
 const WALLET = { paymentAddress: 'bcrt1qpay', ordinalsAddress: 'bcrt1pord' };
 
 /** A real commit and the reveal that spends it; `n` makes the pair unique. */
@@ -41,8 +46,7 @@ function pairOf(n: number, walletType: KnownOrdinalWalletType = KnownOrdinalWall
   const reveal = raw(commit.txid);
   return {
     commitHex: commit.hex, commitTxId: commit.txid, revealHex: reveal.hex, revealTxId: reveal.txid,
-    commitAddress: 'bcrt1pcommit', ephemeral: { privKey: EPHEMERAL, pubkeyXonly: new Uint8Array(32).fill(8) },
-    inscriptionCount: 1, recipients: [WALLET.ordinalsAddress], payer: WALLET.paymentAddress, walletType,
+    commitAddress: 'bcrt1pcommit', inscriptionCount: 1, recipients: [WALLET.ordinalsAddress], payer: WALLET.paymentAddress, walletType,
   };
 }
 const signedPairOf = (p: SignedCommitAndReveal) => ({
@@ -164,12 +168,14 @@ describe('a signed mint is kept in the browser until a block has it', () => {
   it('is stored before anything is sent, without the one-time key, and a page that opens later sends it', async () => {
     const node = stubNode();
     const pair = pairOf(1);
-    expect(await send(load(), pair)).toBeInstanceOf(InscribeRevealPendingError);
+    // A caller that hands the key along all the same: only the named fields are stored.
+    const withKey = { ...pair, ephemeral: { privKey: ONE_TIME_KEY, privKeyHex: hex.encode(ONE_TIME_KEY) } };
+    expect(await send(load(), withKey)).toBeInstanceOf(InscribeRevealPendingError);
     const atSend = JSON.parse(node.storedAtSend ?? '[]');
     expect(atSend.map((r: { commit: unknown; reveal: unknown }) => [r.commit, r.reveal])).toEqual([[
       { txid: pair.commitTxId, hex: pair.commitHex }, { txid: pair.revealTxId, hex: pair.revealHex },
     ]]);
-    expect(localStorage.getItem(KEY)).not.toContain(hex.encode(EPHEMERAL));
+    expect(localStorage.getItem(KEY)).not.toContain(hex.encode(ONE_TIME_KEY));
 
     // The page is gone. The network has the commit, not the reveal.
     node.where.set(pair.commitTxId, 'mempool');
@@ -220,6 +226,103 @@ describe('a signed mint is kept in the browser until a block has it', () => {
     expect([service.entries(), service.openSends().map((e) => e.second?.onlyCopy), service.pageIsNeeded()]).toEqual([[], [reveal.hex], true]);
     open.sends.close(id, { losesOnlyCopy: true });
     expect([service.openSends(), service.pageIsNeeded()]).toEqual([[], false]);
+  });
+
+  describe('the payment is replaced by one with a higher fee while the page is open', () => {
+    const PAYER_KEY = new Uint8Array(32).fill(0xab);
+    const payerPublicKey = secp256k1.getPublicKey(PAYER_KEY, true);
+    const payer = p2wpkh(payerPublicKey, REGTEST);
+    const receiver = p2tr(schnorr.getPublicKey(new Uint8Array(32).fill(0xcd)), undefined, REGTEST);
+    const [payerAddress, receiverAddress] = [payer.address, receiver.address].map((a) => { if (!a) throw new Error('no address'); return a; });
+    const coin = { txid: 'c'.repeat(64), vout: 0, status: { confirmed: true }, value: 100_000 };
+    const signed = (tx: Transaction) => { tx.sign(PAYER_KEY); tx.finalize(); return tx; };
+
+    /** A mint whose pair was stored and got no answer, on the page's list as the orchestrator reports it, and its payment with 2,000 sats more fee. */
+    async function replacedMint(node: ReturnType<typeof stubNode>, service: MintHistoryService) {
+      let remaker: RevealRemaker | null = null;
+      const err = await firstValueFrom(inscribeAndBroadcast({
+        walletType: KnownOrdinalWalletType.xpub, paymentOutput: coin, paymentPublicKey: payerPublicKey, paymentAddress: payerAddress, recipientAddress: receiverAddress,
+        feeRatePerVbyte: 5, network: Network.Regtest, actionInputs: { leavings: [] }, body: new TextEncoder().encode('hello'), contentType: 'text/plain',
+        transport: service.transport, onRemaker: (r) => { remaker = r; },
+        promptForSignedPsbt: ({ base64: unsigned }) => of(base64.encode(signed(Transaction.fromPSBT(base64.decode(unsigned))).toPSBT())),
+      })).then(() => { throw new Error('the pair was sent'); }, (e: unknown) => e as InscribeInputError);
+      const pair = err.signedPair;
+      if (!pair) throw new Error('no signed pair');
+      TestBed.inject(OpenSendsService).sends.add({
+        action: 'inscribe', state: 'unclear', sentence: 'may be out', failureCode: err.code, network: Network.Regtest, sendingAddress: payerAddress,
+        coins: [`${coin.txid}:0`], txid: pair.commit.txid, isTxidFixed: true, second: pair.reveal, isStored: true, contentId: 'cube', remaker,
+      });
+
+      const first = Transaction.fromRaw(hex.decode(pair.commit.hex));
+      const raised = new Transaction();
+      raised.addInput({ txid: coin.txid, index: 0, witnessUtxo: { script: payer.script, amount: 100_000n } });
+      for (const [i, less] of [0n, 2_000n].entries()) {
+        const { script, amount } = first.getOutput(i);
+        if (!script || amount === undefined) throw new Error('an output without a script or an amount');
+        raised.addOutput({ script, amount: amount - less });
+      }
+      const { id, hex: rawHex } = signed(raised);
+      node.where.set(id, 'confirmed');
+      node.hexes.set(id, rawHex);
+      node.spenders.set(`${coin.txid}:0`, { txid: id, block: BLOCK });
+      node.sent.length = 0;
+      return { first: pair.commit.txid, firstHex: pair.commit.hex, firstReveal: pair.reveal.txid, replacement: id };
+    }
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); });
+
+    it('the second transaction is made again and sent: the new mint is in the list of past mints at once, and the page keeps the sentence that says so', async () => {
+      const node = stubNode();
+      const service = load();
+      const { first, replacement } = await replacedMint(node, service);
+      node.takes = true;
+      await service.showSent();
+      expect(service.entries().map(historyEntryTxid)).toEqual([first]);
+
+      await vi.advanceTimersByTimeAsync(ASK_FIRST_MS);
+      expect(node.sent).toHaveLength(1);
+      const [{ txid: spent }] = [Transaction.fromRaw(hex.decode(node.sent[0]), { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true }).getInput(0)];
+      expect(spent && hex.encode(spent)).toBe(replacement);
+      expect(service.openSends().map((e) => [e.txid, e.state, e.sentence])).toEqual([[replacement, 'sent', OPEN_INSCRIBE_REMADE]]);
+      expect(service.entries().map(historyEntryTxid).sort()).toEqual([first, replacement].sort());
+
+      // The history has asked the node as well and knows the pair as sent.
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+      expect(['waiting', 'confirmed']).toContain(service.checked()[replacement]?.finding);
+      expect(service.openSends().map((e) => e.sentence)).toEqual([OPEN_INSCRIBE_REMADE]);
+    });
+
+    it('the first payment comes back and takes the place of its own replacement: it counts again, and the replacement leads to it', async () => {
+      const node = stubNode();
+      const service = load();
+      const sends = TestBed.inject(OpenSendsService);
+      const { first, firstHex, firstReveal, replacement } = await replacedMint(node, service);
+      node.takes = true;
+      await vi.advanceTimersByTimeAsync(ASK_FIRST_MS);
+      const remade = service.openSends()[0].second?.txid;
+      expect([sends.insteadOf(first), sends.insteadOf(replacement)]).toEqual([{ commitTxId: replacement, revealTxId: remade }, null]);
+
+      for (const gone of [replacement, remade]) if (gone) node.where.delete(gone);
+      node.where.set(first, 'confirmed');
+      node.hexes.set(first, firstHex);
+      node.spenders.set(`${coin.txid}:0`, { txid: first, block: BLOCK });
+      await vi.waitFor(async () => {
+        await vi.advanceTimersByTimeAsync(ASK_FIRST_MS);
+        expect(service.openSends()[0].txid).toBe(first);
+      });
+      const [entry] = service.openSends();
+      expect([sends.insteadOf(first), sends.insteadOf(replacement)]).toEqual([null, { commitTxId: first, revealTxId: entry.second?.txid }]);
+      expect(entry.second?.txid).toBe(firstReveal);
+    });
+
+    it('the node refuses the new second transaction: the new mint is in the list of past mints all the same', async () => {
+      const node = stubNode();
+      const service = load();
+      const { first, replacement } = await replacedMint(node, service);
+      await service.showSent();
+      await vi.advanceTimersByTimeAsync(ASK_FIRST_MS);
+      expect(service.openSends().map((e) => [e.txid, e.state])).toEqual([[replacement, 'unclear']]);
+      expect(service.entries().map(historyEntryTxid).sort()).toEqual([first, replacement].sort());
+    });
   });
 
   describe('the commit is already out when the pair is checked', () => {

@@ -104,7 +104,6 @@ function revealPendingError(): InscribeRevealPendingError {
     commitAddress: 'bcrt1pcommitaddress',
     commitHex: COMMIT_HEX,
     revealHex: REVEAL_HEX,
-    ephemeral: { privKey: new Uint8Array(32).fill(7), pubkeyXonly: new Uint8Array(32).fill(8) },
     reason: 'reveal not validated',
     kept: true,
   });

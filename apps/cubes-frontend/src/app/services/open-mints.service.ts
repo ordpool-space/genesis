@@ -2,6 +2,7 @@ import { computed, effect, inject, Injectable, signal, untracked } from '@angula
 import { type HistoryFinding, historyEntryTxid, historySentence, type SignedInscribePair } from 'ordpool-sdk';
 
 import { MintHistoryService } from './mint-history.service';
+import { OpenSendsService } from './open-sends.service';
 import { PastMintsService } from './past-mints.service';
 
 /** A mint that failed although its payment may be out. */
@@ -26,14 +27,19 @@ const WENT_OUT: readonly (HistoryFinding | null)[] = ['waiting', 'confirmed', 'c
 export class OpenMintsService {
   private readonly history = inject(MintHistoryService);
   private readonly pastMints = inject(PastMintsService);
+  private readonly sends = inject(OpenSendsService);
 
   private readonly tracked = signal<readonly OpenMint[]>([]);
   /** The payments the node was asked about after the mint failed. What it said before that was about the export. */
   private readonly asked = signal<ReadonlySet<string>>(new Set());
-  /** Oldest first, without those the reader took off the list. */
-  readonly mints = computed(() => this.tracked().filter((m) => !this.history.removed().has(m.commitTxId)));
+  /** Oldest first, each by the payment that counts now, without those the reader took off the list. */
+  readonly mints = computed(() => this.tracked().map((m) => ({ ...m, commitTxId: this.paymentNow(m.commitTxId) }))
+    .filter((m) => !this.history.removed().has(m.commitTxId)));
 
   constructor() {
+    // A mint that is in the list already, whichever way it got there, moves along when its payment is replaced.
+    effect(() => this.pastMints.moveReplaced((commitTxId) => this.sends.insteadOf(commitTxId)));
+
     // A mint that failed and went out after all: its six sides are taken, like those of any other.
     effect(() => {
       const out = this.mints().filter((m) => this.wentOut(m) !== null);
@@ -48,7 +54,12 @@ export class OpenMintsService {
   }
 
   wasAsked(mint: OpenMint): boolean {
-    return this.asked().has(mint.commitTxId);
+    return [...this.asked()].some((txid) => this.paymentNow(txid) === mint.commitTxId);
+  }
+
+  /** The payment that counts for a mint that began with this one: another one once the wallet replaced it. */
+  paymentNow(commitTxId: string): string {
+    return this.sends.insteadOf(commitTxId)?.commitTxId ?? commitTxId;
   }
 
   /** What the history found out about the payment, null while it has not been asked. */

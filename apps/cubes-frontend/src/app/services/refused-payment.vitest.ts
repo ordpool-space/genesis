@@ -37,7 +37,6 @@ async function failureOf(reason: string | null | undefined, walletType: KnownOrd
   };
   return broadcastCommitAndReveal(transport, {
     commitTxId: commit.txid, commitHex: commit.hex, revealTxId: reveal.txid, revealHex: reveal.hex, commitAddress: 'bcrt1pcommit',
-    ephemeral: { privKey: new Uint8Array(32), pubkeyXonly: new Uint8Array(32) },
     inscriptionCount: 1, recipients: ['bcrt1pord'], payer: 'bcrt1qpay', walletType,
   }).then(() => { throw new Error('the pair was sent'); }, (err: unknown) => err);
 }
