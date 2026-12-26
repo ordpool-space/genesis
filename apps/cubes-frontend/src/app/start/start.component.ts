@@ -1347,8 +1347,8 @@ export class StartComponent {
     // preset or types a rate; from then on their rate stands.
     effect(() => {
       const fees = this.recommendedFees();
-      if (!fees || this.feeRateChosen) return;
-      if (untracked(() => this.mintFormData().feeRate) !== this.autoFeeRate) return;
+      if (!fees || this.feeRateChosen || this.feeRateHeld()) return;
+      if (fees.fastestFee === this.autoFeeRate || untracked(() => this.mintFormData().feeRate) !== this.autoFeeRate) return;
       this.autoFeeRate = fees.fastestFee;
       untracked(() => this.setFeePreset(fees.fastestFee));
     });
@@ -1773,6 +1773,13 @@ export class StartComponent {
 
   /** The fee rate last set from the live recommendations; a form rate that differs is the person's. */
   private autoFeeRate = INITIAL_MINT_FORM.feeRate;
+  /**
+   * The live default leaves the rate alone while a mint runs, which goes out at
+   * the rate that was clicked, and while the page says why the last one sent
+   * nothing: the SDK takes a new rate for the person's own change, which would
+   * end that message unread.
+   */
+  private readonly feeRateHeld = computed(() => this.mintRunning() || (this.mintState() === 'error' && this.stoppedBeforeSending()));
   /** Set once the person types a rate or picks a tier, even one equal to the live default. */
   protected feeRateChosen = false;
 

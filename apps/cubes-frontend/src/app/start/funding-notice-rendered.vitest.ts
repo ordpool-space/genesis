@@ -41,11 +41,11 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { firstValueFrom, of } from 'rxjs';
+import { Subject, firstValueFrom, of } from 'rxjs';
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 // Loopback hosts and a regtest chain: the default environment's tip address is
 // the '???' placeholder, which makes deriveNetwork() throw, and its hosts are
@@ -91,6 +91,7 @@ import {
   UtxoContentScanner,
   WalletService,
   WALLET_WAITING_AFTER_MS,
+  type RecommendedFees,
 } from 'ordpool-sdk';
 import {
   cleanOutputFixture,
@@ -365,7 +366,7 @@ async function renderedCheckout(
       { provide: NgbModal, useValue: { open: vi.fn() } },
       { provide: cat21Config, useValue: config },
       { provide: bitcoinNetwork, useValue: Network.Regtest },
-      { provide: Cat21Service, useFactory: () => new Cat21Service(config, Network.Regtest) },
+      { provide: Cat21Service, useFactory: () => Object.assign(new Cat21Service(config, Network.Regtest), liveFees && { recommendedFees$: liveFees }) },
       { provide: UtxoContentScanner, useFactory: () => new UtxoContentScanner(config) },
       { provide: WalletService, useFactory: () => new WalletService({ storage: storageWith(identity), network: Network.Regtest }) },
       {
@@ -403,6 +404,9 @@ async function renderedCheckout(
   rendered = { component, fixture };
   return fixture.nativeElement as HTMLElement;
 }
+
+/** The live fee recommendations the next page reads, where a test moves them; null leaves the service's own reading. */
+let liveFees: Subject<RecommendedFees> | null = null;
 
 /** The component and fixture of the last `renderedCheckout`, for a test that changes the form afterwards. */
 let rendered: { component: StartDriver; fixture: ComponentFixture<StartComponent> } | null = null;
@@ -2156,6 +2160,59 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           expect(paid()).toBeGreaterThan(before);
           expect(sentBefore).toBe(expected === 'package-rejected' ? 1 : 2);
         });
+      });
+
+      it.each([
+        ['the node refuses the pair', [refused('min relay fee not met')], 'package-rejected'],
+        ['the wallet declines', null, 'wallet-declined'],
+      ] as const)('%s, then the live fee rate moves by itself: the message and the rate stay until the reader changes something', async (_, answers, expected) => {
+        const fees = (fastestFee: number): RecommendedFees => ({ fastestFee, halfHourFee: 3, hourFee: 2, economyFee: 1, minimumFee: 1 });
+        const live = liveFees = new Subject<RecommendedFees>();
+        onTestFinished(() => { liveFees = null; });
+        let el: HTMLElement;
+        if (answers) {
+          ({ el } = await failedMint([...answers], true));
+        } else {
+          const asked = await mintAsked(true);
+          el = asked.el;
+          asked.reject();
+          await vi.waitFor(() => { expect(told(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
+        }
+        const component = rendered!.component as unknown as { orch: InscribeMintOrchestrator };
+        const now = () => { TestBed.tick(); const s = component.orch.getSnapshot(); return [s.state, s.failureCode, s.feeRate]; };
+        const rate = () => el.querySelector<HTMLInputElement>('[data-testid="cube-fee-rate"]')!;
+        expect(now()).toEqual(['error', expected, 10]);
+        const message = shownError(el);
+        expect(message).not.toBeNull();
+
+        live.next(fees(20));
+        TestBed.tick();
+        await component.orch.refreshUtxos();
+        expect([now(), rate().value, shownError(el), mintLocked(el)]).toEqual([['error', expected, 10], '10', message, false]);
+
+        rate().value = '12';
+        rate().dispatchEvent(new Event('input'));
+        await vi.waitFor(() => { expect([now(), shownError(el), mintLocked(el)]).toEqual([['ready', null, 12], null, false]); }, { timeout: 10_000, interval: 50 });
+      });
+
+      it('the wallet declines, the live fee rate moves, and Mint is clicked again: the second mint runs at the rate on the button', async () => {
+        const live = liveFees = new Subject<RecommendedFees>();
+        onTestFinished(() => { liveFees = null; });
+        const { el, reject, requests } = await mintAsked(true);
+        reject();
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
+        live.next({ fastestFee: 20, halfHourFee: 3, hourFee: 2, economyFee: 1, minimumFee: 1 });
+        TestBed.tick();
+        const component = rendered!.component as unknown as { orch: InscribeMintOrchestrator };
+        const rates = () => { TestBed.tick(); return [component.orch.getSnapshot().feeRate, el.querySelector<HTMLInputElement>('[data-testid="cube-fee-rate"]')!.value]; };
+        const seen: unknown[] = [];
+        onTestFinished(component.orch.subscribe(() => { seen.push(component.orch.getSnapshot().feeRate); }));
+        mintButton(el)!.click();
+        await vi.waitFor(() => { TestBed.tick(); expect(requests()).toBe(2); }, { timeout: 10_000, interval: 50 });
+        expect(rates()).toEqual([10, '10']);
+        reject();
+        await vi.waitFor(() => { expect(told(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
+        expect([rates(), new Set(seen)]).toEqual([[10, '10'], new Set([10])]);
       });
 
       it('reveal-pending: the payment may be out, so Mint stays off while the node has not answered', async () => {
