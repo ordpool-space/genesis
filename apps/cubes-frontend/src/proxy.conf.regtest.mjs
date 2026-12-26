@@ -8,7 +8,7 @@
 //   loads through `<script src=/content/...>`.
 // - `/api/v1` -> the ordpool backend (fee estimates and the mempool-witness
 //   preview).
-// - `/api` -> electrs, `/api` stripped, since electrs serves its Esplora
+// - `/api` -> rbitcoin, `/api` stripped, since rbitcoin serves its Esplora
 //   endpoints at the root (/address/{}/utxo, /tx, /tx/{}/hex, ...).
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -37,7 +37,7 @@ export default {
     changeOrigin: true,
   },
   '/api': {
-    target: target(stack.electrs),
+    target: target(stack.esplora),
     secure: false,
     changeOrigin: true,
     pathRewrite: { '^/api': '' },

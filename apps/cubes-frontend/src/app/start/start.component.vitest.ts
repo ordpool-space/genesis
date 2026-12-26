@@ -417,7 +417,7 @@ describe('StartComponent: watch-only mint wiring', () => {
   it('a fees-endpoint error degrades recommendedFees to null and never breaks the checkout total', () => {
     // Regression guard for the money-screen footgun surfaced on the round's last
     // capture: `recommendedFees` is a toSignal of the SDK fees stream, read in the
-    // checkout template. On regtest electrs has no /api/v1/fees/recommended (and a
+    // checkout template. On regtest rbitcoin has no /api/v1/fees/recommended (and a
     // prod hiccup does the same), the stream errors, and WITHOUT a catchError
     // toSignal RE-THROWS on read: taking down the whole checkout's change
     // detection so the cost/breakdown/Mint button stop rendering. The fee tiers are

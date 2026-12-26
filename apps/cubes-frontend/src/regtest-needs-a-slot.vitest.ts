@@ -24,9 +24,9 @@ function withoutSlot(command: string, ...args: string[]): { code: number | null;
 
 describe('regtest needs a slot', () => {
   it('the generated file names ports exactly when it names a slot', () => {
-    const { slot, electrs, ord, ordStock, ordpoolBackend } = regtestStack as Record<string, unknown>;
+    const { slot, esplora, ord, ordStock, ordpoolBackend } = regtestStack as Record<string, unknown>;
     const isPort = (port: unknown) => typeof port === 'number';
-    expect([electrs, ord, ordStock, ordpoolBackend].map(isPort)).toEqual(Array(4).fill(slot !== null));
+    expect([esplora, ord, ordStock, ordpoolBackend].map(isPort)).toEqual(Array(4).fill(slot !== null));
   });
 
   it('the regtest start stops', () => {

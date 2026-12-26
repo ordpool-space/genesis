@@ -5,9 +5,9 @@ import { NgbModal, NgbModalRef, NgbPopover, NgbPopoverModule } from '@ng-bootstr
 // class (the `/core` subpath ships only the pure helpers + orchestrators).
 // Both dist outputs are built by the SDK's prepare hook at install time.
 import {
-  CONNECT_BUTTON_ACCESSIBLE_NAME, CONNECT_BUTTON_LABEL, CONNECT_PANEL_HEADING,
+  CONNECT_BUTTON_ACCESSIBLE_NAME, CONNECT_BUTTON_LABEL, CONNECT_PANEL_HEADING, connectFailureText, errorMessage,
   KnownOrdinalWallets, KnownOrdinalWalletType, makeWatchOnlyProbe,
-  WalletCapability, WalletPickerView, walletPickerView, WalletRequestError, WalletService,
+  WalletCapability, WalletPickerView, walletPickerView, WalletService,
   WatchOnlyScriptType,
 } from 'ordpool-sdk';
 
@@ -15,16 +15,6 @@ import { cat21Config } from '../../shared/sdk-tokens';
 
 import { environment } from '../../../environments/environment';
 import { CopyId } from '../copy-id';
-
-/**
- * What the dialog says when a wallet did not connect: the wallet's own words
- * behind the fact, or the fact alone when it gave none. The `message` of a
- * `WalletRequestError` is for a log and can be JSON or a bare code.
- */
-function connectFailure(err: Error): string {
-  const words = err instanceof WalletRequestError ? err.walletMessage : err.message;
-  return words === null ? 'Connection failed.' : `Connection failed: ${words}`;
-}
 
 /**
  * Always-visible wallet-connect widget for the app-shell header.
@@ -175,8 +165,10 @@ export class WalletConnectComponent {
           // button repaints immediately.
           this.cdr.markForCheck();
         },
-        error: (err: Error) => {
-          this.connectError.set(connectFailure(err));
+        error: (err: unknown) => {
+          // The dialog says what a person can use; the error itself is for whoever looks into it.
+          console.error(`[cubes] connect failed: ${errorMessage(err)}`);
+          this.connectError.set(connectFailureText(err));
           this.connectButtonDisabled.set(false);
           this.cdr.markForCheck();
         },
@@ -214,7 +206,7 @@ export class WalletConnectComponent {
   /**
    * Connect a watch-only wallet from the pasted account extended public key.
    * Composes the SDK's `connectXpub` (derive + scan + auto-pick) with an
-   * electrs probe wired to this app's mempool API. On the SDK's
+   * Esplora probe wired to this app's mempool API. On the SDK's
    * `script-type-ambiguous` error (a plain xpub/tpub), reveal the
    * account-type picker and let the user retry, mirroring the cat21 sites.
    */
@@ -234,7 +226,7 @@ export class WalletConnectComponent {
       extendedPublicKey,
       scriptType,
       probe: makeWatchOnlyProbe({
-        // esplora lives behind the `/api` prefix on our backend (electrs);
+        // esplora lives behind the `/api` prefix on our backend;
         // makeWatchOnlyProbe hits `${esploraApiUrl}/address/:a/utxo`.
         esploraApiUrl: `${environment.mempoolApiUrl}/api`,
         ordApiUrl: this.sdkConfig.ordApiUrl,             // full ord: inscriptions, runes, rare sats

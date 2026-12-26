@@ -103,7 +103,7 @@ www.okx-httpdns.com
 example.invalid
 
 # cat21-wallet: lane cat21wallet. Our own mainnet hosts: api.ordpool.space
-# answered from the regtest electrs by installCat21WalletApiRoutes, the
+# answered from the regtest rbitcoin by installCat21WalletApiRoutes, the
 # cat21-ord reads by installCat21WalletOrdRoutes.
 api.ordpool.space
 ord.cat21.space

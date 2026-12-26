@@ -70,7 +70,7 @@ interface Tracked {
 @Injectable({ providedIn: 'root' })
 export class MintStatusService {
   private readonly http = inject(HttpClient);
-  // '' in regtest (relative /api/tx, proxied to electrs); api.ordpool.space in prod.
+  // '' in regtest (relative /api/tx, proxied to rbitcoin); api.ordpool.space in prod.
   private readonly esploraBase = `${environment.mempoolApiUrl}/api`;
 
   private readonly statuses = new Map<string, Tracked>();

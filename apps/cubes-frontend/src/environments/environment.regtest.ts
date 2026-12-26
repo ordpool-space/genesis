@@ -12,7 +12,7 @@ const ordpoolBackend = `http://127.0.0.1:${regtestStack.ordpoolBackend}`;
 
 /**
  * Regtest environment: e2e/regtest/ specs boot the frontend with this.
- * mempoolApiUrl points at the local electrs container the docker-compose
+ * mempoolApiUrl points at the local rbitcoin container the docker-compose
  * stack brings up; the tip address is a valid bcrt1p bech32m taproot so
  * the reveal's vout[1] doesn't dust-reject on regtest and the reveal
  * builder's decode step doesn't throw.
@@ -30,8 +30,8 @@ export const environment = {
   // regtest chain builds bc1 addresses.
   network: 'regtest' as 'mainnet' | 'regtest',
   // Same-origin so the dev-server proxy handles CORS + path rewrites:
-  // `proxy.conf.regtest.mjs` maps `/api/*` to the stack's electrs
-  // (stripping the `/api` prefix, since electrs's Esplora endpoints
+  // `proxy.conf.regtest.mjs` maps `/api/*` to the stack's rbitcoin
+  // (stripping the `/api` prefix, since rbitcoin's Esplora endpoints
   // live at the root: /address/{}/utxo, /tx, /tx/{}/hex, etc.).
   mempoolApiUrl: '',
   // The regtest stack's own ord. Everything the app asks for by inscription id

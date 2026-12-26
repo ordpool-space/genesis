@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend); no wallet extension, a
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend); no wallet extension, a
  *         per-run watch-only xpub account
  * Faked:  nothing
  * Proves: a coin just above the measured funding requirement is reported as over-paying, by
@@ -29,7 +29,7 @@ import {
   fundCommonSats,
   mineBlocks,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   installContextErrorGuard,
   launchOfflineBrowser,
@@ -139,7 +139,7 @@ test('funding-dust-band: a coin just above the requirement says it over-pays, an
   const bandSats = fundingRequirementSats + Math.floor(floor / 2);
   const band = await seedDirtyCoin({ asset: 'inscription', address, valueSats: bandSats });
   expect(band.value).toBe(bandSats);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const context = await browser.newContext();
   // Fails the test on any console.error or uncaught exception from a page of this context.

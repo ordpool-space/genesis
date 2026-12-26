@@ -1,13 +1,13 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend), cat21-wallet (.crx
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend), cat21-wallet (.crx
  *         built from source)
  * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; the wallet's vendor backends -> installLeatherOfflineRoutes
  *         (ordpool-sdk); its ord.cat21.space reads -> forwarded to the regtest cat21-ord by
  *         installCat21WalletOrdRoutes (ordpool-sdk); its api.ordpool.space reads (addresses,
- *         transactions, the broadcast) -> answered from the regtest electrs by
+ *         transactions, the broadcast) -> answered from the regtest rbitcoin by
  *         installCat21WalletApiRoutes (ordpool-sdk), the rest aborted
  * Proves: clicking through the mint form with cat21-wallet signing confirms a commit and
  *         reveal whose ord-indexed body equals getCubeHtml() for the typed sides (the app's
@@ -42,7 +42,7 @@ import {
   closeLeftoverExtensionPages,
   onboardCat21Wallet,
   raceApprovalPopup,
-  waitForElectrsSync,
+  waitForEsploraSync,
   fundCommonSats,
   waitForTxConfirmed,
   rpc,
@@ -138,7 +138,7 @@ test.beforeAll(async () => {
   });
   // The wallet's vendor backends (it is a Leather fork) are answered locally or
   // aborted, its cat21-ord reads go to the regtest cat21-ord, and its reads of
-  // api.ordpool.space go to the regtest electrs. No fees stub server runs here
+  // api.ordpool.space go to the regtest rbitcoin. No fees stub server runs here
   // (the app page's fees are routed below), so the wallet's own fee and price
   // reads are aborted.
   await installLeatherOfflineRoutes(context);
@@ -226,7 +226,7 @@ test('mint a cube via CAT-21 wallet: fill form → sign in wallet → broadcast 
   // Close the popover.
   await cubes.locator('[data-testid="wallet-connected-btn"]').click();
 
-  // Fund + mine + electrs-sync.
+  // Fund + mine + rbitcoin-sync.
   await fundCommonSats(paymentAddr, FUND_AMOUNT_BTC);
 
   // Reload so the orchestrator's utxos$ chain re-fires against the
@@ -318,9 +318,9 @@ test('mint a cube via CAT-21 wallet: fill form → sign in wallet → broadcast 
   console.log(`[cat21wallet-mint] commit=${commitTxId.slice(0, 12)}… reveal=${revealTxId.slice(0, 12)}…`);
 
   // Mine + wait for both txs to confirm.
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const commitTx = await waitForTxConfirmed(commitTxId);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const revealTx = await waitForTxConfirmed(revealTxId);
   expectTipPaid(commitTx, revealTx);
   expect(revealTx.status.block_hash).toBeTruthy();

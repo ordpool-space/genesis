@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend)
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend)
  * Faked:  nothing
  * Proves: side ids typed over the boot-time suggestion keep their values. It does NOT place
  *         the suggestion: on regtest the suggestion has no network step (stand-in galleries

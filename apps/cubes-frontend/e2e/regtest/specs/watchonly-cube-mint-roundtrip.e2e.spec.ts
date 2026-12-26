@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend); no wallet extension, a
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend); no wallet extension, a
  *         per-run xpub account (makeWatchOnlyTestAccount, ordpool-sdk) signed offline
  * Faked:  nothing in the round trip; in the reload tests, before the reload, the two answers
  *         that keep the pair off the network (the package submit and the single sends); in the outage
@@ -26,7 +26,8 @@ import {
   mineBlocks,
   rpc,
   rpcRawTransaction,
-  waitForElectrsSync,
+  waitForEsploraSync,
+  waitForRelay,
   waitForOrdStockSync,
   waitForTxConfirmed,
   waitForUtxoAt,
@@ -338,9 +339,9 @@ test('watchonly: mint a cube by pasting an xpub → sign the PSBT offline → pa
   expect(luminance, 'a fully black box would mean nothing painted at all').toBeGreaterThan(0);
 
   // ─── Step 7: both confirm, ord indexes, bytes match ────────────
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const commitTx = await waitForTxConfirmed(commitTxId);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const revealTx = await waitForTxConfirmed(revealTxId);
   expect(revealTx.status.block_hash).toBeTruthy();
 
@@ -374,9 +375,10 @@ test('watchonly: mint a cube by pasting an xpub → sign the PSBT offline → pa
   errorGuard.assertClean();
 });
 
-/** The page's own lookup, answered by electrs through the dev server's proxy. */
+/** The page's own lookup, answered by rbitcoin through the dev server's proxy. */
 const txLookup = async (page: Page, txid: string) => (await page.request.get(`${CUBES_URL}api/tx/${txid}`)).status();
-const mempool = () => JSON.parse(rpc('getrawmempool')) as string[];
+/** What bitcoind holds, once it knows everything rbitcoin has accepted: "not in there" then means nobody sent it. */
+const mempool = () => { waitForRelay(); return JSON.parse(rpc('getrawmempool')) as string[]; };
 
 /** A fresh funded account on a page of its own, one click on Mint away from its signing window. */
 async function readyToMint(coins = 1) {
@@ -434,7 +436,7 @@ async function nextCheckout(page: Page, feeRate: string): Promise<void> {
 
 /** Every transaction of both mints confirms, and ord has both cubes. */
 async function expectBothCubes(mints: SentMint[]): Promise<void> {
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   for (const { commitTxId, revealTxId } of mints) expectTipPaid(await waitForTxConfirmed(commitTxId), await waitForTxConfirmed(revealTxId));
   await waitForOrdStockSync(Number(rpc('getblockcount').trim()));
   expect(new Set(mints.map((m) => m.revealTxId)).size).toBe(2);
@@ -496,7 +498,7 @@ async function expectSentAndConfirmed(page: Page, commitTxId: string, revealTxId
   const listed = listedMint(page, revealTxId);
   await expect(listed.getByTestId('my-cube-status-waiting')).toHaveText('Waiting for a block');
 
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const revealTx = await waitForTxConfirmed(revealTxId);
   expectTipPaid(await waitForTxConfirmed(commitTxId), revealTx);
   await waitForOrdStockSync(Number(rpc('getblockcount').trim()));
@@ -504,8 +506,7 @@ async function expectSentAndConfirmed(page: Page, commitTxId: string, revealTxId
   expect(parsed!.filter((t) => /^Side \d$/.test(t.trait_type)).map((t) => t.value).sort()).toEqual([...CUBE_SIDE_IDS].sort());
 
   await page.reload();
-  // electrs lets the browser keep an answer for 10 seconds, so the first look
-  // may still read the old one. The page looks again every 30 seconds.
+  // The first look may come before the page has counted the block. It looks again every 30 seconds.
   await expect(listed.getByTestId('my-cube-status-done')).toHaveText('Confirmed', { timeout: 60_000 });
   await expect(listed.locator('[data-role="block"]')).toHaveText(`block ${revealTx.status.block_height}`);
 }
@@ -515,7 +516,7 @@ test('watchonly: the commit is out, the reveal is not, the page is opened again 
   const { context, guard, page, commitTxId, revealTxId } = await mintHeldBack((commitHex) => rpc('sendrawtransaction', commitHex), { leave: true });
   expect(mempool()).toContain(commitTxId);
   expect(mempool()).not.toContain(revealTxId);
-  // electrs has to know the commit, or the page rightly finds neither.
+  // rbitcoin has to know the commit, or the page rightly finds neither.
   await expect.poll(() => txLookup(page, commitTxId)).toBe(200);
 
   // The page comes back without everything it held in memory.
@@ -576,7 +577,7 @@ for (const [where, answers] of [
     const own = Transaction.fromPSBT(Buffer.from(account.signExportedPsbt(unsigned), 'base64'));
     own.finalize();
     const commitTxId = rpc('sendrawtransaction', own.hex);
-    if (where === 'in a block') await waitForElectrsSync(mineBlocks(1));
+    if (where === 'in a block') await waitForEsploraSync(mineBlocks(1));
     await expect.poll(() => txLookup(page, commitTxId)).toBe(200);
 
     const checked = page.waitForResponse('**/api/txs/test');
@@ -692,7 +693,7 @@ test('watchonly: a waiting pair kept under the earlier key is found after the up
   // One block deep it keeps its transactions where they are.
   await expect.poll(() => keptMints(page)).toEqual([[], [['confirmed', commitTxId, revealTxId]]]);
   // Six deep it is settled. No reload: the page looks again every 30 seconds.
-  await waitForElectrsSync(mineBlocks(5));
+  await waitForEsploraSync(mineBlocks(5));
   await expect.poll(() => keptMints(page), { timeout: 60_000 }).toEqual([[['confirmed', commitTxId, revealTxId]], []]);
   guard.assertClean();
   await context.close();
@@ -723,7 +724,7 @@ test('watchonly: a second cube from a wallet with one coin → Mint waits for th
   await expect(page.getByTestId('mint-btn')).toBeDisabled();
   expect(mempool()).toEqual(expect.arrayContaining([first.commitTxId, first.revealTxId]));
 
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForTxConfirmed(first.revealTxId);
   // No reload: the page reads the coins again by itself.
   await expect(page.getByTestId('mint-btn')).toBeEnabled({ timeout: 90_000 });
@@ -741,8 +742,7 @@ test('watchonly: the change of the first cube picked by hand for the second → 
   await page.getByTestId('cube-fee-rate').fill('2');
   const first = await signAndSend(page, account);
   expect(first.change).toHaveLength(1);
-  // The page reads its coins for the next cube once, and electrs lets the browser keep
-  // an answer for 10 seconds. So the page itself asks until the change is listed.
+  // The page reads its coins for the next cube once, so the change has to be listed before that.
   await expect.poll(() => page.evaluate(async (address) => {
     const coins = await (await fetch(`/api/address/${address}/utxo`)).json() as { txid: string; vout: number }[];
     return coins.map((coin) => `${coin.txid}:${coin.vout}`);

@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend); no wallet extension, a
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend); no wallet extension, a
  *         per-run watch-only xpub account
  * Faked:  nothing
  * Proves: a one-address wallet whose only coin carries an inscription off the coin's first
@@ -48,7 +48,7 @@ import {
   type DirtyCoinAsset,
   mineBlocks,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   installContextErrorGuard,
   launchOfflineBrowser,
   fundOrdStockWallet,
@@ -170,7 +170,7 @@ for (const asset of ASSETS) {
     expect(balance.divisibility).toBeGreaterThan(0);
     runeLine = `Rune ${dirty.assetId} ${formatRunePile({ amount: BigInt(balance.amount), divisibility: balance.divisibility, symbol: balance.symbol })}`;
   }
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const context = await browser.newContext();
   // Fails the test on any console.error or uncaught exception from a page of this context.
@@ -461,7 +461,7 @@ for (const asset of ASSETS) {
 async function checkoutWithOnlyCoin(seed: (address: string) => Promise<{ txid: string; vout: number; inscriptionId: string }>) {
   const account = makeWatchOnlyTestAccount({ seed: randomBytes(32) });
   const coin = await seed(account.addressAt(0));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const context = await browser.newContext();
   // Fails the test on any console.error or uncaught exception from a page of this context.
   const errorGuard = installContextErrorGuard(context);
@@ -559,7 +559,7 @@ test('funding-warning: a long rune name stays inside its card and the warning at
   const runeName = `LONG\u2022RUNE\u2022NAME\u2022ON\u2022A\u2022CARD\u2022${suffix}`;
   const rune = await seedRuneCoin({ address, runeName, valueSats: DIRTY_SATS });
   expect(rune.runeName).toBe(runeName);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const context = await browser.newContext();
   const errorGuard = installContextErrorGuard(context);
@@ -624,7 +624,7 @@ async function seedTwoDozens(address: string, valueSats: number, firstAt: number
     files.forEach((file, i) => writeOrdStockFile(file, new TextEncoder().encode(`${name} ${i} of ${wallet}`)));
     const batch = ordStockWalletBatch(wallet, ['mode: shared-output', `postage: ${SPACING}`, 'inscriptions:', ...files.map((f) => `  - file: ${f}`)].join('\n'), 2);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
     return { txid: batch.reveal, vout: 0, value: span, ids: batch.inscriptions.map((i) => i.id) };
   };
@@ -632,7 +632,7 @@ async function seedTwoDozens(address: string, valueSats: number, firstAt: number
     const owner = ordStockWalletReceive(wallet);
     const txid = sendFromWalletChangeFirst(owner, Number((value / 1e8).toFixed(8)));
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     // ord's wallet refuses every call while it holds a coin its server has not indexed.
     await waitForOrdStockSync(tip);
     return { txid, vout: 1, value };
@@ -649,7 +649,7 @@ async function seedTwoDozens(address: string, valueSats: number, firstAt: number
   if (!signed.complete) throw new Error(`seedTwoDozens: ${wallet} could not sign every input`);
   const txid = await postTx(signed.hex);
   const tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForTxConfirmed(txid);
   await waitForOrdStockSync(tip);
   const outpoint = `${txid}:0`;

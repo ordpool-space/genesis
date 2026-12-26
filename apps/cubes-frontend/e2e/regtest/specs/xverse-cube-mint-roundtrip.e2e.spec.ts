@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend), Xverse 2.3.2 (.crx)
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend), Xverse 2.3.2 (.crx)
  * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; Xverse's vendor backends -> installXverseOfflineRoutes
  *         (ordpool-sdk)
@@ -43,7 +43,7 @@ import {
   installXverseOfflineRoutes,
   unlockXverse,
   raceApprovalPopup,
-  waitForElectrsSync,
+  waitForEsploraSync,
   fundCommonSats,
   waitForTxConfirmed,
   rpc,
@@ -57,7 +57,7 @@ import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 /**
  * Full user-flow proof for the Xverse wallet: the actual cubes-frontend
- * UI, wired against the regtest stack (bitcoind + electrs + ord-stock).
+ * UI, wired against the regtest stack (bitcoind + rbitcoin + ord-stock).
  * Nothing about the mint path is mocked: the wallet .crx is real, the
  * chain is real, the ord instance is real, the cube HTML that gets
  * inscribed is the exact HTML the on-page iframe preview renders.
@@ -74,7 +74,7 @@ import { preciseFeesFixture } from 'ordpool-sdk/testing';
  *   3. Inside the drawer: click Connect Xverse; approve the connect
  *      popup; assert "Connected as bcrt1p…" appears; read the payment
  *      address from the DOM.
- *   4. Fund the payment address via bitcoin-cli; mine + electrs-sync.
+ *   4. Fund the payment address via bitcoin-cli; mine + rbitcoin-sync.
  *   5. Reload the page (the orchestrator's utxos$ chain runs once per
  *      wallet-connect, and funding AFTER connect doesn't re-trigger it).
  *      Re-fill the six inputs, re-open the drawer via `mint-cta`, set
@@ -438,9 +438,9 @@ test('mint a cube via xverse: fill form → sign in wallet → broadcast → ord
   await expect(listed.getByTestId('my-cube-status-waiting')).toHaveText('Waiting for a block');
 
   // ─── Step 7: mine both txs into blocks ─────────────────────────
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const commitTx = await waitForTxConfirmed(commitTxId);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const revealTx = await waitForTxConfirmed(revealTxId);
   expectTipPaid(commitTx, revealTx);
   expect(revealTx.status.block_hash).toBeTruthy();

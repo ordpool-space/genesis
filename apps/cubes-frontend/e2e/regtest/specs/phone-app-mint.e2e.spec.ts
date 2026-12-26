@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend), the signatures
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend), the signatures
  * Faked:  the wallet app's own browser on the phone: createXverseAppWallet (ordpool-sdk) puts its
  *         provider on the page and signs with a key of this run
  * Proves: on an Android phone and an iPhone the link into the wallet app opens exactly the address
@@ -21,7 +21,7 @@ import {
   openInXverseApp,
   phoneContextOptions,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockSync,
   waitForTxConfirmed,
   waitForUtxoAt,
@@ -69,24 +69,21 @@ for (const device of ['android', 'iphone'] as const) {
     await openPicker(outside);
     const link = outside.getByTestId('wallet-row-xverse').getByRole('link', { name: 'Open in Xverse' });
     await expect(link).toBeVisible();
-    const { context, page } = await openInXverseApp(link, { browser, wallet, expectedUrl: ADDRESS, device });
+    const { context, page, errors } = await openInXverseApp(link, { browser, wallet, expectedUrl: ADDRESS, device });
     phoneErrors.assertClean();
     await phone.close();
 
     // Everything the page hands to a server, from the first click on.
     const posts: string[] = [];
     page.on('request', (request) => { if (request.method() === 'POST') posts.push(new URL(request.url()).pathname); });
-    const pageErrors: string[] = [];
-    page.on('pageerror', (error) => pageErrors.push(error.message));
-    page.on('console', (message) => { if (message.type() === 'error') pageErrors.push(message.text()); });
     expect(page.url()).toBe(ADDRESS);
 
-    // Declined, the dialog says so without a word of the wallet's, and asks again.
+    // Declined, the dialog says so in the SDK's sentence, and asks again.
     await openPicker(page);
     const connect = page.getByTestId('wallet-connect-xverse');
     wallet.decline('connect');
     await connect.click();
-    await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('Connection failed.');
+    await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('You declined the connection in your wallet.');
     await expect(page.getByTestId('wallet-connected-btn')).toHaveCount(0);
     await connect.click();
     await expect(page.getByTestId('wallet-connected-name')).toHaveText('Xverse');
@@ -110,16 +107,10 @@ for (const device of ['android', 'iphone'] as const) {
     expect(wallet.requests.map(({ method }) => method)).toEqual(['connect', 'connect', 'signTransaction', 'signTransaction']);
     // The same listener that saw nothing after the refusal sees this mint go out.
     expect(posts.length).toBeGreaterThan(0);
-    // The two refusals as the console has them, sats-connect's lines and the page's own, and nothing else.
-    expect(pageErrors).toEqual([
-      '[Connect] Error during address request cancel',
-      '[Connect] Error during sign transaction request cancel',
-      '[cubes] mint failed (wallet-declined): User rejected the request, without a message from the wallet',
-    ]);
 
     const commitTxId = (await page.getByTestId('mint-commit-txid').textContent())?.trim() ?? '';
     const revealTxId = (await page.getByTestId('mint-reveal-txid').getAttribute('title')) ?? '';
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     const commitTx = await waitForTxConfirmed(commitTxId);
     const revealTx = await waitForTxConfirmed(revealTxId);
     expectTipPaid(commitTx, revealTx);
@@ -132,6 +123,12 @@ for (const device of ['android', 'iphone'] as const) {
       inscriptionIds: { inscriptionId1, inscriptionId2, inscriptionId3, inscriptionId4, inscriptionId5, inscriptionId6 },
       title: '', rotationSpeedX: '', rotationSpeedY: '', colorPane: '', bgColor1: '', bgColor2: '',
     }));
+    // The two refusals as the console has them, sats-connect's lines and the page's own, and nothing else.
+    errors.expectBrowserError(/^\[console\.error\] \[Connect\] Error during address request cancel$/, 'the connect declined in the wallet');
+    errors.expectBrowserError(/^\[console\.error\] \[cubes\] connect failed: User rejected the request, without a message from the wallet$/, 'the connect declined in the wallet');
+    errors.expectBrowserError(/^\[console\.error\] \[Connect\] Error during sign transaction request cancel$/, 'the signature declined in the wallet');
+    errors.expectBrowserError(/^\[console\.error\] \[cubes\] mint failed \(wallet-declined\): User rejected the request, without a message from the wallet$/, 'the mint whose signature was declined');
+    errors.assertClean();
     await context.close();
   });
 }

@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend)
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend)
  * Faked:  nothing; the side probe's ord /content/** requests are held, then continued
  *         unchanged
  * Proves: while the side-image probe is pending the mint CTA is disabled, looks disabled and

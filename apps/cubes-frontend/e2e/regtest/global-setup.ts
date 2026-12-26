@@ -8,7 +8,7 @@ import {
   installXverseOfflineRoutes,
   launchWalletContext,
   onboardXverse,
-  overrideRegtestElectrsUrl,
+  overrideRegtestEsploraUrl,
   primeAndSwitchToRegtest,
   regtestServiceUrls,
   waitForChromeStorageKey,
@@ -28,7 +28,7 @@ import {
  * run is a fresh machine with no persisted seed cache, so globalSetup
  * re-runs the real onboarding every push and a wallet version bump that
  * breaks a selector fails it loudly. Locally the seed is reused while the
- * Xverse version it was made with is the one unpacked and its electrs URL is
+ * Xverse version it was made with is the one unpacked and its Esplora URL is
  * this slot's; set XVERSE_FORCE_REONBOARD to re-run it anyway.
  *
  * The test seed is the well-known BIP-39 abandon×11 + about vector and
@@ -47,10 +47,10 @@ const SEED_CACHE_DIR = path.resolve(__dirname, './.xverse-seed');
 export const SEED_USER_DATA_DIR = process.env.XVERSE_SEED_USER_DATA_DIR
   ?? path.join(SEED_CACHE_DIR, 'xverse-seed-user-data-dir');
 /**
- * The Xverse version the seed was made with and the electrs URL it was pointed
+ * The Xverse version the seed was made with and the Esplora URL it was pointed
  * at; either one different re-onboards. The URL is part of the key because it
  * is written into the wallet's own storage and differs per stack slot, so a
- * seed made against another slot would broadcast to that slot's electrs.
+ * seed made against another slot would broadcast to that slot's rbitcoin.
  */
 const SEED_MARKER = path.join(SEED_CACHE_DIR, 'xverse-seed-key');
 
@@ -81,18 +81,18 @@ export default async function globalSetup(): Promise<void> {
   }
 
   const extVersion = (JSON.parse(fs.readFileSync(path.join(EXT_PATH, 'manifest.json'), 'utf8')) as { version: string }).version;
-  // Point Xverse's Regtest network at the slot's electrs the mint spec hits.
+  // Point Xverse's Regtest network at the slot's rbitcoin the mint spec hits.
   // Without this override Xverse would broadcast against its own default
   // regtest esplora.
-  const electrsUrl = regtestServiceUrls().electrs;
-  const seedKey = `${extVersion} ${electrsUrl}`;
+  const esploraUrl = regtestServiceUrls().esplora;
+  const seedKey = `${extVersion} ${esploraUrl}`;
   if (
     fs.existsSync(path.join(SEED_USER_DATA_DIR, 'Default')) &&
     fs.existsSync(SEED_MARKER) &&
     fs.readFileSync(SEED_MARKER, 'utf8') === seedKey &&
     !process.env.XVERSE_FORCE_REONBOARD
   ) {
-    console.log(`[globalSetup] reusing seed user-data-dir (Xverse ${extVersion}, electrs ${electrsUrl}) at ${SEED_USER_DATA_DIR}`);
+    console.log(`[globalSetup] reusing seed user-data-dir (Xverse ${extVersion}, Esplora ${esploraUrl}) at ${SEED_USER_DATA_DIR}`);
     return;
   }
 
@@ -114,8 +114,8 @@ export default async function globalSetup(): Promise<void> {
   try {
     await onboardXverse(context, extensionId);
     await primeAndSwitchToRegtest(context, extensionId);
-    await overrideRegtestElectrsUrl(context, extensionId, electrsUrl);
-    console.log(`[globalSetup] overrode bitcoin-regtest.electrsApiUrl = ${electrsUrl}`);
+    await overrideRegtestEsploraUrl(context, extensionId, esploraUrl);
+    console.log(`[globalSetup] overrode bitcoin-regtest.electrsApiUrl = ${esploraUrl}`);
     // Gate the close on the wallet state having materialised in
     // chrome.storage.local: it confirms LevelDB flushed the final writes of
     // primeAndSwitchToRegtest. Without this gate, the cloned user-data-dir

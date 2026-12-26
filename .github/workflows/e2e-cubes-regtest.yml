@@ -4,7 +4,7 @@ name: cubes-frontend regtest e2e (wallet matrix)
 # wallet produces an ord-indexed HTML inscription.
 #
 # Not a smoke test — every job spins up:
-#   - bitcoind + electrs + ord (docker compose regtest stack)
+#   - bitcoind + rbitcoin + ord (docker compose regtest stack)
 #   - the actual cubes-frontend UI (via `ng serve -c regtest`)
 #   - the actual wallet .crx unpacked into a headed Chromium under
 #     xvfb, driven by Playwright to click Connect → sign popup →
@@ -147,13 +147,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Reuse the SDK's shipped regtest compose from node_modules instead of
-    # a local copy. ELECTRS_SRC / CAT21_ORD_SRC / ORDPOOL_SRC point its build
+    # a local copy. CAT21_ORD_SRC / ORDPOOL_SRC point its build
     # contexts at this job's checkouts. The stack's prefix, host ports and
     # container names come from the slot the job acquires right after
     # `npm ci` (E2E_SLOT, E2E_PREFIX, E2E_*_HOST_PORT, REGTEST_*_CONTAINER in
     # $GITHUB_ENV), the same environment a local run gets from the slot CLI.
     env:
-      ELECTRS_SRC: ${{ github.workspace }}/_ordpool-electrs
       CAT21_ORD_SRC: ${{ github.workspace }}/_cat21-ord
       # Build context for the real ordpool-backend (mempool-witness renderer)
       # that serves the just-minted cube before confirmation.
@@ -195,7 +194,7 @@ jobs:
       - name: Acquire a regtest stack slot
         run: node node_modules/ordpool-sdk/scripts/e2e-slots.mjs acquire --kind regtest --owner-pid "$PPID" --label "cubes ${{ matrix.wallet }}" --format github >> "$GITHUB_ENV"
 
-      # The source revisions this lane builds (our electrs, cat21-ord, Cat21
+      # The source revisions this lane builds (cat21-ord, Cat21
       # Wallet, the ordpool backend), from the SDK copy that matches
       # package-lock.json. Full shas, never branch names, so the lane builds
       # exactly what the pinned SDK was proven with.
@@ -211,16 +210,6 @@ jobs:
           git init -q _cat21-ord
           git -C _cat21-ord fetch -q --depth 1 https://github.com/ordpool-space/cat21-ord "$CAT21_ORD_SHA"
           git -C _cat21-ord checkout -q FETCH_HEAD
-
-      # OUR electrs. docker-compose.regtest.yml builds the electrs service
-      # from the ordpool-electrs fork (not the upstream mempool/electrs image);
-      # ELECTRS_SRC points its build context at this checkout.
-      - name: Check out ordpool-electrs at the pinned sha
-        working-directory: ${{ github.workspace }}
-        run: |
-          git init -q _ordpool-electrs
-          git -C _ordpool-electrs fetch -q --depth 1 https://github.com/ordpool-space/ordpool-electrs "$ORDPOOL_ELECTRS_SHA"
-          git -C _ordpool-electrs checkout -q FETCH_HEAD
 
       # OUR backend, built for the ordpool-backend service (mempool-witness
       # renderer): its build context is _ordpool/backend + _ordpool/rust.
@@ -247,11 +236,18 @@ jobs:
       - name: Verify the checkouts against the build pins
         run: |
           . node_modules/ordpool-sdk/e2e/build-pins.sh
-          check_build_pin ordpool-electrs "$ELECTRS_SRC" "$ORDPOOL_ELECTRS_SHA"
           check_build_pin cat21-ord "$CAT21_ORD_SRC" "$CAT21_ORD_SHA"
           check_build_pin ordpool "$ORDPOOL_SRC" "$ORDPOOL_SHA"
 
-      # buildx gha cache: reuse the compiled electrs + cat21-ord images
+      # The rbitcoin release the SDK pins: downloaded without a login, its
+      # checksums compared before and after unpacking. RBITCOIN_DIR is the build
+      # context of the stack's rbitcoin image; nothing is compiled.
+      - name: Fetch rbitcoin
+        run: |
+          dir="$(bash node_modules/ordpool-sdk/e2e/fetch-rbitcoin.sh)"
+          echo "RBITCOIN_DIR=$dir" >> "$GITHUB_ENV"
+
+      # buildx gha cache: reuse the compiled cat21-ord and backend images
       # across runs instead of recompiling Rust every run. A docker-container
       # builder + the Actions runtime env make type=gha work; the
       # .dockerignore excludes each clone's volatile .git/ so the COPY layer
@@ -266,7 +262,6 @@ jobs:
 
       - name: Stabilise the build contexts for layer caching
         run: |
-          printf '.git\ntarget\n' > "$GITHUB_WORKSPACE/_ordpool-electrs/.dockerignore"
           printf '.git\ntarget\n' > "$GITHUB_WORKSPACE/_cat21-ord/.dockerignore"
           # ordpool-backend build context: keep host node_modules/dist/.git out
           # of the COPY layer so the image's own npm install + build are stable.
@@ -380,7 +375,7 @@ jobs:
           CAT21_WALLET_LOCAL_DIST: ${{ github.workspace }}/_cat21-wallet-src/apps/extension/dist
         run: bash node_modules/ordpool-sdk/e2e/playwright/playwright-bootstrap.sh cat21wallet
 
-      - name: Bring up bitcoind + electrs + ord-stock + cat21-ord + ordpool-backend
+      - name: Bring up bitcoind + rbitcoin + ord-stock + cat21-ord + ordpool-backend
         # The funding-safety scan hits BOTH ord instances (same binary/image,
         # different runtime flags): ord-stock (--index-sats, no --index-cat21)
         # serves inscription content + the inscriptions/runes/rare-sats half of
@@ -388,33 +383,30 @@ jobs:
         # queried by the SDK UtxoContentScanner at mint time.
         env:
           COMPOSE_BAKE: "true"
-        # Build electrs + the shared ord image via buildx bake against the SDK's
-        # shipped compose + gha-cache overlay (from node_modules) so the overlay's
-        # cache_from/to take effect; bake loads the image (it has an `image:` name)
-        # for the following --no-build up. ord + ord-stock share ONE image name,
-        # and two services of one build call store it at the same time, which can
-        # fail with "already exists": so ord-stock gets its own call, answered from
-        # the layers of the first. E2E_PREFIX and the host ports come from the slot,
-        # the build contexts job-level.
+        # Build the images via buildx bake against the SDK's shipped compose +
+        # gha-cache overlay (from node_modules) so the overlay's cache_from/to
+        # take effect; bake loads each image (they all have an `image:` name) for
+        # the following --no-build up. ord and ord-stock are built from the same
+        # source, each under a name of its own. E2E_PREFIX and the host ports come
+        # from the slot, the build contexts from the job and the fetch above.
         run: |
-          docker compose -f node_modules/ordpool-sdk/e2e/docker-compose.regtest.yml -f node_modules/ordpool-sdk/e2e/docker-compose.gha-cache.yml --profile ord-stock --profile cat21-ord --profile ordpool-backend build electrs ord ordpool-backend
-          docker compose -f node_modules/ordpool-sdk/e2e/docker-compose.regtest.yml -f node_modules/ordpool-sdk/e2e/docker-compose.gha-cache.yml --profile ord-stock --profile cat21-ord --profile ordpool-backend build ord-stock
-          docker compose -f node_modules/ordpool-sdk/e2e/docker-compose.regtest.yml --profile ord-stock --profile cat21-ord --profile ordpool-backend up -d --no-build bitcoind electrs ord-stock ord ordpool-backend
+          docker compose -f node_modules/ordpool-sdk/e2e/docker-compose.regtest.yml -f node_modules/ordpool-sdk/e2e/docker-compose.gha-cache.yml --profile ord-stock --profile cat21-ord --profile ordpool-backend build rbitcoin ord ord-stock ordpool-backend
+          docker compose -f node_modules/ordpool-sdk/e2e/docker-compose.regtest.yml --profile ord-stock --profile cat21-ord --profile ordpool-backend up -d --no-build bitcoind rbitcoin ord-stock ord ordpool-backend
 
       - name: Mine 101 blocks + create funding wallet
         run: bash e2e/regtest/regtest-bootstrap.sh > /tmp/regtest-bootstrap.json
 
-      - name: Wait for electrs to sync tip
+      - name: Wait for rbitcoin to sync tip
         run: |
           for i in {1..60}; do
-            tip=$(curl -fsS "http://127.0.0.1:${E2E_ELECTRS_HOST_PORT}/blocks/tip/height" 2>/dev/null || echo 0)
+            tip=$(curl -fsS "http://127.0.0.1:${E2E_ESPLORA_HOST_PORT}/blocks/tip/height" 2>/dev/null || echo 0)
             if [ "$tip" -ge "101" ]; then
-              echo "electrs at height $tip"
+              echo "rbitcoin at height $tip"
               exit 0
             fi
             sleep 1
           done
-          echo "electrs did not reach height 101 within 60s" >&2
+          echo "rbitcoin did not reach height 101 within 60s" >&2
           exit 1
 
       - name: Wait for ord-stock /status
@@ -492,7 +484,7 @@ jobs:
           # (e.g. a container that never started) would abort the step and
           # hide the later dumps — exactly when you need all of them.
           echo "=== bitcoind ==="; docker logs "$REGTEST_BITCOIND_CONTAINER" 2>&1 | tail -100 || true
-          echo "=== electrs ==="; docker logs "${E2E_PREFIX}-electrs" 2>&1 | tail -100 || true
+          echo "=== rbitcoin ==="; docker logs "${E2E_PREFIX}-rbitcoin" 2>&1 | tail -100 || true
           echo "=== ord-stock ==="; docker logs "$REGTEST_ORD_STOCK_CONTAINER" 2>&1 | tail -100 || true
           echo "=== cat21-ord ==="; docker logs "$REGTEST_ORD_CONTAINER" 2>&1 | tail -100 || true
           echo "=== ordpool-backend ==="; docker logs "${E2E_PREFIX}-ordpool-backend" 2>&1 | tail -100 || true

@@ -15,7 +15,7 @@ const APP_PORT = stackPort('app');
 /**
  * The per-wait bound (TESTING.md): every assertion, action, navigation and
  * page event, and, through ORDPOOL_E2E_TIMEOUT_MS, every SDK polling helper
- * (electrs, ord, bitcoind, a wallet's service worker). A state that needs
+ * (rbitcoin, ord, bitcoind, a wallet's service worker). A state that needs
  * longer to arrive is a defect in the app, the harness or the helper, fixed
  * there, never by raising this bound.
  */
@@ -35,7 +35,7 @@ const TEST_TIMEOUT_MS = 240_000;
  * Regtest e2e suite for cubes-frontend.
  *
  * These specs drive the REAL cubes-frontend UI in headed Chromium
- * against a REAL regtest stack (bitcoind + electrs + ord) and a
+ * against a REAL regtest stack (bitcoind + rbitcoin + ord) and a
  * REAL wallet extension (.crx unpacked into e2e/extensions/).
  *
  * They exist to prove, for every wallet in the picker, that a

@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend), Leather 6.102.0 (.crx)
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend), Leather 6.102.0 (.crx)
  * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; Leather's vendor backends -> installLeatherOfflineRoutes
  *         (ordpool-sdk)
@@ -37,7 +37,7 @@ import {
   onboardLeather,
   raceApprovalPopup,
   waitForApprovalPopup,
-  waitForElectrsSync,
+  waitForEsploraSync,
   fundCommonSats,
   waitForTxConfirmed,
   rpc,
@@ -288,9 +288,9 @@ test('mint a cube via Leather: fill form → sign in wallet → broadcast → or
   expect(revealTxId).toMatch(/^[0-9a-f]{64}$/);
   console.log(`[leather-mint] commit=${commitTxId.slice(0, 12)}… reveal=${revealTxId.slice(0, 12)}…`);
 
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const commitTx = await waitForTxConfirmed(commitTxId);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const revealTx = await waitForTxConfirmed(revealTxId);
   expectTipPaid(commitTx, revealTx);
   expect(revealTx.status.block_hash).toBeTruthy();

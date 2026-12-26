@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend), Leather 6.102.0 (.crx)
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend), Leather 6.102.0 (.crx)
  * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; Leather's vendor backends -> installLeatherOfflineRoutes
  *         (ordpool-sdk)
@@ -44,7 +44,7 @@ import {
   waitForApprovalPopup,
   seedInscribedCoin,
   getUtxos,
-  waitForElectrsSync,
+  waitForEsploraSync,
   rpc,
   mineBlocks,
   installContextErrorGuard,
@@ -222,7 +222,7 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   // makes the guard choose between informing and blocking. The inscription sits
   // in the middle of the coin, which goes home as change, so the notice is about it.
   const dirty = await seedInscribedCoin({ address: paymentAddr, valueSats: COIN_SATS, inscriptionAt: INSCRIPTION_AT });
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   // PREMISE, asserted at the setup rather than discovered at the assertion:
   // this wallet's address must hold our seeded coin and nothing else. Leather's
@@ -354,7 +354,7 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   expect(commitTxId).toMatch(/^[0-9a-f]{64}$/);
   expect(revealTxId).toMatch(/^[0-9a-f]{64}$/);
 
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const commitTx = await waitForTxConfirmed(commitTxId);
   // The commit spends exactly the coin the notice named.
   expect(commitTx.vin.map((i) => `${i.txid}:${i.vout}`)).toEqual([`${dirty.txid}:${dirty.vout}`]);
@@ -369,7 +369,7 @@ test('funding-notice: a separate-address wallet is told what the coin carries an
   const cameHome = (offset: number) => offset >= changeStart && offset < changeStart + change.value;
   expect(cameHome(INSCRIPTION_AT), `the inscription at ${INSCRIPTION_AT} lies in the change, [${changeStart}, ${changeStart + change.value})`).toBe(true);
   for (const o of sats.others) expect(named.get(o), o.sentence).toBe(cameHome(o.offset) ? 'notice' : 'box');
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const revealTx = await waitForTxConfirmed(revealTxId);
   expectTipPaid(commitTx, revealTx);
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bring up bitcoind + electrs + both ords + the ordpool backend (regtest), mine
+# Bring up bitcoind + rbitcoin + both ords + the ordpool backend (regtest), mine
 # 101 blocks so the coinbase rewards mature, inscribe the fixtures and index the
 # chain's cubes. Prints a regtest funder keypair (address + WIF) and the slot on
 # stdout (as JSON) so the E2E suite can pick them up.
@@ -26,21 +26,19 @@ SDK_E2E="$HERE/../../node_modules/ordpool-sdk/e2e"
 . "$SDK_E2E/stack-slot.sh"
 use_stack_slot regtest
 
-# ELECTRS_SRC / CAT21_ORD_SRC / ORDPOOL_SRC point the compose's build contexts
+# CAT21_ORD_SRC / ORDPOOL_SRC point the compose's build contexts
 # at the fork checkouts. CI sets them itself; for a local run they default to
 # the workspace-sibling checkouts under /Work/ordpool/. The ordpool checkout is
 # the build context of the real ordpool-backend (backend/ + rust/), the
 # mempool-witness renderer that serves the just-minted cube before confirmation.
-export ELECTRS_SRC="${ELECTRS_SRC:-$(cd "$HERE/../../../../.." && pwd)/ordpool-electrs}"
 export CAT21_ORD_SRC="${CAT21_ORD_SRC:-$(cd "$HERE/../../../../.." && pwd)/cat21-ord}"
 export ORDPOOL_SRC="${ORDPOOL_SRC:-$(cd "$HERE/../../../../.." && pwd)/ordpool}"
 
-# The electrs, cat21-ord and ordpool checkouts the compose builds from, compared
+# The cat21-ord and ordpool checkouts the compose builds from, compared
 # with the SDK's build-pins.env (the copy matching package-lock.json): a mismatch
 # fails under CI and is reported locally.
 # shellcheck source=/dev/null
 . "$SDK_E2E/build-pins.sh"
-check_build_pin ordpool-electrs "$ELECTRS_SRC" "$ORDPOOL_ELECTRS_SHA"
 check_build_pin cat21-ord "$CAT21_ORD_SRC" "$CAT21_ORD_SHA"
 check_build_pin ordpool "$ORDPOOL_SRC" "$ORDPOOL_SHA"
 # The backend Dockerfile's runtime stage COPYs /build/GeoIP, which nothing in
@@ -57,13 +55,23 @@ RPC="docker exec $REGTEST_BITCOIND_CONTAINER bitcoin-cli -regtest -rpcuser=ordpo
 # regtestWallet() (REGTEST_WALLET, else its default), so the name has one source.
 WALLET="$(cd "$HERE/../.." && node -p "require('ordpool-sdk/e2e/stack').regtestWallet()")"
 
+# rbitcoin's image is built from the release the SDK pins. fetch-rbitcoin.sh
+# downloads it, compares its checksums and prints the directory it is in.
+start_stack() {
+  if [ -z "${RBITCOIN_DIR:-}" ]; then
+    RBITCOIN_DIR="$(bash "$SDK_E2E/fetch-rbitcoin.sh")"
+    export RBITCOIN_DIR
+  fi
+  $COMPOSE up -d bitcoind rbitcoin ord-stock ord ordpool-backend >&2
+}
+
 # --- bring containers up if not already running ---
 # The cube specs verify inscriptions against ord-stock and run the
 # funding-safety scan against ord-stock + cat21-ord, so bring both ord
-# instances up alongside bitcoind + electrs: the same set the CI workflow
+# instances up alongside bitcoind + rbitcoin: the same set the CI workflow
 # starts. (In CI the workflow already started them, so this branch is skipped.)
 if ! docker ps --format '{{.Names}}' | grep -qx "$REGTEST_BITCOIND_CONTAINER"; then
-  $COMPOSE up -d bitcoind electrs ord-stock ord ordpool-backend >&2
+  start_stack
 fi
 
 # --- wait for bitcoind RPC to respond ---
@@ -90,7 +98,7 @@ $RPC getblockchaininfo >/dev/null
 if [ "$($RPC getblockcount 2>/dev/null || echo 0)" -gt 0 ] && [ "${E2E_REUSE_CHAIN:-0}" != "1" ]; then
   echo "regtest chain is not empty, recreating it for isolation" >&2
   $COMPOSE down -v >&2
-  $COMPOSE up -d bitcoind electrs ord-stock ord ordpool-backend >&2
+  start_stack
   for _ in $(seq 1 60); do
     if $RPC getblockchaininfo >/dev/null 2>&1; then break; fi
     sleep 1
@@ -133,13 +141,13 @@ if [ "$TIP" -lt 101 ]; then
   $RPC -rpcwallet="$WALLET" generatetoaddress "$NEEDED" "$MINING_ADDR" >/dev/null
 fi
 
-# --- wait for electrs to serve bitcoind's tip block, header and transactions ---
-# The SDK's wait (electrs-tip.sh): the height alone stands before electrs has
-# written the block's transactions. It fails the bootstrap on timeout.
+# --- wait for rbitcoin to serve bitcoind's tip block, header and transactions ---
+# The SDK's wait (esplora-tip.sh): the block's height and its transactions. It
+# fails the bootstrap on timeout, and when another server answers on the port.
 TIP=$($RPC getblockcount)
 # shellcheck source=/dev/null
-. "$SDK_E2E/electrs-tip.sh"
-wait_for_electrs_tip "http://127.0.0.1:${E2E_ELECTRS_HOST_PORT}" "$TIP" "$($RPC getblockhash "$TIP")"
+. "$SDK_E2E/esplora-tip.sh"
+wait_for_esplora_tip "http://127.0.0.1:${E2E_ESPLORA_HOST_PORT}" "$TIP" "$($RPC getblockhash "$TIP")"
 
 # --- wait for ordpool-backend to accept connections (mempool witness renderer) ---
 # `curl -s` (no -f) exits 0 as soon as the server responds with any status,

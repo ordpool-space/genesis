@@ -1,6 +1,6 @@
 // Cubes-specific helpers for the regtest e2e specs: the mint form's controls,
 // the cube body's renderer-id bridge, and the tip assertion. Generic chain,
-// electrs and ord helpers (rpc, mineBlocks, fundCommonSats, waitForElectrsSync,
+// rbitcoin and ord helpers (rpc, mineBlocks, fundCommonSats, waitForEsploraSync,
 // getUtxos, getStockOrdContent, ...) come from
 // `ordpool-sdk/e2e`, which reads the REGTEST_* container and wallet names that
 // playwright.config.ts sets for this stack.

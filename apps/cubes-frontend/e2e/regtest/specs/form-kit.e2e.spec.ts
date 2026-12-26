@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend); no wallet extension, a
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend); no wallet extension, a
  *         per-run watch-only xpub account holding one plain coin
  * Faked:  nothing
  * Proves: the form and the connect dialog as a visitor sees them, before a wallet, with a

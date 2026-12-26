@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend); no wallet extension, a
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend); no wallet extension, a
  *         per-run watch-only xpub account signed offline in the spec
  * Faked:  nothing
  * Proves: with a dirty coin that is the best-fit candidate and a clean coin above it, the
@@ -33,7 +33,7 @@ import {
   mineBlocks,
   rpc,
   getUtxos,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForTxConfirmed,
   waitForUtxoAt,
   installContextErrorGuard,
@@ -155,7 +155,7 @@ for (const asset of ASSETS) {
     // The dirty coin, at a size an unguarded best-fit selection would prefer.
     const dirty = await seedDirtyCoin({ asset, address, valueSats: DIRTY_SATS });
     expect(dirty.value, 'the seeder must honour the size that makes this a candidate').toBe(DIRTY_SATS);
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
 
     // MEASURE the requirement, do not reason about it. The funding input is
     // built by `prepareInscribeFundingInput` with `isSimulation: true`, and
@@ -270,7 +270,7 @@ for (const asset of ASSETS) {
     expect(commitTxId).toMatch(/^[0-9a-f]{64}$/);
 
     // ─── the assertion: the dirty coin was not touched ───────────
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     const commitTx = await waitForTxConfirmed(commitTxId);
     const spent = (commitTx.vin as { txid: string; vout: number }[])
       .map((v) => `${v.txid}:${v.vout}`);

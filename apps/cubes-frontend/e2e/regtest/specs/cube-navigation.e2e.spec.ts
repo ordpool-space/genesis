@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend); cubes minted by the
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend); cubes minted by the
  *         SDK's InscribeMintOrchestrator signed by a per-run watch-only account
  *         (makeWatchOnlyTestAccount); the cubes index built from them by ordinal-cubes-index's
  *         grind.mjs and rarity.mjs at the pinned sha (build-cubes-index.sh)
@@ -35,7 +35,7 @@ import {
   mineBlocks,
   regtestServiceUrls,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockInscription,
   waitForOrdStockSync,
   waitForOrdSync,
@@ -102,7 +102,7 @@ const cubeName = (n: number) => `Ordinal Cube #${n} (Navigation ${n})`;
 
 /**
  * Mint one cube the way the app does: the SDK's inscribe orchestrator with the
- * app's ports (electrs UTXOs, the ord content scan, the esplora package
+ * app's ports (rbitcoin UTXOs, the ord content scan, the esplora package
  * transport), funded from a watch-only account whose commit PSBT is signed
  * outside, as the watch-only path signs it. Mines the commit and the reveal,
  * so every cube sits in its own block and the mint order is the index order.
@@ -113,9 +113,9 @@ async function mintCube(
   n: number,
 ): Promise<string> {
   const scanner = new UtxoContentScanner({
-    // The app's own origin: its proxy serves electrs under /api, the form the scanner reads.
+    // The app's own origin: its proxy serves rbitcoin under /api, the form the scanner reads.
     mempoolApiUrl: urls.app,
-    cat21ApiUrl: urls.electrs,
+    cat21ApiUrl: urls.esplora,
     ordApiUrl: urls.ordStock,
     cat21OrdApiUrl: urls.ord,
     // The setup mints from ordinary funding coins; with the palindrome check
@@ -132,7 +132,7 @@ async function mintCube(
     getUtxos: (address) => getUtxos(address),
     scan: scanner,
     catUtxoContent: scanner,
-    transport: esploraInscribeTransport([urls.electrs], { history }),
+    transport: esploraInscribeTransport([urls.esplora], { history }),
     network: Network.Regtest,
     fundingTopology: 'derive',
   });
@@ -165,7 +165,7 @@ async function mintCube(
 
   const { revealTxId } = await orch.mint(async ({ base64 }) => account.signExportedPsbt(base64));
   const tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForOrdStockSync(tip);
   // The next mint scans its change on both ords; cat21-ord must have the block too.
   await waitForOrdSync(tip);

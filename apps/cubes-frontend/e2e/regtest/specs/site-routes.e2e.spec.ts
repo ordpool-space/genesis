@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend)
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend)
  * Faked:  nothing
  * Proves: the start page shows its title, the configurator heading, the six side inputs,
  *         the preview and its controls, the banner and an FAQ link to /faq; what the page makes of

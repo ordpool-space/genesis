@@ -13,7 +13,7 @@
 # Usage:  ./e2e/regtest/build-cubes-index.sh
 # Reads:  CUBES_INDEX_SRC (an ordinal-cubes-index checkout that has the pinned
 #         commit; default: the workspace sibling), the slot environment
-#         (E2E_ORD_STOCK_HOST_PORT, E2E_ELECTRS_HOST_PORT), anything unset
+#         (E2E_ORD_STOCK_HOST_PORT, E2E_ESPLORA_HOST_PORT), anything unset
 #         filled in from slot E2E_SLOT (required) by the SDK's slot CLI
 set -euo pipefail
 
@@ -23,7 +23,7 @@ APP="$(cd "$HERE/../.." && pwd)"
 : "${E2E_SLOT:?set E2E_SLOT to the slot your stack holds, see npm run e2e:slots}"
 eval "$(node "$APP/node_modules/ordpool-sdk/scripts/e2e-slots.mjs" env --slot "$E2E_SLOT" --kind regtest --format sh)"
 ORD="http://127.0.0.1:${E2E_ORD_STOCK_HOST_PORT}"
-ESPLORA="http://127.0.0.1:${E2E_ELECTRS_HOST_PORT}"
+ESPLORA="http://127.0.0.1:${E2E_ESPLORA_HOST_PORT}"
 SRC="${CUBES_INDEX_SRC:-$(cd "$APP/../../.." && pwd)/ordinal-cubes-index}"
 WORK="$HERE/.cubes-index"
 CODE="$WORK/code"

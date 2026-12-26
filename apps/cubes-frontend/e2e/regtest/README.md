@@ -15,10 +15,10 @@ Specs import the shared wallet onboarders (`onboardXverse`,
 compiled `ordpool-sdk/e2e` subpath barrel: pre-built CommonJS that
 Playwright loads without a transpile step. `global-setup.ts` pulls the
 Xverse onboarder (`onboardXverse`, `primeAndSwitchToRegtest`,
-`overrideRegtestElectrsUrl`) from the same barrel.
+`overrideRegtestEsploraUrl`) from the same barrel.
 
-The chain, electrs and ord helpers (`rpc`, `mineBlocks`, `fundCommonSats`,
-`waitForElectrsSync`, `getUtxos`, `getStockOrdContent`, …) and the
+The chain, rbitcoin and ord helpers (`rpc`, `mineBlocks`, `fundCommonSats`,
+`waitForEsploraSync`, `getUtxos`, `getStockOrdContent`, …) and the
 browser-error guard (`installContextErrorGuard`) come from the same barrel.
 
 Kept local to this suite (genesis-specific, not sourced from the SDK):
@@ -26,12 +26,14 @@ Kept local to this suite (genesis-specific, not sourced from the SDK):
 `fillCubeSides`, each marked app-specific), `global-setup.ts` (Xverse seed
 hydration), `playwright.config.ts`, and `regtest-bootstrap.sh`.
 
-The regtest Docker stack (bitcoind + electrs + ord-stock + cat21-ord +
+The regtest Docker stack (bitcoind + rbitcoin + ord-stock + cat21-ord +
 ordpool-backend) is the SDK's shipped `docker-compose.regtest.yml`, loaded
-from `node_modules/ordpool-sdk/e2e/`, no local copy. `ELECTRS_SRC` /
-`CAT21_ORD_SRC` / `ORDPOOL_SRC` point its build contexts at the fork checkouts;
+from `node_modules/ordpool-sdk/e2e/`, no local copy. `CAT21_ORD_SRC` /
+`ORDPOOL_SRC` point its build contexts at the fork checkouts;
 `regtest-bootstrap.sh` defaults them to the workspace siblings for a local run,
-CI sets them at the job level.
+CI sets them at the job level. rbitcoin is not compiled: `fetch-rbitcoin.sh` of
+the SDK downloads the pinned release, compares its checksums and prints the
+directory that `RBITCOIN_DIR` names; the bootstrap and CI both call it.
 
 ## Slots: where the stack runs and which ports it has
 
@@ -40,7 +42,7 @@ section "Slots" of `node_modules/ordpool-sdk/e2e/README.md`). At most
 `ORDPOOL_E2E_MAX_STACKS` stacks run on one machine (default 1); a run that finds
 every slot held waits in line and says who holds them.
 
-Slot N publishes every service at its base port + 10 N (slot 0: electrs 3010,
+Slot N publishes every service at its base port + 10 N (slot 0: rbitcoin 3011,
 cat21-ord 8080, stock ord 8081, ordpool backend 8999, the app 4200) under the
 prefix `ordpool-e2e` (slot 0) or `ordpool-e2e-s<N>`. Nothing here names a port:
 
@@ -87,7 +89,7 @@ The regtest build reads its gallery and cube navigation from
 `build-cubes-index.sh` writes it by running the production indexer,
 `ordpool-space/ordinal-cubes-index`'s `grind.mjs` and `rarity.mjs`, against this
 stack: the same code that builds the mainnet index, pointed at the regtest ord
-and electrs through its environment variables, with the regtest renderer in the
+and rbitcoin through its environment variables, with the regtest renderer in the
 v3 slot. The commit is pinned in `cubes-index.env`; the script extracts exactly
 that commit from `CUBES_INDEX_SRC` (the workspace sibling by default, CI fetches
 it), so a checkout on another revision still runs the pinned code.
@@ -99,10 +101,10 @@ up incrementally, as the production grind does.
 
 ## Build pins
 
-ordpool-electrs, cat21-ord, Cat21 Wallet and the ordpool backend are built from
+cat21-ord, Cat21 Wallet and the ordpool backend are built from
 the full shas in `node_modules/ordpool-sdk/e2e/build-pins.env`, the copy that
 matches `package-lock.json`. CI checks them out by sha; `regtest-bootstrap.sh`
-compares `ELECTRS_SRC` / `CAT21_ORD_SRC` / `ORDPOOL_SRC` with the pins and fails
+compares `CAT21_ORD_SRC` / `ORDPOOL_SRC` with the pins and fails
 under CI on a mismatch.
 
 ## The mint round-trip a spec must exercise
@@ -112,7 +114,7 @@ under CI on a mismatch.
    service worker URL.
 2. **Open cubes-frontend** at `CUBES_URL`, the slot's app port.
 3. **Fund** the wallet's regtest payment address via `bitcoin-cli
-   sendtoaddress`. Mine 1 block. Wait for electrs to index.
+   sendtoaddress`. Mine 1 block. Wait for rbitcoin to index.
 4. **Click Connect [Xverse]** in the UI. Handle the wallet's approval
    popup (`waitForApprovalPopup`). Assert the on-page "Connected as
    bcrt1p…" appears.
@@ -121,7 +123,7 @@ under CI on a mismatch.
 6. **Click Mint**. Handle the wallet's signing popup. Wait for the
    on-page success alert to render both txids.
 7. **Broadcast + mine**: assert commit + reveal actually reached
-   electrs (postTx idempotent), mine 1 block per tx, wait for
+   rbitcoin (postTx idempotent), mine 1 block per tx, wait for
    confirmation.
 8. **Ord assertion**: poll `ord.regtest/inscription/<revealTxid>i0` for
    indexing. Fetch `ord.regtest/content/<id>`. Assert content type is

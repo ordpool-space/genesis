@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Writes `src/environments/regtest-stack.generated.ts`: the host ports of the
 // regtest stack the regtest build talks to, read from the slot environment
-// (`E2E_ELECTRS_HOST_PORT`, `E2E_ORD_HOST_PORT`, `E2E_ORD_STOCK_HOST_PORT`,
+// (`E2E_RBITCOIN_HOST_PORT`, `E2E_ORD_HOST_PORT`, `E2E_ORD_STOCK_HOST_PORT`,
 // `E2E_ORDPOOL_BACKEND_HOST_PORT`) through the SDK's `stackPort`. Without a slot
 // (`E2E_SLOT` unset) every port is null, never another slot's: that stack can
 // belong to somebody else's run.
@@ -43,7 +43,7 @@ const portOf = (service) => (slot === null ? null : e2e.stackPort(service));
 
 const ports = {
   slot,
-  electrs: portOf('electrs'),
+  esplora: portOf(e2e.esploraServer()),
   ord: portOf('ord'),
   ordStock: portOf('ordStock'),
   ordpoolBackend: portOf('ordpoolBackend'),

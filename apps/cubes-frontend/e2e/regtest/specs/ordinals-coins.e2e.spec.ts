@@ -1,14 +1,14 @@
 /**
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest), regtest stack (bitcoind
- *         30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend), Xverse 2.3.2 (.crx)
+ *         30, rbitcoin, cat21-ord, stock ord, ordpool-backend), Xverse 2.3.2 (.crx)
  * Faked:  /api/v1/fees/precise -> preciseFeesFixture (ordpool-sdk, captured), tiers
  *         overridden to 5 / 3 / 1 sat/vB; Xverse's vendor backends -> installXverseOfflineRoutes
  *         (ordpool-sdk)
  * Proves: on a wallet with a separate payment address, a coin carrying a cat and a coin
  *         carrying an inscription on the ORDINALS address are never offered in the coin list
  *         and never spent: the list shows the clean payment coin and neither asset coin, the
- *         mint clicked through to the broadcast spends neither, and afterwards electrs still
+ *         mint clicked through to the broadcast spends neither, and afterwards rbitcoin still
  *         lists both as unspent, stock ord still reports the inscription on its coin and
  *         cat21-ord still reports the cat on its coin; any console.error or uncaught exception
  *         on an app page fails it
@@ -47,7 +47,7 @@ import {
   installXverseOfflineRoutes,
   unlockXverse,
   raceApprovalPopup,
-  waitForElectrsSync,
+  waitForEsploraSync,
   fundCommonSats,
   waitForTxConfirmed,
   rpc,
@@ -161,7 +161,7 @@ test('ordinals-coins: cat and inscription coins of the ordinals address are neve
   const cat = await seedDirtyCoin({ asset: 'cat', address: ordinalsAddr, valueSats: CAT_COIN_SATS });
   const inscribed = await seedDirtyCoin({ asset: 'inscription', address: ordinalsAddr, valueSats: INSCRIPTION_COIN_SATS });
   await fundCommonSats(paymentAddr, FUND_AMOUNT_BTC);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForOrdStockSync(Number(rpc('getblockcount').trim()));
 
   // PREMISE, read from the indexers before the page is involved: the cat is a
@@ -229,9 +229,9 @@ test('ordinals-coins: cat and inscription coins of the ordinals address are neve
   expect(commitTxId).toMatch(/^[0-9a-f]{64}$/);
   expect(revealTxId).toMatch(/^[0-9a-f]{64}$/);
 
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const commitTx = await waitForTxConfirmed(commitTxId);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const revealTx = await waitForTxConfirmed(revealTxId);
   expectTipPaid(commitTx, revealTx);
   const spent = [...commitTx.vin, ...revealTx.vin].map((i) => `${i.txid}:${i.vout}`);

@@ -2,7 +2,7 @@
  * @test-kind e2e
  * Real:   cubes app on the Angular dev server (ng serve -c regtest) built with the rare palindrome
  *         check ON (CUBES_RARE_PALINDROMES=on, the funding-palindrome lane), regtest stack
- *         (bitcoind 30, ordpool-electrs, cat21-ord, stock ord, ordpool-backend); no wallet
+ *         (bitcoind 30, rbitcoin, cat21-ord, stock ord, ordpool-backend); no wallet
  *         extension, a per-run watch-only xpub account
  * Faked:  nothing
  * Proves: a one-address wallet whose only coin holds a rare palindrome sat keeps Mint disabled,
@@ -28,7 +28,7 @@ import {
   mineBlocks,
   seedPalindromeCoin,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   installContextErrorGuard,
   launchOfflineBrowser,
 } from 'ordpool-sdk/e2e';
@@ -54,7 +54,7 @@ test('funding-palindrome: a coin holding a rare palindrome sat is named, linked,
   const account = makeWatchOnlyTestAccount({ seed: randomBytes(32) });
   const address = account.addressAt(0);
   const coin = await seedPalindromeCoin({ address, valueSats: COIN_SATS });
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const context = await browser.newContext();
   // Fails the test on any console.error or uncaught exception from a page of this context.

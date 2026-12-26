@@ -151,13 +151,12 @@ describe('WalletConnectComponent: watch-only connect', () => {
   });
 
   it.each<[string, unknown, string]>([
-    ['Leather\'s JSON-RPC refusal', { jsonrpc: '2.0', id: '1', error: { code: 4001, message: 'User rejected request' } }, 'Connection failed: User rejected request'],
+    ['Leather\'s JSON-RPC refusal', { jsonrpc: '2.0', id: '1', error: { code: 4001, message: 'User rejected request' } }, 'You declined the connection in your wallet.'],
     ['an Error with words', new Error('Wallet is locked'), 'Connection failed: Wallet is locked'],
-    ['a refusal of the SDK that carries the wallet\'s words', new WalletRequestError('connect: No account (code -32002)', { code: -32002, walletMessage: 'No account' }), 'Connection failed: No account'],
-    ['a refusal with a code and no words', { code: 4001 }, 'Connection failed.'],
+    ['a refusal with a code and no words', { code: 4001 }, 'You declined the connection in your wallet.'],
+    ['another code and no words', { code: -32603 }, 'Connection failed.'],
     ['an object nobody can read', { error: { code: -32603, data: { stack: 'x' } } }, 'Connection failed.'],
-    ['a refusal whose message is for the log', new WalletRequestError('Request was cancelled', { code: null, walletMessage: null }), 'Connection failed.'],
-  ])('a wallet that does not connect is quoted in its own words: %s', async (_, thrown, sentence) => {
+  ])('a wallet that does not connect, and what the dialog says: %s', async (_, thrown, sentence) => {
     // The SDK's own connect in front of a wallet that refuses with exactly this.
     vi.stubGlobal('LeatherProvider', { request: () => Promise.reject(thrown) });
     const storage = { getValue: () => null, setValue: () => undefined, removeItem: () => undefined };
@@ -173,7 +172,22 @@ describe('WalletConnectComponent: watch-only connect', () => {
     expect(shown()).toBe(sentence);
   });
 
-  it('a connect declined in Xverse reads as the fact alone, and the button takes the next click', async () => {
+  // The SDK's connect hands these on as they are: Xverse's connector makes them itself.
+  it.each<[string, WalletRequestError, string]>([
+    ['a refusal of the SDK that carries the wallet\'s words', new WalletRequestError('connect: No account (code -32002)', { code: -32002, walletMessage: 'No account' }), 'Connection failed: No account'],
+    ['a refusal whose message is for the log', new WalletRequestError('Request was cancelled', { code: null, walletMessage: null }), 'Connection failed.'],
+  ])('what the dialog says about %s', (_, thrown, sentence) => {
+    connectWallet.mockReturnValueOnce(throwError(() => thrown));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    component.connectWallet(KnownOrdinalWalletType.xverse);
+    const logged = log.mock.calls;
+    log.mockRestore();
+    expect((component as unknown as { connectError(): string | null }).connectError()).toBe(sentence);
+    // Its message stands in the console.
+    expect(logged).toEqual([[`[cubes] connect failed: ${thrown.message}`]]);
+  });
+
+  it('a connect declined in Xverse says that it was declined, and the button takes the next click', async () => {
     // Xverse's whole answer to a declined address request is this bare word (ordpool-sdk, docs/wallet-providers-mapping.md, ERR-03).
     vi.stubGlobal('XverseProviders', { BitcoinProvider: { connect: () => Promise.reject('cancel') } });
     const storage = { getValue: () => null, setValue: () => undefined, removeItem: () => undefined };
@@ -187,7 +201,7 @@ describe('WalletConnectComponent: watch-only connect', () => {
     } finally {
       vi.unstubAllGlobals();
     }
-    expect([c.connectError(), c.connectButtonDisabled()]).toEqual(['Connection failed.', false]);
+    expect([c.connectError(), c.connectButtonDisabled()]).toEqual(['You declined the connection in your wallet.', false]);
   });
 
   it('guards an empty key: shows the paste hint and makes no wallet call', () => {
