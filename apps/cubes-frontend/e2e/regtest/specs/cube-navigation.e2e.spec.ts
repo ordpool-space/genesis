@@ -18,8 +18,10 @@ import * as path from 'node:path';
 import { randomBytes } from '@noble/hashes/utils';
 import {
   deriveWatchOnlyAddresses,
+  esploraHistoryNode,
   esploraInscribeTransport,
   InscribeMintOrchestrator,
+  OpenSends,
   InscribeSnapshot,
   KnownOrdinalWalletType,
   Network,
@@ -129,6 +131,7 @@ async function mintCube(
     earlier: null,
   };
   const orch = new InscribeMintOrchestrator({
+    openSends: new OpenSends(() => esploraHistoryNode([urls.esplora])),
     getUtxos: (address) => getUtxos(address),
     scan: scanner,
     catUtxoContent: scanner,

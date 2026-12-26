@@ -30,23 +30,8 @@ export class OpenMintsService {
   private readonly tracked = signal<readonly OpenMint[]>([]);
   /** The payments the node was asked about after the mint failed. What it said before that was about the export. */
   private readonly asked = signal<ReadonlySet<string>>(new Set());
-  /** The signed second transactions the browser did not keep, by their payment: the reader can copy them. */
-  private readonly notKept = signal<Readonly<Record<string, string>>>({});
   /** Oldest first, without those the reader took off the list. */
   readonly mints = computed(() => this.tracked().filter((m) => !this.history.removed().has(m.commitTxId)));
-
-  /**
-   * The mints whose second transaction only this page has: until the network
-   * knows that very transaction or the browser has stored the signed pair. A
-   * known payment alone is not enough, since then the second one is missing.
-   */
-  readonly onlyHere = computed(() => this.mints().flatMap((m) => {
-    const { commitTxId } = m;
-    const revealHex: string | undefined = this.notKept()[commitTxId];
-    const finding = this.findingOf(m);
-    const known = finding === 'waiting' || finding === 'confirmed';
-    return revealHex === undefined || known || this.history.storedReveals().has(revealHex) ? [] : [{ commitTxId, revealHex }];
-  }));
 
   constructor() {
     // A mint that failed and went out after all: its six sides are taken, like those of any other.
@@ -86,21 +71,18 @@ export class OpenMintsService {
    * called with the payment's txid once it is clear, before the node is asked.
    */
   async follow(
-    failed: { pair: SignedInscribePair | null; notKept: boolean; startedAt: number; sides: string[]; wallet: { paymentAddress: string; ordinalsAddress: string } },
+    failed: { pair: SignedInscribePair | null; startedAt: number; sides: string[]; wallet: { paymentAddress: string; ordinalsAddress: string } },
     known: (commitTxId: string) => void,
   ): Promise<void> {
-    const { pair, notKept, startedAt, sides, wallet } = failed;
+    const { pair, startedAt, sides, wallet } = failed;
     let commitTxId = pair?.commit.txid;
     const track = (txid: string) => {
       this.tracked.update((list) => [...list.filter((m) => m.commitTxId !== txid), { commitTxId: txid, sides, ordinalsAddress: wallet.ordinalsAddress }]);
       known(txid);
     };
     if (pair) {
-      const { commit, reveal } = pair;
-      const offer = () => this.notKept.update((all) => ({ ...all, [commit.txid]: reveal.hex }));
-      if (notKept) offer();
-      track(commit.txid);
-      if (await this.history.holdUnlessStored(pair, wallet)) offer();
+      track(pair.commit.txid);
+      await this.history.holdUnlessStored(pair, wallet);
     } else {
       // Without a signed pair the mint stopped at the export, which the history has.
       await this.history.showSent();

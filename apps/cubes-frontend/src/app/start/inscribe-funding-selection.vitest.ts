@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  getDummyKeypair, InscribeBroadcastTransport, InscribeMintOrchestrator, InscribeSnapshot,
+  getDummyKeypair, InscribeBroadcastTransport, InscribeMintOrchestrator, InscribeSnapshot, OpenSends,
   KnownOrdinalWalletType, Network, toScureNetwork, TxnOutput,
 } from 'ordpool-sdk';
 import { electrsConfirmedUtxoFixture } from 'ordpool-sdk/testing';
@@ -64,6 +64,7 @@ describe('inscribe funding selection: mixed pool auto-picks the headroom coin', 
 
   async function snapshotFor(utxos: TxnOutput[], feeRate: number): Promise<InscribeSnapshot> {
     const orch = new InscribeMintOrchestrator({
+      openSends: new OpenSends(() => { throw new Error('nothing is sent in this spec'); }),
       getUtxos: async () => utxos,
       scan: { classify: async () => 'clean' }, // both coins clean → no expert-mode
       // Read only for a coin the inscribe spends for its own sake; none here.
