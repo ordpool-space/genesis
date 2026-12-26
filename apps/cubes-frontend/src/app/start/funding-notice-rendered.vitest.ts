@@ -1261,7 +1261,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       const WAITING = 'Waiting for your wallet. To cancel, reject the request in your wallet.';
 
       /** Clicks Mint and hands back the wallet's side of the open request: the export/paste modal. */
-      async function mintAsked(inBrowser = false): Promise<{ el: HTMLElement; unsigned: () => string; sign(psbt: string): void; reject(): void; sends: string[]; open: ReturnType<typeof vi.fn>; failSends(): void; answerSends(answers: (() => Response | Promise<Response>)[]): void }> {
+      async function mintAsked(inBrowser = false): Promise<{ el: HTMLElement; unsigned: () => string; sign(psbt: string): void; reject(): void; sends: string[]; open: ReturnType<typeof vi.fn>; requests(): number; failSends(): void; answerSends(answers: (() => Response | Promise<Response>)[]): void }> {
         const identity = inBrowser ? { ...ONE_ADDRESS, type: KnownOrdinalWalletType.unisat } : SEPARATE;
         stubCoin(identity.payment, builtCoin({}));
         // Counted from before the page exists: the SDK's transport keeps the `fetch` it is built with.
@@ -1319,7 +1319,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         await vi.waitFor(() => { expect(inBrowser ? signPsbt : open).toHaveBeenCalled(); }, { timeout: 10_000, interval: 50 });
         TestBed.tick();
         const component = rendered!.component as unknown as { psbtUnsigned(): { base64: string } };
-        return { el, unsigned: () => (inBrowser ? asked : component.psbtUnsigned().base64), sign: (psbt) => sign(psbt), reject: () => reject(), sends, open, failSends: () => failSends(), answerSends: (list) => { queued = [...list]; } };
+        return { el, unsigned: () => (inBrowser ? asked : component.psbtUnsigned().base64), sign: (psbt) => sign(psbt), reject: () => reject(), sends, open, requests: () => (inBrowser ? signPsbt : open).mock.calls.length, failSends: () => failSends(), answerSends: (list) => { queued = [...list]; } };
       }
 
       it('the wallet does not answer: every way out is off and the page says how to cancel; it refuses: all are back, nothing was sent', async () => {
@@ -1636,13 +1636,13 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       let signAgain: (el: HTMLElement) => Promise<void> = async () => undefined;
       /** Signs a mint whose sends the node answers one after the other, and waits until it has failed. */
       const failedMint = async (answers: (() => Response)[], inBrowser = false) => {
-        const { el, unsigned, sign, sends, open, answerSends } = await mintAsked(inBrowser);
+        const { el, unsigned, sign, sends, requests, answerSends } = await mintAsked(inBrowser);
         answerSends(answers);
         againAnswers = answerSends;
         signAgain = async () => {
-          const asked = open.mock.calls.length;
+          const asked = requests();
           mintButton(el)!.click();
-          await vi.waitFor(() => { expect(open.mock.calls.length).toBe(asked + 1); }, { timeout: 10_000, interval: 50 });
+          await vi.waitFor(() => { expect(requests()).toBe(asked + 1); }, { timeout: 10_000, interval: 50 });
           const again = Transaction.fromPSBT(base64.decode(unsigned()));
           again.sign(dummy.dummyPrivateKey);
           sign(base64.encode(again.toPSBT()));
@@ -2113,6 +2113,49 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const { code, sends, el } = await failedMint([accepted, answer]);
         expect([code, sends]).toEqual(['package-not-accepted', ['/txs/test', '/txs/package']]);
         await vi.waitFor(() => { expect(mintLocked(el)).toBe(false); }, { timeout: 10_000, interval: 50 });
+      });
+
+      // A signed PSBT that was handed out may be sent by its owner, so there the network has to say that it does not
+      // know the payment. In a browser wallet the refusal alone is enough, whatever the network says.
+      describe.each([['a watch-only wallet', false, 'absent'], ['a browser wallet', true, 'no answer']] as const)('%s', (_wallet, inBrowser, known) => {
+        it.each([
+          ['package-rejected', () => [refused('min relay fee not met')]],
+          ['package-not-accepted', () => [accepted, () => {
+            const [c, r] = sentPair;
+            return json({ package_msg: 'transaction failed', 'tx-results': {
+              [c]: { txid: c, error: 'min relay fee not met' }, [r]: { txid: r, error: 'missing-inputs' },
+            } });
+          }]],
+        ] as const)('%s, then a higher fee rate: Mint is free again, and the second click sends the pair at that rate', async (expected, answers) => {
+          /** What the payment last checked leaves to the miner; the coin is its only input. */
+          const paid = () => {
+            const tx = Transaction.fromRaw(hex.decode(sentHexes[0]), { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true });
+            expect(tx.inputsLength).toBe(1);
+            return COIN.value - Array.from({ length: tx.outputsLength }, (_, i) => Number(tx.getOutput(i)!.amount)).reduce((a, b) => a + b, 0);
+          };
+          payment = known;
+          const { code, sends, el } = await failedMint([...answers()], inBrowser);
+          expect(code).toBe(expected);
+          const [first, before, sentBefore] = [sentPair, paid(), sends.length];
+
+          const component = rendered!.component as unknown as { orch: InscribeMintOrchestrator };
+          const rate = el.querySelector<HTMLInputElement>('[data-testid="cube-fee-rate"]')!;
+          const higher = Number(rate.value) * 2;
+          rate.value = String(higher);
+          rate.dispatchEvent(new Event('input'));
+          await vi.waitFor(() => {
+            expect([mintLocked(el), component.orch.getSnapshot().feeRate]).toEqual([false, higher]);
+          }, { timeout: 10_000, interval: 50 });
+
+          againAnswers([accepted, () => json({ package_msg: 'success', 'tx-results': {} })]);
+          await signAgain(el);
+          TestBed.tick();
+          expect(el.querySelector('[data-testid="mint-success"]')).not.toBeNull();
+          expect(shownError(el)).toBeNull();
+          expect(sentPair).not.toEqual(first);
+          expect(paid()).toBeGreaterThan(before);
+          expect(sentBefore).toBe(expected === 'package-rejected' ? 1 : 2);
+        });
       });
 
       it('reveal-pending: the payment may be out, so Mint stays off while the node has not answered', async () => {
