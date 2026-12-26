@@ -313,16 +313,21 @@ export class StartComponent {
   /** The last click on Mint failed, as opposed to a preview. */
   private readonly mintFailed = signal(false);
   /**
-   * The failure keeps Mint off, so the page offers the way out of it. A payment
-   * that went out has another one: the next cube.
+   * The failure keeps Mint off, so the page offers the way out of it. The
+   * template offers the next cube instead once the payment went out.
    */
   protected readonly mayStartOver = computed(() => this.mintFailed() && !this.mintRunning() && this.mintState() === 'error'
-    && !awaitsClick(this.snap()) && this.openMintWentOut() === null);
+    && !awaitsClick(this.snap()));
 
   /** The mints of exactly this cube that may still go through, as the SDK names them. */
   private readonly repeats = computed(() => this.snap().openInscribes);
-  /** Minted again now, this cube could be paid twice: the warning and the label of its checkbox. */
-  protected readonly repeatWarning = computed(() => (this.repeats().length > 0 ? REPEAT_INSCRIBE.cube : null));
+  /**
+   * Minted again now, this cube could be paid twice: the warning and the label
+   * of its checkbox. Not beside a failure that keeps Mint off, where a tick
+   * would do nothing.
+   */
+  protected readonly repeatWarning = computed(() => (this.repeats().length > 0
+    && (this.mintState() !== 'error' || awaitsClick(this.snap())) ? REPEAT_INSCRIBE.cube : null));
   /** The tick under that warning. It counts for these mints only: another cube, or one more mint of the same, takes it back. */
   protected readonly repeatConfirmed = linkedSignal({ source: () => this.repeats().join(), computation: () => false });
 

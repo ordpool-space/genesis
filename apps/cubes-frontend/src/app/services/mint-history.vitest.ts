@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { bitcoinNetwork } from '../shared/sdk-tokens';
 import { LOOK_AGAIN_MS, MintHistoryService } from './mint-history.service';
+import { OpenSendsService } from './open-sends.service';
 
 const NODE = 'http://node.test';
 const KEY = 'cube_wallet_history_regtest';
@@ -206,6 +207,20 @@ describe('a signed mint is kept in the browser until a block has it', () => {
       expect(service.pageIsNeeded()).toBe(false);
     });
   }
+
+  it('the page is needed while its list of open sends holds the only copy of a second transaction, and until that entry is closed', () => {
+    stubNode();
+    const service = load();
+    const open = TestBed.inject(OpenSendsService);
+    const { commit, reveal } = signedPairOf(pairOf(1));
+    const id = open.sends.add({
+      action: 'inscribe', state: 'unclear', sentence: 'not saved', failureCode: 'pair-not-saved', network: Network.Regtest,
+      sendingAddress: WALLET.paymentAddress, coins: [coinOf(1)], txid: commit.txid, isTxidFixed: true, second: reveal, isStored: false,
+    });
+    expect([service.entries(), service.openSends().map((e) => e.second?.onlyCopy), service.pageIsNeeded()]).toEqual([[], [reveal.hex], true]);
+    open.sends.close(id, { losesOnlyCopy: true });
+    expect([service.openSends(), service.pageIsNeeded()]).toEqual([[], false]);
+  });
 
   describe('the commit is already out when the pair is checked', () => {
     const commitOut = (hexes: string[]) => hexes.length === 2

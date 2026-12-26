@@ -1245,7 +1245,8 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       };
       /** The way out of a failure that keeps Mint off: "Start over", then the tick under the warning where the first payment may be out. */
       const mintFreeAgain = async (el: HTMLElement, mayBeOut = true) => {
-        expect(mintLocked(el)).toBe(true);
+        // Beside the failure the tick would do nothing, so it is not there yet.
+        expect([mintLocked(el), repeatWarning(el)]).toEqual([true, null]);
         startOver(el)!.click();
         await pricedAgain();
         expect([shownError(el), startOver(el), repeatWarning(el)]).toEqual([null, null, mayBeOut ? REPEAT_INSCRIBE.cube.warning : null]);
@@ -2303,6 +2304,8 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         // Where the payment was handed out no rate ends the message, so the field follows the mempool.
         // Declined in the wallet, the button takes the next click; after a refusal it waits for the reader.
         expect([now(), rate().value, shownError(el), mintLocked(el)]).toEqual([['error', expected, inBrowser ? 10 : 20], inBrowser ? '10' : '20', message, expected === 'package-rejected']);
+        // Only a failure that keeps Mint off needs the way out of it.
+        expect(startOver(el) !== null).toBe(expected === 'package-rejected');
 
         rate().value = '12';
         rate().dispatchEvent(new Event('input'));
