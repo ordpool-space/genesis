@@ -163,6 +163,8 @@ function stubNetwork(
     const url = String(input);
     if (url === `${environment.mempoolApiUrl}/api/address/${payment}/utxo`) return json(wallet.coins);
     if (url === `${environment.mempoolApiUrl}/api/v1/fees/precise`) return json(preciseFeesFixture());
+    // A test before this one handed a payment out; its node does not know it.
+    if (/\/api\/tx\/[0-9a-f]{64}$/.test(url)) return new Response('Transaction not found', { status: 404 });
     await holdScan;
     // cat21-ord's inscription endpoint, which the scanner asks for each cat's
     // number. Its `number` is the cat number, because cat21-ord indexes cats only.
@@ -307,6 +309,8 @@ describe('the funding notice describes the coin that will be spent', { timeout: 
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    // What one test exported is no earlier page to the next.
+    localStorage.clear();
   });
 
   describe('no clean coin covers, and the reader picks the coin we did not recommend', () => {

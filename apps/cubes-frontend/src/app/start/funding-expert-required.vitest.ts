@@ -62,6 +62,7 @@ import {
   getDummyKeypair,
   InscribeBroadcastTransport,
   InscribeMintOrchestrator,
+  OpenSends,
   InscribeSnapshot,
   KnownOrdinalWalletType,
   LAST_CONNECTED_WALLET,
@@ -392,6 +393,7 @@ describe('expert-required: the warning names its cause, and Mint stays disabled'
         history: { storage: { load: () => { throw new Error('unexpected history read'); }, save: () => { throw new Error('unexpected history write'); }, exclusive: (work) => work() }, earlier: null },
       };
       const orch = new InscribeMintOrchestrator({
+        openSends: new OpenSends(() => { throw new Error('nothing is sent in this spec'); }),
         getUtxos: async () => [COIN],
         scan: { classify: async () => 'has-assets' },
         // Read only for a coin the inscribe spends for its own sake; none here.

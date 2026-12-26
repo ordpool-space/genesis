@@ -18,6 +18,7 @@
 import { test, expect, Browser, Page } from '@playwright/test';
 import { randomBytes } from '@noble/hashes/utils';
 import { Transaction } from '@scure/btc-signer';
+import { REPEAT_INSCRIBE } from 'ordpool-sdk';
 
 import {
   fundCommonSats,
@@ -452,8 +453,8 @@ async function expectBothCubes(mints: SentMint[]): Promise<void> {
  * lists the mint as open. Afterwards every request reaches the real services again.
  * With `leave` the page is gone by then: a page that finds the commit sends the reveal at once.
  */
-async function mintHeldBack(onPackage: (commitHex: string) => void, { leave = false } = {}) {
-  const { account, context, guard, page } = await readyToMint();
+async function mintHeldBack(onPackage: (commitHex: string) => void, { leave = false, coins = 1 } = {}) {
+  const { account, context, guard, page } = await readyToMint(coins);
 
   let pair: string[] = [];
   await page.route('**/api/txs/package', async (route) => {
@@ -481,7 +482,15 @@ async function mintHeldBack(onPackage: (commitHex: string) => void, { leave = fa
   if (leave) await page.goto('about:blank');
   await page.unrouteAll();
   guard.expectBrowserError(/Failed to load resource: the server responded with a status of 404/, 'the lookup of a transaction the network does not have');
-  return { context, guard, page, commitHex: pair[0], commitTxId, revealTxId };
+  return { account, context, guard, page, commitHex: pair[0], commitTxId, revealTxId };
+}
+
+/** The same cube again while the first payment may be out: Mint is off until the reader ticks the box under the warning. */
+async function confirmRepeat(page: Page): Promise<void> {
+  await expect(page.getByTestId('mint-repeat-warning')).toHaveText(REPEAT_INSCRIBE.cube.warning);
+  await expect(page.getByTestId('mint-btn')).toBeDisabled();
+  await page.getByTestId('mint-repeat-input').check();
+  await expect(page.getByTestId('mint-btn')).toBeEnabled();
 }
 
 /** The mint in "Your past mints", tile or row. */
@@ -636,10 +645,12 @@ test('watchonly: the check does not answer and the payment was sent from the own
   await context.close();
 });
 
-test('watchonly: the check does not answer and the network does not know the payment → nothing is sent, Mint is back, and the export can be discarded', async () => {
+test('watchonly: the check does not answer and the network does not know the payment → nothing is sent, Mint is back after "Start over" and the tick, and the export can be discarded', async () => {
   const { context, guard, page, commitTxId, revealTxId } = await mintUnchecked(false);
   await expect(page.getByTestId('mint-error-message')).toContainText('The network could not be reached to check the transactions.');
-  await expect(page.getByTestId('mint-btn')).toBeEnabled();
+  await expect(page.getByTestId('mint-btn')).toBeDisabled();
+  await page.getByTestId('mint-start-over').click();
+  await confirmRepeat(page);
   expect(mempool()).not.toContain(commitTxId);
   expect(mempool()).not.toContain(revealTxId);
 
@@ -672,6 +683,37 @@ test('watchonly: neither transaction is out → "Send again" sends the same two 
   await listedMint(page, revealTxId).locator('[data-role="action"]').click();
   await expect.poll(mempool).toContain(commitTxId);
   await expectSentAndConfirmed(page, commitTxId, revealTxId);
+  guard.assertClean();
+  await context.close();
+});
+
+test('watchonly: a mint without an answer stays on every page until the reader closes it, and the same cube goes out again only after the tick', async () => {
+  const { account, context, guard, page, commitTxId, revealTxId } = await mintHeldBack(() => undefined, { coins: 2 });
+  const entry = page.getByTestId('open-send');
+  await expect(entry).toHaveCount(1);
+  await expect(entry).toHaveAttribute('data-state', 'unclear');
+  await expect(entry.getByTestId('open-send-payment').getByRole('link')).toHaveAttribute('title', commitTxId);
+
+  // Another page and back, without a reload: the form is empty again, the list is not.
+  await page.locator('a[href="/faq"]').first().click();
+  await expect(page).toHaveURL(/\/faq$/);
+  await expect(entry).toHaveCount(1);
+  await page.goBack();
+  await openDetails(page, 'configurator-advanced');
+  await fillCubeSides(page, CUBE_SIDE_IDS);
+  await openMintCheckout(page);
+  await confirmRepeat(page);
+  const second = await signAndSend(page, account);
+  expect(second.commitTxId).not.toBe(commitTxId);
+
+  await expect(entry).toHaveCount(1);
+  await expect(entry.getByTestId('open-send-payment').getByRole('link')).toHaveAttribute('title', commitTxId);
+  await entry.getByTestId('open-send-close').click();
+  await expect(entry).toHaveCount(0);
+  expect(mempool()).not.toEqual(expect.arrayContaining([commitTxId]));
+  expect(mempool()).not.toEqual(expect.arrayContaining([revealTxId]));
+  await waitForEsploraSync(mineBlocks(1));
+  expectTipPaid(await waitForTxConfirmed(second.commitTxId), await waitForTxConfirmed(second.revealTxId));
   guard.assertClean();
   await context.close();
 });

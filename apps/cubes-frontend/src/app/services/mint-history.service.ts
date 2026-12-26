@@ -8,6 +8,8 @@ import {
   type InscribeBroadcastTransport,
   isSettledEntry,
   loadWalletHistory,
+  type OpenSend,
+  OPEN_SEND_SENT,
   pageQueue,
   readWalletHistory,
   recordWalletHistory,
@@ -22,6 +24,7 @@ import {
 } from 'ordpool-sdk';
 
 import { bitcoinNetwork } from '../shared/sdk-tokens';
+import { OpenSendsService } from './open-sends.service';
 
 /** The pause before the next look at the entries that are not settled yet. It doubles every ten looks. */
 export const LOOK_AGAIN_MS = 30_000;
@@ -46,6 +49,7 @@ function pageStorage(): WalletHistoryStorage {
 @Injectable({ providedIn: 'root' })
 export class MintHistoryService {
   private readonly network = inject(bitcoinNetwork);
+  private readonly sends = inject(OpenSendsService);
   private readonly endpoint = `${inject(Cat21Service).mempoolApiUrl}/api`;
   private readonly node = esploraHistoryNode([this.endpoint]);
 
@@ -85,11 +89,29 @@ export class MintHistoryService {
   /** How many stored values are no mint. They stay stored. */
   readonly unreadable = computed(() => this.kept().unreadable.length);
   /** The page holds the only copy of a signed transaction, or is sending one. */
-  readonly pageIsNeeded = computed(() => this.sending() || this.heldHere().entries.some((e) => e.status !== 'confirmed'));
+  readonly pageIsNeeded = computed(() => this.sending() || this.heldHere().entries.some((e) => e.status !== 'confirmed')
+    || this.openSends().some((e) => !!e.second?.onlyCopy));
   private readonly sending = signal(false);
   /** The second transactions of the signed pairs the browser has stored. An export holds one too, but no signed payment yet. */
-  readonly storedReveals = computed<ReadonlySet<string>>(() =>
+  private readonly storedReveals = computed<ReadonlySet<string>>(() =>
     new Set(this.kept().entries.flatMap((e) => (e.kind === 'inscribe' && e.status !== 'exported' && e.reveal.hex !== null ? [e.reveal.hex] : []))));
+  /**
+   * The page's list of open sends with what this history knows on top. It asks
+   * the node in a rhythm of its own, and it may have stored a pair later on:
+   * then the second transaction is not only here any more.
+   */
+  readonly openSends = computed(() => this.sends.open().map((entry): OpenSend => {
+    const finding = entry.txid === null ? undefined : this.checked()[entry.txid]?.finding;
+    const isOut = finding === 'waiting' || finding === 'confirmed';
+    const { second } = entry;
+    const isSafe = isOut || (second?.onlyCopy != null && this.storedReveals().has(second.onlyCopy));
+    return {
+      ...entry,
+      ...(isOut ? { state: 'sent', sentence: OPEN_SEND_SENT } : {}),
+      second: second && isSafe ? { ...second, onlyCopy: null } : second,
+    };
+  }));
+
   private readonly takenOff = signal<ReadonlySet<string>>(new Set());
   /** The payments of the mints the reader took off the list. */
   readonly removed = this.takenOff.asReadonly();
@@ -157,6 +179,15 @@ export class MintHistoryService {
       await removeFromWalletHistory(this.stores, txid);
       await removeFromWalletHistory(this.held, txid);
       this.takenOff.update((all) => new Set([...all, txid]));
+      this.sends.closePayment(txid);
+      await this.reload();
+    });
+  }
+
+  /** Drops the pair that only this page holds, once the reader has said so. */
+  letGo(txid: string): Promise<void> {
+    return this.inTurn(async () => {
+      await removeFromWalletHistory(this.held, txid);
       await this.reload();
     });
   }

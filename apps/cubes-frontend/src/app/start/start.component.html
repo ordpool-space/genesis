@@ -575,6 +575,17 @@
         } @else if (revealVerdict()?.tooHeavy && mintUserMessage(); as reason) {
           <p class="form-small text-danger" data-testid="mint-reveal-too-heavy">{{ reason }}</p>
         }
+        @if (repeatWarning(); as repeat) {
+          <div class="alert alert-warning form-notice" data-testid="mint-repeat">
+            <p role="alert" id="mint-repeat-warning" data-testid="mint-repeat-warning">{{ repeat.warning }}</p>
+            <div class="form-check form-consent">
+              <label class="form-check-label" for="mint-repeat-input">{{ repeat.confirm }}</label>
+              <input #again type="checkbox" class="form-check-input" id="mint-repeat-input" data-testid="mint-repeat-input"
+                     aria-describedby="mint-repeat-warning" [checked]="repeatConfirmed()" [disabled]="mintRunning()"
+                     (change)="repeatConfirmed.set(again.checked)" />
+            </div>
+          </div>
+        }
         <button type="button"
                 data-testid="mint-btn"
                 class="btn btn-primary form-button"
@@ -627,7 +638,13 @@
       } @else if (mintState() === 'error' && mintError(); as errorMessage) {
         <app-mint-error [userMessage]="mintUserMessage()" [userMessageCounts]="mintUserMessageCounts()" [errorMessage]="errorMessage" [failureCode]="mintFailureCode()" />
       }
-      <ng-container [ngTemplateOutlet]="onlyHere" />
+      <!-- A mint whose payment went out is done, the next one is another cube.
+           Any other failure is left with the same cube still in the form. -->
+      @if (openMintWentOut() !== null) {
+        <p><button type="button" class="btn btn-primary text-nowrap" data-testid="mint-another" (click)="mintAnother()">Mint another cube</button></p>
+      } @else if (mayStartOver()) {
+        <p><button type="button" class="btn btn-primary text-nowrap" data-testid="mint-start-over" (click)="startOver()">Start over</button></p>
+      }
     </ng-template>
     <!-- Stands without a connected wallet too: the one that was asked is gone. -->
     @if (requestLeftOpen(); as sentence) {
@@ -637,18 +654,6 @@
       </div>
     }
   </section>
-}
-
-<!-- Keyed on the transactions alone, never on the mint state, the wallet or the
-     open checkout: the only copy of a signed transaction must not disappear
-     with any of them. -->
-<ng-template #onlyHere>
-  @if (secondTransactions().length > 0) {
-    <app-second-transactions [mints]="secondTransactions()" [named]="nameThePayments()" [alreadyTold]="toldToCopy()" />
-  }
-</ng-template>
-@if (!checkoutShown() && secondTransactions().length > 0) {
-  <div class="form-column mt-4"><ng-container [ngTemplateOutlet]="onlyHere" /></div>
 }
 
 @if (mintSuccess(); as res) {
@@ -686,6 +691,9 @@
       and in the <em>Minted cubes</em> grid. That's usually quick; if you chose a
       low fee it can take a while, but it will arrive, so no need to mint again.
     </p>
+    @if (feeWarning(); as warning) {
+      <p class="mb-2" data-testid="mint-fee-warning">{{ warning }}</p>
+    }
     <p class="small text-muted mb-3">
       Track it anytime on
       <a [href]="'https://ordpool.space/tx/' + res.revealTxId" target="_blank" rel="noopener"><code data-testid="mint-reveal-txid" [attr.aria-label]="res.revealTxId" [title]="res.revealTxId">{{ res.revealTxId | shortId }}</code></a>

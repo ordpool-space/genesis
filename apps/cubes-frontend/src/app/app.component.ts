@@ -10,6 +10,7 @@ import { filter, map, switchMap } from 'rxjs';
 import { BannerComponent } from './layout/banner/banner.component';
 import { FooterComponent } from './layout/footer/footer.component';
 import { HeaderComponent } from './layout/header/header.component';
+import { OpenSendsList } from './layout/open-sends';
 import { CustomScrollService } from './custom-scroll.service';
 import { focusClickedCube } from './shared/utils/cube-focus';
 
@@ -26,6 +27,7 @@ import { focusClickedCube } from './shared/utils/cube-focus';
     BannerComponent,
     FooterComponent,
     HeaderComponent,
+    OpenSendsList,
     RouterOutlet,
   ],
 })

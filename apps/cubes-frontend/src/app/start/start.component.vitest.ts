@@ -49,7 +49,7 @@ vi.mock('../../environments/environment', async () => {
 });
 
 import {
-  Cat21Service, getDummyKeypair, InscribeBroadcastTransport, InscribeMintOrchestrator, InscribeSnapshot, KnownOrdinalWalletType, Network,
+  Cat21Service, getDummyKeypair, InscribeBroadcastTransport, InscribeMintOrchestrator, InscribeSnapshot, OpenSends, KnownOrdinalWalletType, Network,
   resolveFundingPick, toScureNetwork, UtxoContentScanner, WalletService,
 } from 'ordpool-sdk';
 import { electrsConfirmedUtxoFixture } from 'ordpool-sdk/testing';
@@ -115,6 +115,7 @@ describe('StartComponent: watch-only mint wiring', () => {
   const emptySnapshot = ((): InscribeSnapshot => {
     let captured: InscribeSnapshot | null = null;
     new InscribeMintOrchestrator({
+      openSends: new OpenSends(() => { throw new Error('nothing is sent in this spec'); }),
       getUtxos: async () => [],
       scan: { classify: async () => 'clean' },
       catUtxoContent: { inspectCatUtxo: async (op: string) => { throw new Error(`no coin of this spec is spent for its own sake, yet ${op} was read`); } },
