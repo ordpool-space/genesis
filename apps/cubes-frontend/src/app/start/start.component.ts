@@ -1213,6 +1213,15 @@ export class StartComponent {
       if (this.commitHandedOut()) untracked(() => void this.history.refresh());
     });
 
+    // The list of past mints knows what the success panel knows: once the panel
+    // finds the cube at the node, and again in its block, the list asks too.
+    effect(() => {
+      const sent = this.mintSuccess();
+      if (sent === null) return;
+      const status = untracked(() => this.mintStatus.statusOf(sent.revealTxId));
+      if (status().state !== 'unknown') untracked(() => void this.history.refresh());
+    });
+
     // A tick binds to its request's token. Once a preview has settled, a tick
     // whose token it no longer carries is dropped, so the confirmation the
     // SDK holds and the boxes the reader sees stay the same set. A preview

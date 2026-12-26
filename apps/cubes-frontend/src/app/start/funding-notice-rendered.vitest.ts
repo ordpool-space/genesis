@@ -1718,18 +1718,39 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(lineText(el.querySelector('[data-testid="mint-insufficient-funds"]') ?? el)).toBe('A transaction you sent from this page is not confirmed yet, and your other coins do not cover this one. Wait for the next block, then try again.');
       });
 
-      it('the browser has no room for the second transaction: nothing is handed out to sign, and Mint takes another click after "Start over"', async () => {
+      it('the browser has no room for the second transaction: nothing is handed out to sign, and Mint takes another click', async () => {
         stubCoin(SEPARATE.payment, builtCoin({}));
         const el = await renderedCheckout(SEPARATE);
         const open = TestBed.inject(NgbModal).open as unknown as ReturnType<typeof vi.fn>;
-        noRoomForMints();
+        const full = noRoomForMints();
         mintButton(el)!.click();
         await vi.waitFor(() => { expect(shownError(el)).toBe('❌ Your browser has no room left to keep the second transaction, '
           + 'so there is nothing to sign yet. If you inscribed a lot in the last hour, wait until that has six confirmations, then try again. '
           + 'Do not clear the data of this site: it may hold transactions you still need.'); }, { timeout: 10_000, interval: 50 });
         expect(open).not.toHaveBeenCalled();
-        expect(asksBeforeUnload()).toBe(false);
+        expect([mintLocked(el), asksBeforeUnload()]).toEqual([false, false]);
+        expect([startOver(el), repeatWarning(el)]).toEqual([null, null]);
+
+        // Once there is room, that click hands the payment out.
+        full.mockRestore();
+        mintButton(el)!.click();
+        await vi.waitFor(() => { expect(open).toHaveBeenCalledTimes(1); }, { timeout: 10_000, interval: 50 });
+      });
+
+      it('the success panel finds the cube at the node: the list of past mints asks at once, not half a minute later', async () => {
+        const { el } = await failedMint([refused('min relay fee not met')], true);
         await mintFreeAgain(el, false);
+        againAnswers([() => json([{ allowed: true }, { allowed: true }]), () => json({ package_msg: 'success', 'tx-results': {} })]);
+        await signAgain(el);
+        TestBed.tick();
+        expect(el.querySelector('[data-testid="mint-success"]')).not.toBeNull();
+        const finding = () => { TestBed.tick(); return TestBed.inject(MintHistoryService).checked()[sentPair[0]]?.finding; };
+        expect(finding()).toBeUndefined();
+        knownPayments = [...sentPair];
+        // The panel's own question, answered as the node answers for a transaction in its mempool.
+        TestBed.inject(HttpTestingController).match((r) => r.url.endsWith(`/api/tx/${sentPair[1]}`))
+          .forEach((r) => r.flush({ txid: sentPair[1], status: { confirmed: false } }));
+        await vi.waitFor(() => { expect(finding()).toBe('confirmed'); }, { timeout: 10_000, interval: 50 });
       });
 
       it('the check does not answer and the node does not know the payment: Mint is back after "Start over" and the tick, and the export stays kept', async () => {
