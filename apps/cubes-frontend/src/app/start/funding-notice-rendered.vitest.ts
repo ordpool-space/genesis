@@ -131,6 +131,7 @@ import { MintError } from './mint-error';
 import { PastMints } from './past-mints';
 import { TxRef } from './tx-ref';
 import { MintHistoryService } from '../services/mint-history.service';
+import { OpenSendsService } from '../services/open-sends.service';
 import { PastMintsService } from '../services/past-mints.service';
 import { SentenceCounts } from './sentence-counts';
 import { Moment } from '../layout/moment';
@@ -2156,6 +2157,25 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           await pricedAgain();
           expect([mintLocked(el), el.querySelector<HTMLInputElement>('[data-testid="mint-repeat-input"]')!.checked]).toEqual([true, false]);
         });
+
+        it('the node knows the first payment by now: the same cube still asks for the tick, until the reader closes the entry that stands as sent', async () => {
+          const { el } = await failedMint([down]);
+          payment = 'known';
+          // The SDK's own list has to know it, not only the history: it asks for the first time after 15 seconds.
+          const { sends } = TestBed.inject(OpenSendsService);
+          await vi.waitFor(() => { expect(sends.list.map((e) => e.state)).toEqual(['sent']); }, { timeout: 30_000, interval: 100 });
+          await vi.waitFor(() => { TestBed.tick(); expect(el.querySelector('[data-testid="mint-another"]')).not.toBeNull(); }, { timeout: 10_000, interval: 50 });
+          click(el, 'mint-another');
+          const component = rendered!.component;
+          component.mintFormData.update((v) => ({ ...v, ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`inscriptionId${n}`, VALID_SIDE])), feeRate: 20 }));
+          TestBed.tick();
+          component.startCheckout();
+          await vi.waitFor(() => { expect(repeatWarning(el)).toBe(REPEAT_INSCRIBE.cube.warning); }, { timeout: 10_000, interval: 50 });
+          expect(mintLocked(el)).toBe(true);
+
+          click(el, 'open-send-close');
+          await vi.waitFor(() => { expect([entries(el), repeatWarning(el)]).toEqual([[], null]); }, { timeout: 10_000, interval: 50 });
+        }, 60_000);
 
         it('a kept pair closes without a question, and the same cube still asks for the tick', async () => {
           const { el } = await failedMint([down]);

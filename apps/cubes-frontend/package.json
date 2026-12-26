@@ -51,7 +51,7 @@
     "buffer": "^6.0.3",
     "canvas-confetti": "^1.6.0",
     "ordpool-parser": "github:ordpool-space/ordpool-parser#767a1a7ea2d4b0542545407dd8d623fdb976777a",
-    "ordpool-sdk": "github:ordpool-space/ordpool-sdk#0577c198ca2f7fea27d7d9c42cd313ebf1f860cc",
+    "ordpool-sdk": "github:ordpool-space/ordpool-sdk#d1aafaabfeadaa57c77b73e52c19eff70b253a32",
     "process": "^0.11.10",
     "reflect-metadata": "^0.1.13",
     "rxjs": "~7.8.0",
