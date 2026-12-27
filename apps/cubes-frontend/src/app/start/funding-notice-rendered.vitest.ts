@@ -85,6 +85,7 @@ import {
   LAST_CONNECTED_WALLET,
   Network,
   parseCatId,
+  FEE_RAISED_KEEP_PAGE,
   KEEP_FIRST_FEE,
   OPEN_INSCRIBE_REMADE,
   ONLY_COPY_QUESTION,
@@ -1725,6 +1726,11 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const recorded = () => { TestBed.tick(); return TestBed.inject(PastMintsService).pastMints().map((m) => [m.commitTxId, m.revealTxId, m.inscriptionIds]); };
         const inStorage = () => (JSON.parse(localStorage.getItem('cube_past') ?? '[]') as { commitTxId: string; revealTxId: string }[]).map((m) => [m.commitTxId, m.revealTxId]);
         const sides = Array(6).fill(VALID_SIDE);
+        /** The hint about the fee in the success panel and in the entries of the open sends. */
+        const feeHints = (el: HTMLElement) => {
+          TestBed.tick();
+          return ['mint-fee-warning', 'open-send-fee-warning'].map((id) => [...el.querySelectorAll(`[data-testid="${id}"]`)].map(lineText));
+        };
 
         it('after a success: the panel, its link and the local list are about the new pair, and the page says what happened', async () => {
           const { el, unsigned, sign, answerSends } = await mintAsked();
@@ -1740,6 +1746,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           const panelOf = (commit: string, reveal: string) => [commit, `https://ordpool.space/tx/${reveal}`, reveal];
           await vi.waitFor(() => { expect(panel()).toEqual(panelOf(sentPair[0], sentPair[1])); }, { timeout: 10_000, interval: 50 });
           expect(recorded()).toEqual([[...sentPair, sides]]);
+          expect(feeHints(el)).toEqual([[KEEP_FIRST_FEE], []]);
 
           const first = [...sentPair];
           const paid = raiseFee();
@@ -1749,13 +1756,16 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           expect(panel()).toEqual(panelOf(paid, reveal));
           expect([recorded(), inStorage()]).toEqual([[[paid, reveal, sides]], [[paid, reveal]]]);
           expect(lineText(el.querySelector('[data-testid="open-send-sentence"]')!)).toBe(OPEN_INSCRIBE_REMADE);
+          expect(feeHints(el)).toEqual([[FEE_RAISED_KEEP_PAGE], [FEE_RAISED_KEEP_PAGE]]);
         }, 60_000);
 
         it('after a failure: the page says that it went out, also once the reader has closed the entry, and the six sides are taken', async () => {
           const { el } = await failedMint([down]);
           expect([wentOut(el), recorded()]).toEqual([null, []]);
+          expect(feeHints(el)).toEqual([[], [KEEP_FIRST_FEE]]);
           const paid = raiseFee();
           await remade();
+          expect(feeHints(el)).toEqual([[], [FEE_RAISED_KEEP_PAGE]]);
           expect([wentOut(el), shownError(el), startOver(el)]).toEqual([OPEN_INSCRIBE_REMADE, null, null]);
 
           el.querySelector<HTMLButtonElement>('[data-testid="open-send-close"]')!.click();
