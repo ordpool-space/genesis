@@ -95,7 +95,8 @@ export async function stateShots(page: Page, target: Locator, name: string, cube
  * Waits until the cube in this iframe is drawn. The page swaps the iframe for a
  * fresh one when it leaves and enters the view, so the box around it is
  * scrolled to, and the scene counts only in an iframe that is still there after
- * two of its frames.
+ * two of its frames: waiting for them inside an iframe that is swapped meanwhile
+ * throws "Frame was detached", and the next try takes the fresh one.
  */
 export async function cubeDrawn(cube?: Locator): Promise<void> {
   if (!cube) return;
@@ -103,9 +104,7 @@ export async function cubeDrawn(cube?: Locator): Promise<void> {
   await cube.locator('..').scrollIntoViewIfNeeded();
   await cube.page().evaluate(twoFrames);
   await expect(async () => {
-    const shown = await cube.elementHandle({ timeout: 1_000 });
     await cube.contentFrame().locator('canvas').evaluate(twoFrames, undefined, { timeout: 5_000 });
-    expect(await shown!.evaluate((frame) => frame.isConnected)).toBe(true); // why !: elementHandle throws where it finds nothing
   }).toPass({ timeout: 30_000 });
 }
 
