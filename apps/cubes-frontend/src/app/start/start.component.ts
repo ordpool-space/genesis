@@ -308,8 +308,11 @@ export class StartComponent {
    * being sent. The page cannot take back an open wallet request, so until the
    * mint has settled nothing here closes the checkout or leaves the page.
    */
-  protected readonly mintStep = signal<'idle' | 'wallet' | 'sending'>('idle');
-  protected readonly mintRunning = computed(() => this.mintStep() !== 'idle');
+  protected readonly mintRunning = signal(false);
+  protected readonly mintStep = computed(() => {
+    if (!this.mintRunning()) return 'idle';
+    return this.snap().isSigned ? 'sending' : 'wallet';
+  });
   /** The last mint surely sent nothing (the SDK's `inscribeSentNothing`), a request rejected in the wallet above all. */
   private readonly stoppedBeforeSending = signal(false);
   /** The last click on Mint failed, as opposed to a preview. */
@@ -354,15 +357,7 @@ export class StartComponent {
     // could not be read, as `assetConsentRequests` to confirm.
     catUtxoContent: this.scanner,
     // Commit and reveal go out as one package, dry-run first (SDK rule).
-    // The SDK collects every signature before the first of these calls, so the
-    // dry run is the moment the wallet has answered and sending begins.
-    transport: {
-      ...this.history.transport,
-      testPackage: (hexes) => {
-        if (this.mintStep() === 'wallet') this.mintStep.set('sending');
-        return this.history.transport.testPackage(hexes);
-      },
-    },
+    transport: this.history.transport,
     network: this.deriveNetwork(),
     // How hard to stand in the way when only an asset-bearing coin can fund the
     // mint. 'derive' reads it off the connected wallet's own addresses: a wallet
@@ -1643,7 +1638,7 @@ export class StartComponent {
     const attempt = this.attempt;
     const startedAt = Date.now();
     const repeats = this.repeatConfirmed() ? this.repeats() : [];
-    this.mintStep.set('wallet');
+    this.mintRunning.set(true);
     try {
       // The orchestrator's mint() is async and takes a Promise-returning prompt;
       // our `psbtPrompt` bridges the watch-only modal as an Observable, so adapt
@@ -1681,7 +1676,7 @@ export class StartComponent {
 
       console.warn('[cubes] mint threw:', err);
     } finally {
-      this.mintStep.set('idle');
+      this.mintRunning.set(false);
     }
   }
 

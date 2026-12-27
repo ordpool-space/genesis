@@ -1507,6 +1507,43 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           // What was handed out stays kept: the reader may still have sent it.
           expect(kept().map((e) => e.status)).toEqual(['exported']);
         });
+
+        it('the signature of a request given up comes while the next one is open: the page still waits for the wallet', async () => {
+          const { el, unsigned, sign, sends, open, answerSends } = await mintAsked();
+          let answer: (response: Response) => void = () => undefined;
+          answerSends([() => new Promise<Response>((resolve) => { answer = resolve; })]);
+          const late = signed(unsigned());
+          const { connectedWallet$ } = TestBed.inject(WalletService);
+          const asked = connectedWallet$.value;
+          connectedWallet$.next(null);
+          await vi.waitFor(() => { expect(leftOpen(el)).not.toBeNull(); }, { timeout: 10_000, interval: 50 });
+          stop(el).click();
+          await vi.waitFor(() => { expect(leftOpen(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
+          connectedWallet$.next(asked);
+          await pricedAgain();
+          expect([mintLocked(el), repeatWarning(el)]).toEqual([true, REPEAT_INSCRIBE.cube.warning]);
+          el.querySelector<HTMLInputElement>('[data-testid="mint-repeat-input"]')!.click();
+          expect(mintLocked(el)).toBe(false);
+
+          // `sign` stays with the first request.
+          let rejectNext: () => void = () => undefined;
+          open.mockImplementation(() => ({ result: new Promise((_, rej) => { rejectNext = () => rej(new Error('dismissed')); }), dismiss: vi.fn() }));
+          mintButton(el)!.click();
+          await vi.waitFor(() => { expect(open).toHaveBeenCalledTimes(2); }, { timeout: 10_000, interval: 50 });
+          const waits = () => [told(el), lineText(mintButton(el)!), asksBeforeUnload()];
+          expect(waits()).toEqual([WAITING, 'Waiting for your wallet to confirm…', false]);
+
+          // The node checks the late pair; neither the check nor its answer is about the open request.
+          sign(late);
+          await vi.waitFor(() => { expect(sends).toHaveLength(1); }, { timeout: 10_000, interval: 50 });
+          expect(waits()).toEqual([WAITING, 'Waiting for your wallet to confirm…', false]);
+          answer(accepted());
+          await settled();
+          expect(waits()).toEqual([WAITING, 'Waiting for your wallet to confirm…', false]);
+          expect(sends).toEqual([`${environment.mempoolApiUrl}/api/txs/test`]);
+          rejectNext();
+          await vi.waitFor(() => { expect(told(el)).toBeNull(); }, { timeout: 10_000, interval: 50 });
+        });
       });
 
       it('the watch-only window exports in step 1, warns there not to broadcast in the own wallet, and takes the signed PSBT in step 2', async () => {
