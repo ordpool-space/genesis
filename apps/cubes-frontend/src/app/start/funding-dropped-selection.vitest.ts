@@ -67,6 +67,7 @@ import {
   toScureNetwork,
   TxnOutput,
   UtxoContentScanner,
+  UtxoScanState,
   WalletService,
 } from 'ordpool-sdk';
 import {
@@ -174,6 +175,7 @@ interface StartView {
   pickUtxo(utxo: TxnOutput): void;
   toggleConsent(token: string, checked: boolean): void;
   scanUtxo(utxo: TxnOutput): void;
+  scanStates(): ReadonlyMap<string, UtxoScanState>;
   setFeePreset(rate: number): void;
   mintFormData: { update(fn: (v: Record<string, unknown>) => Record<string, unknown>): void };
 }
@@ -438,6 +440,78 @@ describe('droppedSelection: a replaced funding pick is named, never shown as the
       .then(() => null, (e: unknown) => e);
     expect(isFundingSelectionChangedError(refusal)).toBe(true);
     expect(refusal).toMatchObject({ droppedSelection: { txid: SMALL.txid, vout: SMALL.vout, reason: 'contents-changed' } });
+  });
+
+  describe('an index that gives no answer at all, a wallet of thirty coins', () => {
+    const coins = Array.from({ length: 30 }, (_, i) => electrsConfirmedUtxoFixture({ txid: (i + 1).toString(16).padStart(64, '0'), vout: 0, value: 20_000 + i }));
+    let isSilent: boolean;
+    let component: StartView;
+
+    beforeEach(async () => {
+      stubNetwork(SEPARATE.payment, { coins }, Object.fromEntries(coins.map((c) => [outpoint(c), cleanOutputFixture()])));
+      const answering = globalThis.fetch;
+      isSilent = true;
+      vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (!isSilent || !String(input).includes('/output/')) return answering(input, init);
+        // A request nobody answers ends when its caller gives up, with the caller's reason.
+        return new Promise<Response>((_, reject) => { init?.signal?.addEventListener('abort', () => { reject(init.signal?.reason); }); });
+      }));
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      component = startComponent(SEPARATE);
+      await until(component, 'the first coins asked about', () => component.scanStates().size > 0);
+    });
+
+    afterEach(async () => {
+      // The SDK checks a few coins at a time over the whole page, so the requests still hanging end here and not in the next test.
+      isSilent = false;
+      await vi.advanceTimersByTimeAsync(60_000);
+      vi.useRealTimers();
+    });
+
+    /** Lets the page's clock run until the funding is decided, at most five minutes. The seconds it took. */
+    const secondsUntilDecided = async () => {
+      let seconds = 0;
+      while (component.snap().fundingRecommendation.status === 'scanning' && seconds < 300) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        TestBed.tick();
+        seconds++;
+      }
+      return seconds;
+    };
+
+    /**
+     * The SDK waits for the silent index once and not once per coin: 30 s for
+     * the first coins, then two last tries of 10 s. The two seconds on top are
+     * the steps this clock is read in.
+     */
+    it('after about 50 seconds the reader is asked to choose a coin, and Mint stays off', async () => {
+      expect(await secondsUntilDecided()).toBeLessThanOrEqual(52);
+      expect(component.snap().fundingRecommendation.status).toBe('expert-required');
+      expect(component.canMint()).toBe(false);
+    });
+
+    /** A check started by its own results would never end and hold the places a picked coin's check waits for. */
+    it('nobody touches the page: it does not start the check of its coins again by itself', async () => {
+      const autoScan = vi.spyOn(TestBed.inject(UtxoContentScanner), 'autoScan');
+      await secondsUntilDecided();
+      const decided = autoScan.mock.calls.length;
+      for (let second = 0; second < 600; second++) { await vi.advanceTimersByTimeAsync(1_000); TestBed.tick(); }
+      expect(autoScan.mock.calls.length).toBe(decided);
+      expect(coins.some((c) => (component.scanStates().get(outpoint(c))?.kind ?? 'not-scanned') === 'not-scanned')).toBe(true);
+    });
+
+    /** Without a new decision the answer reaches the coin's card and Mint stays off all the same. */
+    it('"Scan" on a coin that was never asked about decides the funding again', async () => {
+      await secondsUntilDecided();
+      expect(component.canMint()).toBe(false);
+      const unasked = coins.find((c) => (component.scanStates().get(outpoint(c))?.kind ?? 'not-scanned') === 'not-scanned');
+      if (!unasked) throw new Error('every coin was asked about');
+
+      isSilent = false;
+      component.scanUtxo(unasked);
+      await until(component, 'the funding decided again', (snap) => snap.fundingRecommendation.status === 'auto');
+      expect(component.scanStates().get(outpoint(unasked))).toEqual({ kind: 'scanned-clean' });
+    });
   });
 
   /**

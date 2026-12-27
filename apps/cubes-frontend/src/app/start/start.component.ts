@@ -637,21 +637,24 @@ export class StartComponent {
 
   // ---------- Derived state ----------
 
-  protected readonly viableRows = computed<ViableInscribeSimulation[]>(() => {
-    const rows = this.simulations();
-    const scanMap = this.scanStates();
-    return rows
+  /** The coins that cover the mint, largest first, at most ten. Changes with the coins and the fee rate, never with a scan. */
+  private readonly viableSimulations = computed(() =>
+    this.simulations()
       // A viable row is one that can fund the inscription, which is exactly
       // the pair the SDK reports: not insufficient AND carrying a simulation.
       .filter((r): r is InscribeUtxoSimulation & { simulation: SimulateInscribeFeesResult } =>
         !r.insufficient && r.simulation !== null,
       )
       .sort((a, b) => b.utxo.value - a.utxo.value)
-      .slice(0, 10)
-      .map((r): ViableInscribeSimulation => {
-        const scan = scanForUtxo(scanMap, r.utxo);
-        return { utxo: r.utxo, simulation: r.simulation, preview: r.preview, scan, bucket: bucketOf(scan) };
-      });
+      .slice(0, 10),
+  );
+
+  protected readonly viableRows = computed<ViableInscribeSimulation[]>(() => {
+    const scanMap = this.scanStates();
+    return this.viableSimulations().map((r): ViableInscribeSimulation => {
+      const scan = scanForUtxo(scanMap, r.utxo);
+      return { utxo: r.utxo, simulation: r.simulation, preview: r.preview, scan, bucket: bucketOf(scan) };
+    });
   });
 
   /**
@@ -1270,17 +1273,14 @@ export class StartComponent {
       }
     });
 
-    // Eager-scan small viable UTXOs.
+    // Eager-scan small viable UTXOs. Only coins that can pay for this mint are
+    // in the list, so no lookup goes to a row nobody can act on. Bound to the
+    // coins and not to their scan states: the scanner leaves the coins it did
+    // not ask a silent index about at `not-scanned`, and a trigger on every
+    // state change would ask about them again without end, in the places the
+    // check of a picked coin waits for.
     effect(() => {
-      const rows = this.viableRows();
-      // The funding floor: below it a coin cannot pay for this mint, so
-      // scanning it spends two round-trips against our own ord instances on a
-      // row nobody can act on.
-      const floor = this.selectedRow()?.simulation.fundingRequirementSats;
-      this.scanner.autoScan(
-        rows.map((r) => ({ txid: r.utxo.txid, vout: r.utxo.vout, value: r.utxo.value })),
-        floor ?? undefined,
-      );
+      this.scanner.autoScan(this.viableSimulations().map((r) => ({ txid: r.utxo.txid, vout: r.utxo.vout, value: r.utxo.value })));
     });
 
     // Resolve the etching transaction of every rune a scan turned up, so the
@@ -1730,10 +1730,11 @@ export class StartComponent {
   }
 
   /**
-   * The picker's "Scan" / "Retry scan". A retried coin re-decides the funding
-   * once its scan answers: the recommendation, and the content shown on a pin,
-   * were taken while that coin's content was unknown, and the orchestrator
-   * reads scans only inside a recompute, which a rescan through the scanner
+   * The picker's "Scan" / "Retry scan". Once the scan answers, the funding is
+   * decided again: the recommendation, and the content shown on a pin,
+   * were taken while that coin's content was unknown, whether its scan failed
+   * or a silent index left it unasked. The orchestrator
+   * reads scans only inside a recompute, which a scan through the scanner
    * does not start. `rescanFunding()` starts it, so a pinned coin whose retry
    * now finds an inscription drops as `contents-changed` in the panel before
    * the reader clicks. The SDK's execute-time check of the pin against a fresh
@@ -1742,11 +1743,10 @@ export class StartComponent {
    */
   scanUtxo(utxo: TxnOutput) {
     const outpoint = `${utxo.txid}:${utxo.vout}`;
-    const retried = this.scanStates().get(outpoint)?.kind === 'scan-failed';
     this.scanner.scan(outpoint)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        complete: () => { if (retried) void this.orch.rescanFunding(); },
+        complete: () => { void this.orch.rescanFunding(); },
       });
   }
 

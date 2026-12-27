@@ -2913,6 +2913,34 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(listsUnder(statements[1]).map(({ ids }) => ids)).toEqual([exchanged]);
         expect(mintButton(el)?.disabled).toBe(true);
       });
+
+      it('after a confirmation refused at the click the page says that the contents changed, and confirming the new list turns Mint on', async () => {
+        stubCapturedCoin(SEPARATE.payment, twoDestinations(toTip, toMiner));
+        const el = await renderedCheckout(SEPARATE);
+        await pickOnlyCoin(el, 'mint-consents');
+        const intro = () => { const line = el.querySelector('[data-testid="mint-consent-intro"]'); return line && lineText(line); };
+        const mintIsOn = () => vi.waitFor(() => {
+          TestBed.tick();
+          if (mintButton(el)?.disabled !== false) throw new Error('Mint still disabled after the tick');
+        }, { timeout: 10_000, interval: 50 });
+        const changed = 'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.';
+        expect(intro()).not.toBe(changed);
+        await tickOnlyConsent(el);
+        await mintIsOn();
+
+        stubCapturedCoin(SEPARATE.payment, twoDestinations([...toTip.slice(0, 11), toMiner[11]], [...toMiner.slice(0, 11), toTip[11]]));
+        mintButton(el)?.click();
+        await vi.waitFor(() => {
+          TestBed.tick();
+          if (intro() !== changed) throw new Error(`the line over the list reads: ${intro()}`);
+        }, { timeout: 10_000, interval: 50 });
+        expect(checkboxes(el).map((b) => b.checked)).toEqual([false]);
+        expect(mintButton(el)?.disabled).toBe(true);
+
+        await tickOnlyConsent(el);
+        await mintIsOn();
+        expect(intro()).not.toBe(changed);
+      });
     });
 
     describe('a coin whose contents could not be checked, picked explicitly', () => {
