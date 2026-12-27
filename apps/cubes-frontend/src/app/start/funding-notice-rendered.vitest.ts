@@ -1840,6 +1840,28 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         await vi.waitFor(() => { expect(open).toHaveBeenCalledTimes(1); }, { timeout: 10_000, interval: 50 });
       });
 
+      it('the success panel promises that the cube arrives only once the first transaction is in a block', async () => {
+        const { el, unsigned, sign, answerSends } = await mintAsked();
+        answerSends([accepted, () => json({ package_msg: 'success', 'tx-results': {} })]);
+        const tx = Transaction.fromPSBT(base64.decode(unsigned()));
+        tx.sign(dummy.dummyPrivateKey);
+        sign(base64.encode(tx.toPSBT()));
+        const text = () => { TestBed.tick(); return ['mint-success-text', 'mint-fee-warning'].map((id) => { const p = el.querySelector(`[data-testid="${id}"]`); return p && lineText(p); }); };
+        await vi.waitFor(() => { expect(text()).toEqual([
+          "It's signed and sent to Bitcoin. As soon as a miner includes it, your cube shows up in Your past mints below and in the Minted cubes grid. "
+          + "That's usually quick; if you chose a low fee it can take a while, but there is no need to mint again.",
+          KEEP_FIRST_FEE,
+        ]); }, { timeout: 10_000, interval: 50 });
+
+        // The SDK looks for the first time after 15 seconds.
+        knownPayments = [...sentPair];
+        await vi.waitFor(() => { expect(text()).toEqual([
+          "It's signed and sent to Bitcoin, so there's nothing more to do. As soon as a miner includes it, your cube shows up in Your past mints below and in the Minted cubes grid. "
+          + "That's usually quick; if you chose a low fee it can take a while, but it will arrive, so no need to mint again.",
+          null,
+        ]); }, { timeout: 30_000, interval: 100 });
+      }, 60_000);
+
       it('the success panel finds the cube at the node: the list of past mints asks at once, not half a minute later', async () => {
         const { el } = await failedMint([refused('min relay fee not met')], true);
         await mintFreeAgain(el, false);
