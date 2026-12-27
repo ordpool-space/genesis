@@ -1730,10 +1730,11 @@ export class StartComponent {
   }
 
   /**
-   * The picker's "Scan" / "Retry scan". A retried coin re-decides the funding
-   * once its scan answers: the recommendation, and the content shown on a pin,
-   * were taken while that coin's content was unknown, and the orchestrator
-   * reads scans only inside a recompute, which a rescan through the scanner
+   * The picker's "Scan" / "Retry scan". Once the scan answers, the funding is
+   * decided again: the recommendation, and the content shown on a pin,
+   * were taken while that coin's content was unknown, whether its scan failed
+   * or a silent index left it unasked. The orchestrator
+   * reads scans only inside a recompute, which a scan through the scanner
    * does not start. `rescanFunding()` starts it, so a pinned coin whose retry
    * now finds an inscription drops as `contents-changed` in the panel before
    * the reader clicks. The SDK's execute-time check of the pin against a fresh
@@ -1742,11 +1743,10 @@ export class StartComponent {
    */
   scanUtxo(utxo: TxnOutput) {
     const outpoint = `${utxo.txid}:${utxo.vout}`;
-    const retried = this.scanStates().get(outpoint)?.kind === 'scan-failed';
     this.scanner.scan(outpoint)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        complete: () => { if (retried) void this.orch.rescanFunding(); },
+        complete: () => { void this.orch.rescanFunding(); },
       });
   }
 
