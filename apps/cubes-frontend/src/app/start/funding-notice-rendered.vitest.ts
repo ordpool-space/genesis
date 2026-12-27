@@ -1877,27 +1877,60 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         await vi.waitFor(() => { expect(open).toHaveBeenCalledTimes(1); }, { timeout: 10_000, interval: 50 });
       });
 
-      it('the success panel promises that the cube arrives only once the first transaction is in a block', async () => {
-        const { el, unsigned, sign, answerSends } = await mintAsked();
-        answerSends([accepted, () => json({ package_msg: 'success', 'tx-results': {} })]);
-        const tx = Transaction.fromPSBT(base64.decode(unsigned()));
-        tx.sign(dummy.dummyPrivateKey);
-        sign(base64.encode(tx.toPSBT()));
-        const text = () => { TestBed.tick(); return ['mint-success-text', 'mint-fee-warning'].map((id) => { const p = el.querySelector(`[data-testid="${id}"]`); return p && lineText(p); }); };
-        await vi.waitFor(() => { expect(text()).toEqual([
-          "It's signed and sent to Bitcoin. As soon as a miner includes it, your cube shows up in Your past mints below and in the Minted cubes grid. "
-          + "That's usually quick; if you chose a low fee it can take a while, but there is no need to mint again.",
-          KEEP_FIRST_FEE,
-        ]); }, { timeout: 10_000, interval: 50 });
+      describe('the success panel promises that the cube arrives only once it is in a block', () => {
+        const SENT = "It's signed and sent to Bitcoin. As soon as a miner includes it, your cube shows up in Your past mints below and in the Minted cubes grid. "
+          + "That's usually quick; if you chose a low fee it can take a while, but there is no need to mint again.";
+        const ARRIVES = "It's signed and sent to Bitcoin, so there's nothing more to do. As soon as a miner includes it, your cube shows up in Your past mints below and in the Minted cubes grid. "
+          + "That's usually quick; if you chose a low fee it can take a while, but it will arrive, so no need to mint again.";
+        /** A mint that went out: what the panel says, and its hint about the fee. */
+        const mintSent = async () => {
+          const { el, unsigned, sign, answerSends } = await mintAsked();
+          answerSends([accepted, () => json({ package_msg: 'success', 'tx-results': {} })]);
+          const tx = Transaction.fromPSBT(base64.decode(unsigned()));
+          tx.sign(dummy.dummyPrivateKey);
+          sign(base64.encode(tx.toPSBT()));
+          const says = () => { TestBed.tick(); return ['mint-success-text', 'mint-fee-warning'].map((id) => { const p = el.querySelector(`[data-testid="${id}"]`); return p && lineText(p); }); };
+          await vi.waitFor(() => { expect(says()).toEqual([SENT, KEEP_FIRST_FEE]); }, { timeout: 10_000, interval: 50 });
+          return says;
+        };
+        const settled = () => new Promise((resolve) => { setTimeout(resolve, 50); });
+        /** The clock of the page jumps ahead, and the SDK asks the node at once, as it does when a tab comes back into view. */
+        const askedLater = async (ms: number, seen: () => void) => {
+          vi.setSystemTime(Date.now() + ms);
+          document.dispatchEvent(new Event('visibilitychange'));
+          await vi.waitFor(seen, { timeout: 10_000, interval: 50 });
+        };
+        beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: Date.now() }); });
+        afterEach(() => { vi.useRealTimers(); });
 
-        // The SDK looks for the first time after 15 seconds.
-        knownPayments = [...sentPair];
-        await vi.waitFor(() => { expect(text()).toEqual([
-          "It's signed and sent to Bitcoin, so there's nothing more to do. As soon as a miner includes it, your cube shows up in Your past mints below and in the Minted cubes grid. "
-          + "That's usually quick; if you chose a low fee it can take a while, but it will arrive, so no need to mint again.",
-          null,
-        ]); }, { timeout: 30_000, interval: 100 });
-      }, 60_000);
+        it('both transactions are in a block: it does, and the hint about the fee is gone', async () => {
+          const says = await mintSent();
+          knownPayments = [...sentPair];
+          TestBed.inject(HttpTestingController).match(`${environment.mempoolApiUrl}/api/tx/${sentPair[1]}`)
+            .forEach((request) => { request.flush({ txid: sentPair[1], status: { confirmed: true, block_height: 1 } }); });
+          // The SDK has not asked yet, so its hint stands, and nothing beside it says the opposite.
+          expect(says()).toEqual([SENT, KEEP_FIRST_FEE]);
+          await askedLater(20_000, () => { expect(says()[1]).toBeNull(); });
+          expect(says()).toEqual([ARRIVES, null]);
+        });
+
+        it('another payment takes the coin: the hint about the fee is gone, and still nothing is promised', async () => {
+          const says = await mintSent();
+          const other = new Transaction();
+          other.addInput({ txid: COIN.txid, index: COIN.vout, witnessUtxo: { script: p2wpkh(dummy.dummyPublicKey).script, amount: BigInt(COIN.value) } });
+          other.addOutput({ script: p2wpkh(dummy.dummyPublicKey).script, amount: BigInt(COIN.value) - 5_000n });
+          other.sign(dummy.dummyPrivateKey);
+          other.finalize();
+          replacements.set(other.id, other.hex);
+          coinAnswer = () => json({ ...OUTSPEND_ANSWERS.mempool, txid: other.id });
+          const asked = vi.mocked(fetch).mock.calls.length;
+          await askedLater(20_000, () => { expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(asked); });
+          // A transaction that went out counts as sent until the node has not known it for a minute.
+          await settled();
+          await askedLater(70_000, () => { expect(says()[1]).toBeNull(); });
+          expect(says()).toEqual([SENT, null]);
+        });
+      });
 
       it('the success panel finds the cube at the node: the list of past mints asks at once, not half a minute later', async () => {
         const { el } = await failedMint([refused('min relay fee not met')], true);

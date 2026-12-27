@@ -685,12 +685,13 @@
       }
     </p>
 
-    <!-- While a raised fee can still stop the inscription, nothing here promises that it arrives. -->
+    <!-- Until it is in a block, a raised fee or another payment with the same coin can still stop the inscription, so nothing promises that it arrives. -->
+    @let isSafe = ss.state === 'confirmed' && !feeWarning();
     <p class="mb-2" data-testid="mint-success-text">
-      It's signed and sent to Bitcoin@if (!feeWarning()) {, so there's nothing more to do}. As soon as
+      It's signed and sent to Bitcoin@if (isSafe) {, so there's nothing more to do}. As soon as
       a miner includes it, your cube shows up in <em>Your past mints</em> below
       and in the <em>Minted cubes</em> grid. That's usually quick; if you chose a
-      low fee it can take a while, but @if (feeWarning()) {there is} @else {it will arrive, so} no need to mint again.
+      low fee it can take a while, but @if (isSafe) {it will arrive, so} @else {there is} no need to mint again.
     </p>
     @if (feeWarning(); as warning) {
       <p class="mb-2" data-testid="mint-fee-warning">{{ warning }}</p>
