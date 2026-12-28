@@ -409,6 +409,12 @@ jobs:
           echo "rbitcoin did not reach height 101 within 60s" >&2
           exit 1
 
+      - name: Check that rbitcoin hears what bitcoind removes
+        # The stack comes up without the SDK's bootstrap, which runs this check
+        # itself. Without the connection rbitcoin only retries, so the specs
+        # would pass and prove nothing about it.
+        run: bash node_modules/ordpool-sdk/e2e/check-core-zmq.sh "${E2E_PREFIX}-rbitcoin"
+
       - name: Wait for ord-stock /status
         run: |
           for i in {1..180}; do
