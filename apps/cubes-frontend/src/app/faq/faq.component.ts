@@ -62,7 +62,7 @@ export class FaqComponent {
     },
     {
       question: 'Where can I find suitable inscriptions with images?',
-      answer: `The mint page already suggests a curated collection by default and pre-fills the six sides for you. Just mint what you like, or click "Craft another cube" to reshuffle. If you'd rather pick your own, open the Customize panel and paste six inscription-ids. Any ordinals explorer works to browse for images, e.g. <a href="https://ordpool.space/">ordpool.space</a> (our own) or <a href="https://ordinals.com/" target="_blank" rel="noopener">ordinals.com</a>. <strong>Avoid black sides at all costs</strong>: a broken or missing inscription renders as a black face, ruins the cube and curses it in the rarity score. The mint form checks every side the way the cube renders it and will not mint a cube with a black face. Only the first frame of animated GIFs is shown.`,
+      answer: `The mint page already suggests a curated collection by default and pre-fills the six sides for you. Just mint what you like, or click "Craft another cube" to reshuffle. If you'd rather pick your own, open the Customize panel and paste six inscription-ids. Any ordinals explorer works to browse for images, e.g. <a href="https://ordpool.space/">ordpool.space</a> (our own) or <a href="https://ordinals.com/" target="_blank" rel="noopener">ordinals.com</a>. <strong>Avoid black sides at all costs</strong>: a broken or missing inscription renders as a black face, ruins the cube and curses it in the rarity score. The mint form checks every side the way the cube renders it. Still, look at the preview before you mint. Only the first frame of animated GIFs is shown.`,
     },
     {
       question: 'How do I create a cube?',
@@ -92,7 +92,7 @@ export class FaqComponent {
     {
       question: 'Which wallet should I use to manage my Ordinals?',
       answer:
-        'Click <strong>Connect</strong> at the top-right to see every wallet we support. All are non-custodial: you keep full control of your funds. If you\'re not sure which one to pick, <a href="https://www.xverse.app/" target="_blank" rel="noopener">Xverse</a> is a safe default.',
+        'Click <strong>Connect</strong> at the top-right to see every wallet we support. If you\'re not sure which one to pick, try <a href="https://www.xverse.app/" target="_blank" rel="noopener">Xverse</a>.',
     },
     {
       question: 'Do I get anything extra when I mint a cube?',
