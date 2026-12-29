@@ -523,7 +523,9 @@ test('funding-warning: an inscription the fee takes needs its box after the pick
   const consents = page.locator('[data-testid="mint-consents"]');
   await expect(consents).toBeVisible();
   const statements = await page.locator('[data-testid="mint-consent-statement"]').allTextContents();
-  expect(statements).toContain(keepNumbersOnOneLine(`I know that Inscription ${coin.inscriptionId} goes to the miner as fee and is lost.`));
+  expect(statements).toContain(keepNumbersOnOneLine(`I know that Inscription ${shortenIdentifier(coin.inscriptionId)} goes to the miner as fee and is lost.`));
+  // The whole id stands beside the shortened one, before the box.
+  await expect(page.locator(`[data-testid="mint-consent-0"] a[title="${coin.inscriptionId}"]`)).toHaveCount(1);
   // The coin's other block-start sats are each named once, in the notice or the same box.
   for (const o of sats.others) await whereNamed(page, o.sentence);
   if (statements.length === 1) {

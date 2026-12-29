@@ -171,6 +171,9 @@ function json(body: unknown): Response {
 /** A `routes` entry that answers 404, as ord does for an id its index cannot find. */
 const NOT_FOUND = Symbol('404');
 
+/** A `routes` entry that answers 503 every time, as an index that is down does. */
+const SILENT = Symbol('503');
+
 /**
  * The network as the SDK sees it: the wallet's coins at the payment address
  * (by default the one `COIN`), the fee estimate, both ord `/output` answers for
@@ -199,6 +202,7 @@ function stubNetwork(
       if (answered.has(url)) return new Response('Service Unavailable', { status: 503 });
       answered.add(url);
     }
+    if (routes[url] === SILENT) return new Response('Service Unavailable', { status: 503 });
     if (url in routes) return routes[url] === NOT_FOUND ? new Response('not found', { status: 404 }) : json(routes[url]);
     if (url === `${environment.cat21OrdApiUrl}/inscription/${cat21OrdKeyOfCat(CAT)}`) {
       return json({ id: cat21OrdKeyOfCat(CAT), number: CAT_NUMBER });
@@ -506,6 +510,16 @@ function registerSignalInputs(): void {
   Output('openedChange')(ShortId.prototype, 'opened');
 }
 
+/** The line that stands for an inscription a sentence shortens: the whole id in the tooltip and in the link. */
+const inscriptionLink = (id: string) => ({ href: `https://ordpool.space/tx/${id.slice(0, 64)}?artifact=${id}`, title: id });
+
+/** The links between the nth statement of the box and the next one: outside the label, so opening one never ticks the box. */
+function linksUnderStatement(el: HTMLElement, n: number): { href: string | null; title: string | null }[] {
+  const holder = el.querySelectorAll('[data-testid="mint-consent-statement"]')[n]?.nextElementSibling;
+  expect(holder?.tagName.toLowerCase()).toBe('app-sentence-counts');
+  return [...(holder?.querySelectorAll('a') ?? [])].map((a) => ({ href: a.getAttribute('href'), title: a.getAttribute('title') }));
+}
+
 const mintButton = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('[data-testid="mint-btn"]');
 
 /** True when `a` comes before `b` in document order, which is reading order in this one-column form. */
@@ -599,25 +613,25 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
    */
   describe('a wallet with a separate payment address: an asset that leaves the wallet needs a box', () => {
     const shortInscription = `Inscription ${INSCRIPTION.slice(0, 8)}…${INSCRIPTION.slice(-8)}`;
-    const cases: { name: string; content: () => CapturedCoinAnswers; short: string; full: string }[] = [
+    const cases: { name: string; content: () => CapturedCoinAnswers; short: string; linked: { href: string; title: string }[] }[] = [
       {
         name: 'an inscription',
         content: () => builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: TO_TIP }] }),
         short: shortInscription,
-        full: `Inscription ${INSCRIPTION}`,
+        linked: [inscriptionLink(INSCRIPTION)],
       },
       {
         name: 'a cat',
         content: () => builtCoin({ cats: [{ key: cat21OrdKeyOfCat(CAT), number: CAT_NUMBER, offset: TO_TIP }] }),
         short: `Cat #${CAT_NUMBER}`,
-        full: `Cat #${CAT_NUMBER}`,
+        linked: [],
       },
       {
         name: 'a rare sat',
         // The coin's sat at TO_TIP opens block 2016; its first sat is common.
         content: () => builtCoin({ firstSat: BLOCK_2016_FIRST_SAT - TO_TIP }),
         short: 'the rare sat from block 2016',
-        full: 'the rare sat from block 2016',
+        linked: [],
       },
     ];
 
@@ -631,7 +645,8 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         expect(lineText(intro ?? el)).toBe(`The coin paying for this inscription carries ${c.short}, which leaves your wallet `
           + 'with this transaction. Confirm it below to use this coin.');
         expect([...el.querySelectorAll('[data-testid="mint-consent-statement"]')].map(lineText))
-          .toEqual([`I know that ${c.full} goes to an address that is not yours (${environment.haushoppeTipAddress}).`]);
+          .toEqual([`I know that ${c.short} goes to an address that is not yours (${environment.haushoppeTipAddress}).`]);
+        expect(linksUnderStatement(el, 0)).toEqual(c.linked);
         expect([...el.querySelectorAll('[data-testid="mint-asset-notice-item"]')].map(lineText)).not.toContain(c.short);
         expect(mintButton(el)?.disabled).toBe(true);
 
@@ -1141,9 +1156,10 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         'The coin paying for this inscription carries Inscription 7539e40d…9b1756i0 and the uncommon sat from block 4, '
         + 'which leave your wallet with this transaction. Confirm them below to use this coin.');
       expect([...el.querySelectorAll('[data-testid="mint-consent-statement"]')].map(lineText)).toEqual([
-        `I know that Inscription 7539e40d654f557031c3b70e0680b764c8a72c8d8c8c3b0d3f83fa855b9b1756i0 goes to an address that is not yours (${environment.haushoppeTipAddress}).`,
+        `I know that Inscription 7539e40d…9b1756i0 goes to an address that is not yours (${environment.haushoppeTipAddress}).`,
         `I know that the uncommon sat from block 4 goes to an address that is not yours (${environment.haushoppeTipAddress}).`,
       ]);
+      expect([linksUnderStatement(el, 0), linksUnderStatement(el, 1)]).toEqual([[inscriptionLink('7539e40d654f557031c3b70e0680b764c8a72c8d8c8c3b0d3f83fa855b9b1756i0')], []]);
       const infoLines = () => [...el.querySelectorAll('[data-testid="mint-landing-info-line"]')].map(lineText);
       const catStays = 'The new inscription is inscribed on the sat of Cat #0. Cat #0 is not lost: it stays yours and now also carries the new inscription.';
       expect(infoLines()).toEqual([catStays]);
@@ -2811,8 +2827,9 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       const statements = [...el.querySelectorAll('[data-testid="mint-consent-statement"]')].map(lineText);
       expect(statements).toEqual(rendered?.component.consentRequests()[0]?.statements.map((t) => t.replace(/\s+/g, ' ')));
       expect(statements).toHaveLength(1);
-      expect(statements[0]).toMatch(new RegExp(`^I know that this coin carries Inscription ${INSCRIPTION}, but not on which of its sats, `
+      expect(statements[0]).toMatch(new RegExp(`^I know that this coin carries Inscription ${INSCRIPTION.slice(0, 8)}…${INSCRIPTION.slice(-8)}, but not on which of its sats, `
         + 'so the new inscription may go onto it, and it goes to '));
+      expect(linksUnderStatement(el, 0)).toEqual([inscriptionLink(INSCRIPTION)]);
       expect(checkboxes(el)).toEqual([box]);
       expect(box.checked).toBe(false);
       expect(el.querySelector('[data-testid="mint-refusal"]')).toBeNull();
@@ -2981,6 +2998,49 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         await mintIsOn();
         expect(intro()).not.toBe(changed);
       });
+    });
+
+    /**
+     * One index answers, the other is down: the page shows both SDK statements,
+     * what was read and that the rest was not, under one box.
+     */
+    it.each([
+      {
+        name: 'the inscription was read, the cat index is silent',
+        coin: () => builtCoin({ inscriptions: [{ id: INSCRIPTION, offset: OFF_LANDING }] }),
+        silent: () => environment.cat21OrdApiUrl,
+        read: `Inscription ${INSCRIPTION.slice(0, 8)}…${INSCRIPTION.slice(-8)}`,
+        links: [inscriptionLink(INSCRIPTION)],
+      },
+      {
+        name: 'the cat was read, ord is silent',
+        coin: () => builtCoin({ cats: [{ key: cat21OrdKeyOfCat(CAT), number: CAT_NUMBER, offset: OFF_LANDING }] }),
+        silent: () => environment.ordApiUrl,
+        read: `Cat #${CAT_NUMBER}`,
+        links: [],
+      },
+    ])('only a part of the coin was read ($name): the box says what was read and that the rest was not', async ({ coin, silent, read, links }) => {
+      const answers = coin();
+      const routes: Record<string, unknown> = routesForCoinAnswers(answers, urls);
+      for (const url of Object.keys(routes)) if (url.startsWith(`${silent()}/`)) routes[url] = SILENT;
+      routes[`${silent()}/output/${outpoint(COIN)}`] = SILENT;
+      stubNetwork(SEPARATE.payment, answers as unknown as OutputFixture, [COIN], routes);
+      const el = await renderedCheckout(SEPARATE);
+      await pickOnlyCoin(el, 'mint-consents');
+
+      const statements = [...el.querySelectorAll('[data-testid="mint-consent-statement"]')].map(lineText);
+      const to = `an address that is not yours (${environment.haushoppeTipAddress}) and the miner as fee, where it is lost.`;
+      expect(statements).toEqual([
+        `I know that this coin carries ${read}, but not on which of its sats, so the new inscription may go onto it, and it goes to ${to}`,
+        `I know that the contents of this coin could not be checked, and whatever is on it goes to ${to}`,
+      ]);
+      expect([linksUnderStatement(el, 0), linksUnderStatement(el, 1)]).toEqual([links, []]);
+      expect(checkboxes(el).map((b) => b.checked)).toEqual([false]);
+      const [box] = checkboxes(el);
+      expect([...el.querySelectorAll('[data-testid="mint-consent-statement"]')].map((l) => l.getAttribute('for'))).toEqual([box.id, box.id]);
+      expect(mintButton(el)?.disabled).toBe(true);
+      await tickOnlyConsent(el);
+      await vi.waitFor(() => { TestBed.tick(); expect(mintButton(el)?.disabled).toBe(false); }, { timeout: 10_000, interval: 50 });
     });
 
     describe('a coin whose contents could not be checked, picked explicitly', () => {

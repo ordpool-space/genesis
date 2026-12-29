@@ -20,14 +20,13 @@ import { base64, hex } from '@scure/base';
 import { p2tr, p2wpkh, TEST_NETWORK, Transaction } from '@scure/btc-signer';
 import { BehaviorSubject, firstValueFrom, of } from 'rxjs';
 import {
-  AMOUNT_BACK_SENT, ASK_FIRST_MS, Cat21Service, GET_AMOUNT_BACK, inscribeAndBroadcast, KnownOrdinalWalletType, Network, OPEN_INSCRIBE_AMOUNT_LEFT, OPEN_INSCRIBE_REPLACED, UtxoContentScanner,
+  AMOUNT_BACK_FEE_TOO_HIGH, AMOUNT_BACK_SENT, AMOUNT_BACK_TOO_SMALL, AMOUNT_BACK_UNREAD, ASK_FIRST_MS, Cat21Service, GET_AMOUNT_BACK, inscribeAndBroadcast, KnownOrdinalWalletType, Network, OPEN_INSCRIBE_AMOUNT_LEFT, OPEN_INSCRIBE_REPLACED, UtxoContentScanner,
 } from 'ordpool-sdk';
 import { builtCoinAnswers, preciseFeesFixture, routesForCoinAnswers } from 'ordpool-sdk/testing';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // A loaded page starts without the memory of the one before it. The package does not export this, so the file is named.
 import { forgetOwnSpendsForTests } from '../../../node_modules/ordpool-sdk/dist/cat21-core/own-spends';
-import { AMOUNT_BACK_FEE_TOO_HIGH, AMOUNT_BACK_TOO_SMALL } from '../../../node_modules/ordpool-sdk/dist/inscribe/amount-back';
 import { MintHistoryService } from '../services/mint-history.service';
 import { OpenSendsService } from '../services/open-sends.service';
 import { bitcoinNetwork } from '../shared/sdk-tokens';
@@ -271,7 +270,7 @@ describe('the amount of an inscription that can no longer go through', () => {
     await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(100); expect(find('amount-back-blocked')).not.toBeNull(); }, { timeout: 4_000 });
     const blocked = sends.previewAmountBack(sends.list[0].id, 3);
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(text('amount-back-blocked')).toBe((await blocked)?.blocked);
+    expect([text('amount-back-blocked'), (await blocked)?.blocked]).toEqual([AMOUNT_BACK_UNREAD, AMOUNT_BACK_UNREAD]);
     expect([button()?.disabled, find('amount-back-receive'), find('amount-back-address')]).toEqual([true, null, null]);
     net.ordDown = false;
     await vi.advanceTimersByTimeAsync(READ_AGAIN_MS);
