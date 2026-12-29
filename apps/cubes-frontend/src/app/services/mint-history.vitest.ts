@@ -6,7 +6,8 @@
  * Proves: a signed pair is in the browser's storage before anything is sent and stays there until
  *         its block is six deep; a mint that cannot be stored is not sent; what only this page holds is
  *         sent and stored as soon as that is possible; pairs under the earlier key are found, sent
- *         and moved; a pair made again for a replaced payment is listed at once, and every earlier payment leads to the pair that counts; nothing unreadable is ever dropped; the one-time key is never written
+ *         and moved; a pair made again for a replaced payment is listed at once, and every earlier payment leads to the pair that counts; nothing unreadable is ever dropped; the one-time key
+ *         is in the stored entry until that is settled, and in nothing the page reads
  */
 import '@angular/compiler';
 import { TestBed } from '@angular/core/testing';
@@ -15,8 +16,8 @@ import { base64, hex } from '@scure/base';
 import { p2tr, p2wpkh, TEST_NETWORK, Transaction } from '@scure/btc-signer';
 import { firstValueFrom, of } from 'rxjs';
 import {
-  ASK_FIRST_MS, broadcastCommitAndReveal, Cat21Service, historyEntryTxid, inscribeAndBroadcast, type InscribeAndBroadcastArgs, inscribeHistoryRecord, InscribeInputError, InscribeRevealPendingError, inscribeSentNothing,
-  KnownOrdinalWalletType, Network, OPEN_INSCRIBE_REMADE, recordWalletHistory, type SignedCommitAndReveal, type WalletHistoryEntry,
+  ASK_FIRST_MS, ASK_MAX_MS, broadcastCommitAndReveal, Cat21Service, historyEntryTxid, inscribeAndBroadcast, type InscribeAndBroadcastArgs, inscribeHistoryRecord, InscribeInputError, InscribeRevealPendingError, inscribeSentNothing,
+  KnownOrdinalWalletType, Network, OPEN_INSCRIBE_REMADE, recordWalletHistory, type SignedCommitAndReveal, UtxoContentScanner, type WalletHistoryEntry,
 } from 'ordpool-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -46,12 +47,15 @@ function pairOf(n: number, walletType: KnownOrdinalWalletType = KnownOrdinalWall
   const reveal = raw(commit.txid);
   return {
     commitHex: commit.hex, commitTxId: commit.txid, revealHex: reveal.hex, revealTxId: reveal.txid,
-    commitAddress: 'bcrt1pcommit', inscriptionCount: 1, recipients: [WALLET.ordinalsAddress], payer: WALLET.paymentAddress, walletType,
+    commitAddress: 'bcrt1pcommit', inscriptionCount: 1, recipients: [WALLET.ordinalsAddress], payer: WALLET.paymentAddress, ordinalsAddress: WALLET.ordinalsAddress,
+    oneTimeKey: hex.encode(ONE_TIME_KEY), walletType,
   };
 }
 const signedPairOf = (p: SignedCommitAndReveal) => ({
   commit: { txid: p.commitTxId, hex: p.commitHex }, reveal: { txid: p.revealTxId, hex: p.revealHex },
 });
+/** The `n` of `pairOf(n)`: the coin its commit spends. */
+const pairNumber = (p: SignedCommitAndReveal) => { const { txid } = Transaction.fromRaw(hex.decode(p.commitHex), { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true }).getInput(0); return Number(BigInt(`0x${hex.encode(txid ?? new Uint8Array(1))}`)); };
 /** The coin `pairOf(n)`'s commit spends. */
 const coinOf = (n: number) => `${n.toString(16).padStart(64, '0')}:0`;
 
@@ -130,11 +134,14 @@ function load(): MintHistoryService {
   TestBed.configureTestingModule({ providers: [
     { provide: bitcoinNetwork, useValue: Network.Regtest },
     { provide: Cat21Service, useValue: { mempoolApiUrl: NODE } },
+    { provide: UtxoContentScanner, useFactory: () => new UtxoContentScanner({
+      mempoolApiUrl: NODE, cat21ApiUrl: NODE, ordApiUrl: NODE, cat21OrdApiUrl: NODE, contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
+    }) },
   ] });
   return TestBed.inject(MintHistoryService);
 }
 
-const stored = (key = KEY): { commit: { txid: string; hex: string | null }; reveal: { txid: string; hex: string | null }; status: string }[] =>
+const stored = (key = KEY): { commit: { txid: string; hex: string | null }; reveal: { txid: string; hex: string | null }; status: string; oneTimeKey?: string }[] =>
   JSON.parse(localStorage.getItem(key) ?? '[]');
 const statuses = (key = KEY) => Object.fromEntries(stored(key).map((r) => [r.reveal.txid, r.status]));
 const findingOf = (service: MintHistoryService, pair: SignedCommitAndReveal) => service.checked()[pair.commitTxId]?.finding;
@@ -154,6 +161,18 @@ const storageFull = () => vi.spyOn(Storage.prototype, 'setItem').mockImplementat
 const storageLocked = () => { for (const m of ['getItem', 'setItem'] as const) vi.spyOn(Storage.prototype, m).mockImplementation(() => { throw new DOMException('denied', 'SecurityError'); }); };
 const quietErrors = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
 const timers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+/** The page's list of open sends counts from the clock too. */
+const listTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+const asksBeforeUnload = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+/** Puts a pair the browser had no room for on the page's list, as the SDK's mint does, with the way to store it later. */
+const followOpen = (service: MintHistoryService, pair: SignedCommitAndReveal) => TestBed.inject(OpenSendsService).sends.add({
+  action: 'inscribe', state: 'unclear', sentence: 'x', failureCode: 'commit-outcome-unknown', network: Network.Regtest, sendingAddress: WALLET.paymentAddress,
+  coins: [coinOf(pairNumber(pair))], txid: pair.commitTxId, isTxidFixed: true, second: signedPairOf(pair).reveal, isStored: false, contentId: pair.commitTxId,
+  store: () => recordWalletHistory(service.transport.history.storage, {
+    v: 2, kind: 'inscribe', createdAt: 1, ...signedPairOf(pair), inscriptionIds: [`${pair.revealTxId}i0`], commitInputs: [coinOf(pairNumber(pair))], status: 'pending',
+    recipients: [...pair.recipients], payer: pair.payer, ordinalsAddress: pair.ordinalsAddress, oneTimeKey: pair.oneTimeKey,
+  }),
+});
 
 describe('a signed mint is kept in the browser until a block has it', () => {
   beforeEach(() => localStorage.clear());
@@ -165,17 +184,15 @@ describe('a signed mint is kept in the browser until a block has it', () => {
     localStorage.clear();
   });
 
-  it('is stored before anything is sent, without the one-time key, and a page that opens later sends it', async () => {
+  it('is stored with its one-time key before anything is sent, the page never reads the key, and a page that opens later sends it', async () => {
     const node = stubNode();
     const pair = pairOf(1);
-    // A caller that hands the key along all the same: only the named fields are stored.
-    const withKey = { ...pair, ephemeral: { privKey: ONE_TIME_KEY, privKeyHex: hex.encode(ONE_TIME_KEY) } };
-    expect(await send(load(), withKey)).toBeInstanceOf(InscribeRevealPendingError);
+    expect(await send(load(), pair)).toBeInstanceOf(InscribeRevealPendingError);
     const atSend = JSON.parse(node.storedAtSend ?? '[]');
     expect(atSend.map((r: { commit: unknown; reveal: unknown }) => [r.commit, r.reveal])).toEqual([[
       { txid: pair.commitTxId, hex: pair.commitHex }, { txid: pair.revealTxId, hex: pair.revealHex },
     ]]);
-    expect(localStorage.getItem(KEY)).not.toContain(hex.encode(ONE_TIME_KEY));
+    expect(atSend.map((r: { oneTimeKey?: string }) => r.oneTimeKey)).toEqual([hex.encode(ONE_TIME_KEY)]);
 
     // The page is gone. The network has the commit, not the reveal.
     node.where.set(pair.commitTxId, 'mempool');
@@ -186,6 +203,8 @@ describe('a signed mint is kept in the browser until a block has it', () => {
     expect(node.sent).toEqual([pair.revealHex]);
     expect(findingOf(next, pair)).toBe('waiting');
     expect(statuses()).toEqual({ [pair.revealTxId]: 'pending' });
+    expect(next.entries()).toHaveLength(1);
+    expect(JSON.stringify([next.entries(), next.checked(), next.openSends()])).not.toContain(hex.encode(ONE_TIME_KEY));
   });
 
   it('a reveal the node refuses again is told to the page, and still kept', async () => {
@@ -241,7 +260,7 @@ describe('a signed mint is kept in the browser until a block has it', () => {
     async function replacedMint(node: ReturnType<typeof stubNode>, service: MintHistoryService) {
       let remaker: RevealRemaker | null = null;
       const err = await firstValueFrom(inscribeAndBroadcast({
-        walletType: KnownOrdinalWalletType.xpub, paymentOutput: coin, paymentPublicKey: payerPublicKey, paymentAddress: payerAddress, recipientAddress: receiverAddress,
+        walletType: KnownOrdinalWalletType.xpub, paymentOutput: coin, paymentPublicKey: payerPublicKey, paymentAddress: payerAddress, recipientAddress: receiverAddress, ordinalsAddress: receiverAddress,
         feeRatePerVbyte: 5, network: Network.Regtest, actionInputs: { leavings: [] }, body: new TextEncoder().encode('hello'), contentType: 'text/plain',
         transport: service.transport, onRemaker: (r) => { remaker = r; },
         promptForSignedPsbt: ({ base64: unsigned }) => of(base64.encode(signed(Transaction.fromPSBT(base64.decode(unsigned))).toPSBT())),
@@ -460,7 +479,6 @@ describe('a signed mint is kept in the browser until a block has it', () => {
         const failure = await send(service, pair);
         expect([failure?.code, failure?.details['kept']]).toEqual(['commit-outcome-unknown', true]);
         expect(node.calls).toEqual(['/txs/test']);
-        expect(await service.holdUnlessStored(signedPairOf(pair), WALLET)).toBe(false);
         expect([statuses(), service.pageIsNeeded()]).toEqual([{ [pair.revealTxId]: 'pending' }, false]);
 
         node.takes = true;
@@ -502,24 +520,26 @@ describe('a signed mint is kept in the browser until a block has it', () => {
         const node = stubNode();
         node.check = refusing('missing-inputs');
         const pair = pairOf(1);
+        listTimers();
         const service = load();
         spoil();
         quietErrors();
         expect((await send(service, pair))?.details['kept']).toBe(false);
-        expect(await service.holdUnlessStored(signedPairOf(pair), WALLET)).toBe(true);
-        expect([service.pageIsNeeded(), service.entries().map((e) => e.kind === 'inscribe' && e.reveal.hex)]).toEqual([true, [pair.revealHex]]);
+        followOpen(service, pair);
+        expect([service.pageIsNeeded(), asksBeforeUnload(), service.openSends().map((e) => e.second?.onlyCopy)]).toEqual([true, true, [pair.revealHex]]);
 
         node.takes = true;
         node.storedAtSend = '';
         node.where.set(pair.commitTxId, 'mempool');
-        await service.refresh();
+        await vi.advanceTimersByTimeAsync(ASK_FIRST_MS);
         expect(node.sent).toEqual([pair.revealHex]);
-        expect([findingOf(service, pair), service.pageIsNeeded()]).toEqual(['waiting', true]);
+        expect([service.openSends().map((e) => e.state), service.pageIsNeeded(), asksBeforeUnload()]).toEqual([['sent'], true, true]);
 
         vi.restoreAllMocks();
-        await service.refresh();
-        expect([statuses(), service.pageIsNeeded()]).toEqual([{ [pair.revealTxId]: 'pending' }, false]);
-        expect(service.entries()).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(ASK_MAX_MS);
+        await vi.waitFor(() => { expect([statuses(), service.pageIsNeeded(), asksBeforeUnload()]).toEqual([{ [pair.revealTxId]: 'pending' }, false, false]); });
+        expect(stored().map((e) => e.oneTimeKey)).toEqual([pair.oneTimeKey]);
+        await vi.waitFor(() => { expect(service.entries()).toHaveLength(1); });
       });
     }
 
@@ -590,7 +610,8 @@ describe('a signed mint is kept in the browser until a block has it', () => {
     });
   });
 
-  it('a pair that arrives while a look is running is held, and its reveal goes out', async () => {
+  it('a pair that arrives while a look is running is held, its reveal goes out, and a block that falls out of the chain makes the page needed again', async () => {
+    listTimers();
     const node = stubNode();
     const [earlier, pair] = [pairOf(1), pairOf(2)];
     await send(load(), earlier);
@@ -604,21 +625,25 @@ describe('a signed mint is kept in the browser until a block has it', () => {
       if (value.includes(pair.revealHex)) throw new DOMException('full', 'QuotaExceededError');
       setItem.call(this, key, value);
     });
-    const holding = service.holdUnlessStored(signedPairOf(pair), WALLET);
+    followOpen(service, pair);
     await vi.waitFor(() => { expect(node.beforeStatus()).toBeUndefined(); });
     answer();
     await look;
-    expect(await holding).toBe(true);
     expect([statuses(), service.pageIsNeeded()]).toEqual([{ [earlier.revealTxId]: 'commit-missing' }, true]);
 
     node.takes = true;
     node.sent.length = 0;
     node.where.set(pair.commitTxId, 'mempool');
-    await service.refresh();
+    await vi.advanceTimersByTimeAsync(ASK_FIRST_MS);
     expect(node.sent).toEqual([pair.revealHex]);
+    // One block deep, so it can still fall out.
+    node.tip = BLOCK;
     node.where.set(pair.revealTxId, 'confirmed');
-    await service.refresh();
-    expect(service.pageIsNeeded()).toBe(false);
+    await vi.advanceTimersByTimeAsync(ASK_MAX_MS);
+    expect([service.pageIsNeeded(), asksBeforeUnload()]).toEqual([false, false]);
+    node.where.set(pair.revealTxId, 'mempool');
+    await vi.advanceTimersByTimeAsync(ASK_MAX_MS);
+    expect([service.pageIsNeeded(), asksBeforeUnload()]).toEqual([true, true]);
   });
 
   it('the wallet signs in this browser and the check does not answer: nobody else has the payment, so nothing is stored', async () => {

@@ -1455,9 +1455,9 @@ export class StartComponent {
     this.suggestionResource.reload();
   }
 
-  /** The browser's own question before the page goes while a signed pair is being sent, or only this page holds one. */
+  /** The browser's own question before the page goes while a signed pair is being sent. `MintHistoryService` asks for what only the page holds. */
   protected askBeforeUnload(event: BeforeUnloadEvent): void {
-    if (this.mintStep() === 'sending' || this.history.pageIsNeeded()) event.preventDefault();
+    if (this.mintStep() === 'sending') event.preventDefault();
   }
 
   cancelCheckout() {

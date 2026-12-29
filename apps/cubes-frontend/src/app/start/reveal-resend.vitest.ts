@@ -56,6 +56,7 @@ import {
   KnownOrdinalWalletType,
   LAST_CONNECTED_WALLET,
   Network,
+  recordWalletHistory,
   toScureNetwork,
   TxnOutput,
   UtxoContentScanner,
@@ -96,6 +97,9 @@ function spend(txid: string): { txid: string; hex: string } {
 /** The recovery the SDK hands out when the commit may be out and the reveal is not. */
 const { txid: COMMIT_TXID, hex: COMMIT_HEX } = spend(COIN.txid);
 const { txid: REVEAL_TXID, hex: REVEAL_HEX } = spend(COMMIT_TXID);
+
+/** What the SDK stores beside the pair, to get the amount back if the inscription can no longer go through. */
+const ONE_TIME_KEY = '07'.repeat(32);
 
 function revealPendingError(): InscribeRevealPendingError {
   return new InscribeRevealPendingError({
@@ -227,7 +231,15 @@ async function mintLeavingRevealPending(component: StartView): Promise<InscribeR
     if (!component.canMint()) throw new Error('mint not ready yet');
   }, { timeout: 5_000, interval: 25 });
   const error = revealPendingError();
-  vi.spyOn(component.orch, 'mint').mockRejectedValue(error);
+  // The SDK stores the pair with its key before it sends, and says so with `kept`.
+  vi.spyOn(component.orch, 'mint').mockImplementation(async () => {
+    await recordWalletHistory(TestBed.inject(MintHistoryService).transport.history.storage, {
+      v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [IDENTITY.ordinals], payer: IDENTITY.payment, ordinalsAddress: IDENTITY.ordinals,
+      commit: { txid: COMMIT_TXID, hex: COMMIT_HEX }, reveal: { txid: REVEAL_TXID, hex: REVEAL_HEX }, inscriptionIds: [`${REVEAL_TXID}i0`],
+      commitInputs: [COIN_OUTPOINT], oneTimeKey: ONE_TIME_KEY, status: 'pending',
+    });
+    throw error;
+  });
   await component.mint();
   await vi.waitFor(() => { expect(component.openMint()?.commitTxId).toBe(COMMIT_TXID); });
   TestBed.tick();
@@ -250,7 +262,7 @@ describe('a reveal left behind can be sent again', () => {
   /** The reveals the browser keeps. */
   const kept = () => (JSON.parse(localStorage.getItem('cube_wallet_history_regtest') ?? '[]') as { reveal: { hex: string | null } }[]).map((e) => e.reveal.hex);
 
-  it('keeps the signed reveal, not its one-time key, and the sides it was built for', async () => {
+  it('keeps the signed reveal with its one-time key and the sides it was built for, and shows the key nowhere', async () => {
     const broadcasts = stubNetwork();
     broadcasts.has.clear();
     const { component, history } = startComponent();
@@ -260,7 +272,10 @@ describe('a reveal left behind can be sent again', () => {
     expect(component.openMintWentOut()).toBeNull();
     await history.refresh();
     expect(kept()).toEqual([REVEAL_HEX]);
-    expect(localStorage.getItem('cube_wallet_history_regtest')).not.toContain('07'.repeat(32));
+    const stored = JSON.parse(localStorage.getItem('cube_wallet_history_regtest') ?? '[]') as { oneTimeKey?: string }[];
+    expect(stored.map((e) => e.oneTimeKey)).toEqual([ONE_TIME_KEY]);
+    expect(JSON.stringify([history.entries(), history.openSends(), history.checked(), component.openMint()])).not.toContain(ONE_TIME_KEY);
+    expect(localStorage.getItem('cube_past') ?? '').not.toContain(ONE_TIME_KEY);
     expect(broadcasts.bodies).toEqual([]);
   });
 

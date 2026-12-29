@@ -42,12 +42,11 @@ export class OpenMintsService {
 
     // A mint that failed and went out after all: its six sides are taken, like those of any other.
     effect(() => {
-      const out = this.mints().filter((m) => this.wentOut(m) !== null);
+      const out = this.mints().flatMap((m) => { const revealTxId = this.revealOut(m); return revealTxId === null ? [] : [{ ...m, revealTxId }]; });
       untracked(() => {
-        for (const { commitTxId, ordinalsAddress, sides } of out) {
-          const entry = this.entryOf(commitTxId);
-          if (entry?.kind !== 'inscribe' || this.pastMints.pastMints().some((p) => p.revealTxId === entry.reveal.txid)) continue;
-          this.pastMints.record({ commitTxId, revealTxId: entry.reveal.txid, ordinalsAddress, inscriptionIds: sides });
+        for (const { commitTxId, ordinalsAddress, sides, revealTxId } of out) {
+          if (this.pastMints.pastMints().some((p) => p.revealTxId === revealTxId)) continue;
+          this.pastMints.record({ commitTxId, revealTxId, ordinalsAddress, inscriptionIds: sides });
         }
       });
     });
@@ -75,11 +74,20 @@ export class OpenMintsService {
     return entry && finding && WENT_OUT.includes(finding) ? historySentence(entry, finding).sentence : null;
   }
 
+  /** The second transaction of a mint that went out. A pair the browser had no room for is not in the history, only in the page's list. */
+  private revealOut(mint: OpenMint): string | null {
+    const entry = this.entryOf(mint.commitTxId);
+    if (entry) return entry.kind === 'inscribe' && this.wentOut(mint) !== null ? entry.reveal.txid : null;
+    const listed = this.sends.open().find((e) => e.txid === mint.commitTxId && e.state === 'sent');
+    return listed?.second?.txid ?? null;
+  }
+
   /**
-   * Follows a failed mint: its pair is held by the page if the browser did not
-   * keep it, and the node is asked. From then on the history goes on asking and
-   * sends the second transaction as soon as the payment shows. `known` is
-   * called with the payment's txid once it is clear, before the node is asked.
+   * Follows a failed mint: the node is asked. From then on the history goes on
+   * asking and sends the second transaction as soon as the payment shows; a pair
+   * the browser had no room for is followed by the page's list of open sends
+   * until it is stored. `known` is called with the payment's txid once it is
+   * clear, before the node is asked.
    */
   async follow(
     failed: { pair: SignedInscribePair | null; startedAt: number; sides: string[]; wallet: { paymentAddress: string; ordinalsAddress: string } },
@@ -91,12 +99,10 @@ export class OpenMintsService {
       this.tracked.update((list) => [...list.filter((m) => m.commitTxId !== txid), { commitTxId: txid, sides, ordinalsAddress: wallet.ordinalsAddress }]);
       known(txid);
     };
-    if (pair) {
-      track(pair.commit.txid);
-      await this.history.holdUnlessStored(pair, wallet);
-    } else {
+    if (pair) track(pair.commit.txid);
+    await this.history.showSent();
+    if (!pair) {
       // Without a signed pair the mint stopped at the export, which the history has.
-      await this.history.showSent();
       const exported = this.history.entries().find((e) => e.kind === 'inscribe' && e.createdAt >= startedAt);
       commitTxId = exported && historyEntryTxid(exported);
       if (commitTxId) track(commitTxId);

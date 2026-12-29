@@ -34,6 +34,8 @@ it('every amount a template writes has a cell with its value', () => {
 
 it('an amount is formatted only where its value is known to stand beside it', () => {
   expect(places(AMOUNT)).toEqual([
+    // What comes back and its network fee, value included.
+    'amount-back.ts: formatSatsWithUsd(sats, this.btcUsd())',
     // `sat()`, whose every use the test above pairs with `fiat()`.
     'start.component.ts: formatSatAmount(n)',
     // "You pay", its value in `totalSpendFiatText` right behind it.
@@ -46,6 +48,9 @@ it('an amount is formatted only where its value is known to stand beside it', ()
 
 it('a sentence of the SDK that can name an amount is written with its value', () => {
   expect(places(/[\w.?]*\b(?:userMessage|unavailableReason)\b(?!\s*[:=]\s*input)/g)).toEqual([
+    // Why an amount did not go back: a node's refusal in the SDK's fixed words, no amount in them.
+    'amount-back.ts: .userMessage',
+    'amount-back.ts: err.userMessage',
     // Handed `mintUserMessage`, which is written with the value.
     'mint-error.ts: userMessage',
     // Why a transaction was not sent again: these sentences name no amount.

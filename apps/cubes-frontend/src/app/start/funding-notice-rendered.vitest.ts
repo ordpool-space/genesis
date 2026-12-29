@@ -88,7 +88,9 @@ import {
   FEE_RAISED_KEEP_PAGE,
   KEEP_FIRST_FEE,
   OPEN_INSCRIBE_REMADE,
+  ASK_MAX_MS,
   ONLY_COPY_QUESTION,
+  OPEN_SEND_SENT,
   REPEAT_INSCRIBE,
   toScureNetwork,
   ToldSentence,
@@ -535,6 +537,8 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
   });
 
   afterEach(() => {
+    // The list of a page goes on asking and storing for as long as the page lives, which here is longer than its test.
+    if (rendered) { const { sends } = TestBed.inject(OpenSendsService); for (const { id } of sends.list) sends.close(id, { losesOnlyCopy: true }); }
     vi.unstubAllGlobals();
   });
 
@@ -1279,6 +1283,8 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       /** What was sent on its own, and whether the network takes it. */
       let sentAlone: string[] = [];
       let takesReveals = true;
+      /** The txids of what it took: it knows them from then on. */
+      const taken = new Set<string>();
       /** What the node says about the coin of the payment. */
       let coinAnswer: () => Response = () => json({ spent: false });
       /** The node would take the payment if it were sent now. */
@@ -1286,6 +1292,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       beforeEach(() => {
         payment = 'absent';
         [knownPayments, sentAlone, takesReveals] = [[], [], true];
+        taken.clear();
         coinAnswer = () => json({ spent: false });
         replacements = new Map();
         takesPayment = false;
@@ -1293,6 +1300,27 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         vi.stubGlobal('IntersectionObserver', class { observe(): void { /* never in view */ } disconnect(): void { /* nothing held */ } unobserve(): void { /* nothing held */ } });
       });
       afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
+      /**
+       * The SDK's list of open sends asks in a rhythm of its own. Here the reader comes back to the tab each time after a
+       * pause, longer than the longest the list waits, so what is due is asked at once.
+       */
+      const listAsksUntil = async (settled: () => void) => {
+        const now = Date.now.bind(Date);
+        let pause = 0;
+        const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + pause);
+        try {
+          await vi.waitFor(() => {
+            TestBed.tick();
+            try { settled(); } catch (err) {
+              pause += ASK_MAX_MS;
+              document.dispatchEvent(new Event('visibilitychange'));
+              throw err;
+            }
+          }, { timeout: 10_000, interval: 100 });
+        } finally {
+          clock.mockRestore();
+        }
+      };
       const WAITING = 'Waiting for your wallet. To cancel, reject the request in your wallet.';
 
       /** Clicks Mint and hands back the wallet's side of the open request: the export/paste modal. */
@@ -1309,6 +1337,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           if (looked?.[2]?.startsWith('/outspend')) return coinAnswer();
           if (looked?.[2]) return new Response(replacements.get(looked[1]) ?? sentHexes[0]);
           if (looked) {
+            if (taken.has(looked[1])) return json({ txid: looked[1], status: { confirmed: false } });
             if (knownPayments.includes(looked[1])) return json({ txid: looked[1], status: { confirmed: true, block_height: 1 } });
             if (payment === 'no answer') return new Response('upstream down', { status: 502 });
             return payment === 'known' && looked[1] === sentPair[0]
@@ -1329,6 +1358,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           // Asked for by the history, once it finds the payment.
           if ((payment === 'known' || knownPayments.length > 0) && String(input).endsWith('/api/tx')) {
             sentAlone.push(String(init.body));
+            if (takesReveals) taken.add(txidOf(String(init.body)));
             return takesReveals ? new Response(txidOf(String(init.body))) : new Response('min relay fee not met', { status: 400 });
           }
           return new Promise<Response>((_, rej) => { failSends = () => rej(new Error('network down')); });
@@ -2249,23 +2279,29 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
 
           expect(sentAlone).toEqual([]);
           [payment, knownPayments] = ['absent', [paid]];
-          await TestBed.inject(MintHistoryService).refresh();
-          await vi.waitFor(() => { expect(sentAlone).toEqual([reveal]); }, { timeout: 10_000, interval: 50 });
-          expect(copies(el)).toHaveLength(0);
+          await listAsksUntil(() => { expect(copies(el)).toHaveLength(0); });
+          expect(sentAlone).toEqual([reveal]);
           expect(TestBed.inject(PastMintsService).pastMints().map((m) => [m.commitTxId, m.revealTxId])).toEqual([[paid, txidOf(reveal)]]);
         });
 
         it('the payment is known and the second transaction is not taken: it can still be copied', async () => {
           const { el, reveal } = await onlyHere();
           [payment, takesReveals] = ['known', false];
-          await TestBed.inject(MintHistoryService).refresh();
-          await vi.waitFor(() => { expect(wentOut(el)).toBe('The first transaction is out, the second is not yet. Sending it again.'); }, { timeout: 10_000, interval: 50 });
-          expect([asked(el), copies(el).length]).toEqual([['sentence'], 1]);
+          await listAsksUntil(() => { expect(sentAlone).toEqual([reveal]); });
+          expect([asked(el), copies(el).length, wentOut(el), asksBeforeUnload()]).toEqual([['sentence'], 1, null, true]);
           expect(await copied(el)).toBe(reveal);
           takesReveals = true;
-          await TestBed.inject(MintHistoryService).refresh();
-          await vi.waitFor(() => { expect(copies(el)).toHaveLength(0); }, { timeout: 10_000, interval: 50 });
+          await listAsksUntil(() => { expect(copies(el)).toHaveLength(0); });
           expect(sentAlone.at(-1)).toBe(reveal);
+        });
+
+        it('the payment of a stored pair is known and the second transaction is not taken: the page says that it goes on sending it', async () => {
+          payment = 'no answer';
+          const { el } = await failedMint([refused('missing-inputs')]);
+          [payment, takesReveals] = ['known', false];
+          await TestBed.inject(MintHistoryService).refresh();
+          await vi.waitFor(() => { expect(wentOut(el)).toBe('The first transaction is out, the second is not yet. Sending it again.'); }, { timeout: 10_000, interval: 50 });
+          expect([copies(el).length, asksBeforeUnload()]).toEqual([0, false]);
         });
 
         it('the browser has room again: the pair is stored, and nothing is left to copy', async () => {
@@ -2273,8 +2309,7 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           await switchTo(null);
           expect(copies(el)).toHaveLength(1);
           vi.mocked(Storage.prototype.setItem).mockRestore();
-          await TestBed.inject(MintHistoryService).refresh();
-          await vi.waitFor(() => { expect(kept().map((e) => e.reveal.hex)).toEqual([reveal]); }, { timeout: 10_000, interval: 50 });
+          await listAsksUntil(() => { expect(kept().map((e) => e.reveal.hex)).toEqual([reveal]); });
           expect([copies(el).length, asksBeforeUnload()]).toEqual([0, false]);
         });
 
@@ -2289,7 +2324,9 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         });
 
         it('"Remove from this list" is there only once the coin of the payment went into another confirmed transaction', async () => {
-          const { el, reveal } = await onlyHere();
+          payment = 'no answer';
+          const { el } = await failedMint([refused('missing-inputs')]);
+          const [, reveal] = sentHexes;
           const history = TestBed.inject(MintHistoryService);
           takesPayment = true;
           const offered = async (says: typeof payment, coin: () => Response, takes = true) => {
@@ -2300,7 +2337,13 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
             return [history.checked()[sentPair[0]]?.finding, button && lineText(button)];
           };
           const unspent = () => json({ spent: false });
-          const elsewhere = () => json(OUTSPEND_ANSWERS.block);
+          // The coin went to somebody else, so nothing waits for the inscription at its address.
+          const paid = Transaction.fromRaw(hex.decode(sentHexes[0])).getInput(0);
+          const spender = new Transaction();
+          spender.addOutput({ script: hex.decode(`0014${'33'.repeat(20)}`), amount: 1_000n });
+          spender.addInput({ ...paid, finalScriptWitness: [new Uint8Array(64).fill(1)] });
+          replacements.set(spender.id, spender.hex);
+          const elsewhere = () => json({ ...OUTSPEND_ANSWERS.block, txid: spender.id });
           expect(await offered('no answer', unspent)).toEqual(['unavailable', null]);
           expect(await offered('no answer', elsewhere)).toEqual(['unavailable', null]);
           expect(await offered('absent', unspent)).toEqual(['missing', 'Send again']);
@@ -2423,15 +2466,12 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
           expect([await copied(el, 0), await copied(el, 1)]).toEqual([next, reveal]);
 
           [payment, knownPayments] = ['absent', [paid]];
-          await TestBed.inject(MintHistoryService).refresh();
-          await vi.waitFor(() => { expect(sentAlone).toEqual([reveal]); }, { timeout: 10_000, interval: 50 });
-          expect([copies(el).length, wentOut(el)]).toEqual([1, null]);
+          await listAsksUntil(() => { expect(copies(el)).toHaveLength(1); });
+          expect([sentAlone, wentOut(el)]).toEqual([[reveal], null]);
           expect(await copied(el)).toBe(next);
           knownPayments = [paid, paidNext];
-          await TestBed.inject(MintHistoryService).refresh();
-          // The stand-in never shows the first one, so the page sends that again too.
-          await vi.waitFor(() => { expect(sentAlone).toContain(next); }, { timeout: 10_000, interval: 50 });
-          expect(copies(el)).toHaveLength(0);
+          await listAsksUntil(() => { expect(copies(el)).toHaveLength(0); });
+          expect(sentAlone).toEqual([reveal, next]);
         });
       });
 
@@ -2441,9 +2481,9 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
         const { el } = await failedMint([() => { localStorage.clear(); noRoomForMints(); return refused('missing-inputs')(); }]);
         await vi.waitFor(() => { expect(asksBeforeUnload()).toBe(true); }, { timeout: 10_000, interval: 50 });
         payment = 'known';
-        await TestBed.inject(MintHistoryService).refresh();
-        await vi.waitFor(() => { expect(wentOut(el)).toBe('Your inscription was sent. Waiting for it to be confirmed in a block.'); }, { timeout: 10_000, interval: 50 });
-        expect(el.querySelector('[data-testid="mint-second-transaction"]')).toBeNull();
+        await listAsksUntil(() => { expect(wentOut(el)).toBe(OPEN_SEND_SENT); });
+        expect(sentAlone).toEqual([sentHexes[1]]);
+        expect(el.querySelector('[data-testid="mint-second-transaction-copy"]')).toBeNull();
       });
 
       it('the node refuses the pair for its own sake: Mint is back after "Start over" and the tick', async () => {

@@ -24,11 +24,16 @@ export class OpenSendsService {
   /** The entries to show, newest first. */
   readonly open = this.shown.asReadonly();
 
+  private readonly onlyHere = signal(false);
+  /** Only this page holds something somebody still needs, closed entries included. */
+  readonly isPageNeeded = this.onlyHere.asReadonly();
+
   private readonly instead = signal<ReadonlyMap<string, MintPair>>(new Map());
 
   constructor() {
     this.sends.subscribe((open) => {
       this.shown.set(open);
+      this.onlyHere.set(this.sends.isPageNeeded);
       this.followReplaced(open);
     });
   }
