@@ -159,6 +159,33 @@ describe('liveBtcUsd', () => {
     expect(rate()).toBeNull();
   });
 
+  it('a rate goes in the first moment it is older than 3 hours, not with the next look at the minute', () => {
+    open();
+    answer(46542, 3 * HOUR - 1000);
+    vi.advanceTimersByTime(1000);
+    expect(rate()).toBe(46542);
+    vi.advanceTimersByTime(1);
+    expect(rate()).toBeNull();
+  });
+
+  it('a newer rate moves that moment', () => {
+    open();
+    answer(46542, 3 * HOUR - 10 * MINUTE - 1000);
+    vi.advanceTimersByTime(10 * MINUTE);
+    answer(47000);
+    vi.advanceTimersByTime(2000);
+    expect(rate()).toBe(47000);
+  });
+
+  it('a visitor whose clock runs up to 3 hours behind keeps the rate, further behind there is none', () => {
+    open();
+    answer(46542, -3 * HOUR);
+    expect(rate()).toBe(46542);
+    vi.advanceTimersByTime(10 * MINUTE);
+    answer(47000, -3 * HOUR - 1000);
+    expect(rate()).toBeNull();
+  });
+
   it('a tab that comes back after 3 hours shows no old rate while it asks', () => {
     open();
     answer(46542);
@@ -180,5 +207,14 @@ describe('liveBtcUsd', () => {
     show(true);
     expect(looks).not.toHaveBeenCalled();
     expect(http.match(PRICES_URL)).toHaveLength(0);
+  });
+
+  it('a closed page leaves no timer behind', () => {
+    const before = vi.getTimerCount();
+    open();
+    answer(46542);
+    expect(vi.getTimerCount()).toBeGreaterThan(before);
+    TestBed.resetTestingModule();
+    expect(vi.getTimerCount()).toBe(before);
   });
 });

@@ -394,15 +394,17 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
     if (width === 390) {
       // The check itself can fail: a pair with a plain space in a column
       // narrower than the pair is named.
-      await checkout.evaluate((el) => {
-        const probe = document.createElement('p');
-        probe.setAttribute('data-testid', 'number-break-probe');
-        probe.style.width = '4ch';
-        probe.textContent = '12 345 sats';
-        el.appendChild(probe);
-      });
-      expect(await numberBreaks(checkout)).toContainEqual(expect.stringContaining('number-break-probe breaks across lines'));
-      await page.getByTestId('number-break-probe').evaluate((el) => el.remove());
+      for (const amount of ['12 345 sats', '0.02000000 BTC']) {
+        await checkout.evaluate((el, text) => {
+          const probe = document.createElement('p');
+          probe.setAttribute('data-testid', 'number-break-probe');
+          probe.style.width = '4ch';
+          probe.textContent = text;
+          el.appendChild(probe);
+        }, amount);
+        expect(await numberBreaks(checkout)).toContainEqual(`"${amount}" in number-break-probe breaks across lines`);
+        await page.getByTestId('number-break-probe').evaluate((el) => el.remove());
+      }
     }
     // The numbers end on the right edge, where the cost line, the fee field
     // and "Change" end; and the check turns red when they stop 4 px short.
@@ -440,9 +442,9 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
   await expect(page.locator('[data-testid^="mint-expert-row-"]').first()).toBeVisible();
   await expect(page.getByTestId('mint-coin-list-title')).toHaveText(COST_LINE_LABELS.payFromHeading);
   await expect(changeCoin).toHaveText(COST_LINE_LABELS.changeCoin);
-  // The coin's amount lives on its card, grouped like every count in the
-  // checkout (a space every three digits, never a locale comma).
-  await expect(page.getByTestId('mint-row-value-0')).toHaveText(/^\d{1,3}([ \u00a0]\d{3})*[ \u00a0]sats$/);
+  // The coin's amount lives on its card, in bitcoin from 0.01 BTC on, and
+  // alone: regtest has no rate.
+  await expect(page.getByTestId('mint-row-value-0')).toHaveText('0.02000000\u00a0BTC');
   await stateShots(page, page.getByTestId('mint-expert-details'), 'picker-open');
   // The coin cards at phone width: their strings are the SDK's, and a number
   // in them stays with its unit too.

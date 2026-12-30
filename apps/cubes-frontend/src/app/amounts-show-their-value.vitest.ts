@@ -24,7 +24,7 @@ const sources = readdirSync(app, { recursive: true, encoding: 'utf8' })
 const places = (pattern: RegExp): string[] =>
   sources.flatMap(({ file, text }) => [...text.matchAll(pattern)].map((m) => `${file}: ${m[0]}`)).sort();
 
-const AMOUNT = /\b(?:formatSatAmount|formatSats|formatSatsWithUsd|formatSatsWithFiat|satsWithFiat)\([^()]*(?:\([^()]*\))?[^()]*\)/g;
+const AMOUNT = /\b(?:formatSatAmount|formatInSats|satAmountParts|sentenceInSats|formatSats|formatSatsWithUsd|formatSatsWithFiat|satsWithFiat)\([^()]*(?:\([^()]*\))?[^()]*\)/g;
 
 it('every amount a template writes has a cell with its value', () => {
   const args = (name: 'sat' | 'fiat') => places(new RegExp(`\\{\\{\\s*${name}\\(.*?\\)\\s*\\}\\}`, 'g')).map((p) => p.replace(`${name}(`, '('));
@@ -66,5 +66,5 @@ it('a sentence of the SDK that can name an amount is written with its value', ()
 });
 
 it('no template writes the unit itself, so no amount bypasses the formatters', () => {
-  expect(places(/\}\}\s*sats?\b/g)).toEqual([]);
+  expect(places(/\}\}\s*(?:sats?|BTC)\b/g)).toEqual([]);
 });

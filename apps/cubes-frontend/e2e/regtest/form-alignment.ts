@@ -137,14 +137,14 @@ export async function coinCardOverflows(list: Locator): Promise<string[]> {
 
 /**
  * A number never breaks from its unit or its word (HQ FORM-CONCEPT.md,
- * "Numbers never break"): "21 000 sats", "5 sat/vB", "block 6", "Fee 954 sats"
+ * "Numbers never break"): "21 000 sats", "0.02000000 BTC", "5 sat/vB", "block 6", "Fee 954 sats"
  * stay on one line, and a line breaks only between parts. Each such pair in
  * the text under `root` is measured with a Range, and a pair whose glyphs sit
  * on more than one line is named. Text that wraps elsewhere passes.
  */
 export async function numberBreaks(root: Locator): Promise<string[]> {
   return root.evaluate((el) => {
-    const pairs = /\d[\d\u00a0 ]*[\u00a0 ](?:sat\/vB|sats?(?:\u00a0\([^)]*\))?|vB|weight[\u00a0 ]units)(?![a-z])|(?:block|Fee|Cat|Cube|commit|reveal)[\u00a0 ]#?\d[\d\u00a0 ]*\d|(?:block|Fee|Cat|Cube|commit|reveal)[\u00a0 ]#?\d/g;
+    const pairs = /\d[\d\u00a0 ]*(?:\.\d{8})?[\u00a0 ](?:sat\/vB|(?:sats?|BTC)(?:\u00a0\([^)]*\))?|vB|weight[\u00a0 ]units)(?![a-z])|(?:block|Fee|Cat|Cube|commit|reveal)[\u00a0 ]#?\d[\d\u00a0 ]*\d|(?:block|Fee|Cat|Cube|commit|reveal)[\u00a0 ]#?\d/g;
     const out: string[] = [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const range = document.createRange();

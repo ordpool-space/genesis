@@ -1,4 +1,5 @@
 import { computed, DestroyRef, DOCUMENT, inject, type Signal, signal } from '@angular/core';
+import { currentRate } from 'ordpool-sdk';
 import { catchError, of, timeout } from 'rxjs';
 
 import { type BtcUsd, PriceService } from '../services/price.service';
@@ -8,8 +9,6 @@ const MINUTE_MS = 60_000;
 const ASK_AGAIN_MS = 10 * MINUTE_MS;
 /** A request without an answer by then counts as failed. Shorter than a minute, so two never overlap. */
 const GIVE_UP_MS = 20_000;
-/** A rate older than this is no rate: the amounts then stand in sats alone. */
-export const MAX_RATE_AGE_MS = 3 * 60 * MINUTE_MS;
 
 /**
  * Today's price of a bitcoin in dollars, kept current while the page that
@@ -18,7 +17,8 @@ export const MAX_RATE_AGE_MS = 3 * 60 * MINUTE_MS;
  * It asks once a minute at most, one request at a time: every 10 minutes while
  * the page is visible, a minute after a request that brought no rate, and when
  * a hidden tab comes back. A hidden tab does not ask. The last rate stays
- * until a new one arrives or it is too old.
+ * until a new one arrives or the SDK counts it as too old (`currentRate`), and
+ * then goes at that moment: the amounts stand without a dollar value.
  */
 export function liveBtcUsd(): Signal<number | null> {
   const price = inject(PriceService);
@@ -29,6 +29,19 @@ export function liveBtcUsd(): Signal<number | null> {
   const now = signal(Date.now());
   let askedAt = -Infinity;
   let failed = false;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+
+  const current = computed(() => {
+    const rate = last();
+    return rate && currentRate({ time: rate.time, USD: rate.usd }, 'USD', now());
+  });
+  /** Looks at the clock, and once more in the first moment the rate no longer counts. */
+  const look = () => {
+    now.set(Date.now());
+    clearTimeout(expiry);
+    const rate = current();
+    if (rate) expiry = setTimeout(look, rate.countsUntil + 1 - Date.now());
+  };
 
   const ask = () => {
     askedAt = Date.now();
@@ -38,14 +51,14 @@ export function liveBtcUsd(): Signal<number | null> {
     ).subscribe((rate) => {
       failed = rate === null;
       if (rate) last.set(rate);
-      now.set(Date.now());
+      look();
     });
     destroyRef.onDestroy(() => request.unsubscribe());
   };
   /** Asks when the last request is at least this long ago. */
   const askAfter = (wait: number) => {
     if (document.hidden) return;
-    now.set(Date.now());
+    look();
     if (Date.now() - askedAt >= wait) ask();
   };
 
@@ -54,12 +67,10 @@ export function liveBtcUsd(): Signal<number | null> {
   document.addEventListener('visibilitychange', visible);
   destroyRef.onDestroy(() => {
     clearInterval(minute);
+    clearTimeout(expiry);
     document.removeEventListener('visibilitychange', visible);
   });
   askAfter(0);
 
-  return computed(() => {
-    const rate = last();
-    return rate && now() - rate.time * 1000 <= MAX_RATE_AGE_MS ? rate.usd : null;
-  });
+  return computed(() => current()?.rate ?? null);
 }

@@ -389,7 +389,7 @@ export class StartComponent {
 
   /** The dollar rate beside every amount; null without one. */
   protected readonly btcUsd = liveBtcUsd();
-  /** The same rate as the SDK's cards and sentences take it; null without one, and they show sats alone. */
+  /** The same rate as the SDK's cards and sentences take it; null without one, and their amounts stand alone. */
   private readonly fiatRate = computed<FiatRate | null>(() => {
     const rate = this.btcUsd();
     return rate === null ? null : { rate, currency: 'USD' };
@@ -1108,7 +1108,7 @@ export class StartComponent {
     return formatCount(n);
   }
 
-  /** A sat amount as every family surface writes it (`formatSatAmount`): "21 000 sats". */
+  /** A sat amount as every family surface writes it (`formatSatAmount`): "21 000 sats", "0.01000000 BTC". */
   protected sat(n: number): string {
     return formatSatAmount(n);
   }

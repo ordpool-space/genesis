@@ -27,7 +27,7 @@ import type { CoinCardView, UtxoScanBucket } from 'ordpool-sdk';
              (change)="pick.emit()" />
       <span class="coin-card-body">
         <span class="coin-card-head">
-          <span data-role="amount" [attr.data-testid]="'mint-row-value-' + index()">{{ amount().sats }}@if (amount().value; as value) {<wbr>{{ value }}}</span>
+          <span data-role="amount" [attr.data-testid]="'mint-row-value-' + index()">{{ amount().amount }}@if (amount().value; as value) {<wbr>{{ value }}}</span>
           @if (view().badge; as badge) {
             <span class="form-small form-muted" data-role="badge" [attr.data-testid]="'mint-row-badge-' + index()">{{ badge }}</span>
           }
@@ -75,7 +75,7 @@ export class CoinCard {
   protected readonly amount = computed(() => {
     const label = this.view().amountLabel;
     const bracket = label.indexOf('(');
-    return bracket < 0 ? { sats: label, value: null } : { sats: label.slice(0, bracket), value: label.slice(bracket) };
+    return bracket < 0 ? { amount: label, value: null } : { amount: label.slice(0, bracket), value: label.slice(bracket) };
   });
   readonly pick = output<void>();
   readonly scan = output<void>();

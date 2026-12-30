@@ -271,7 +271,7 @@ function answerRate(): void {
  * value: neither in brackets behind it nor in the ledger's cell for it.
  */
 function amountsWithoutValue(el: HTMLElement): string[] {
-  const bare = (text: string) => text.match(/\d[\d\u00a0 ]*[\u00a0 ]sats(?![\u00a0 ]\([^)]*\$)/g) ?? [];
+  const bare = (text: string) => text.match(/\d[\d\u00a0 ]*(?:\.\d{8})?[\u00a0 ](?:sats|BTC)(?![\u00a0 ]\([^)]*\$)/g) ?? [];
   const missing: string[] = [];
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT);
   for (let node = walker.currentNode as Element | null; node; node = walker.nextNode() as Element | null) {
@@ -776,6 +776,31 @@ describe('the checkout SHOWS the assets on the coin it spends, above the Mint bu
       .toEqual(['40 000 sats ($26.00)', '700 sats ($0.46)']);
     expect(el.querySelector('[data-testid="mint-expert-pick-0"]')?.getAttribute('aria-label')).toBe('40\u00a0000\u00a0sats\u00a0($26.00)');
     expect(lineText(el.querySelector('[data-testid="mint-row-fee-0"]') ?? el)).toMatch(/^Fee [\d ]+ sats \(\$\d+\.\d\d\)$/);
+  });
+
+  it('from 0.01 BTC on an amount reads in bitcoin, one sat below it in sats, on the coin cards and in Details', async () => {
+    const coins = [1_500_000, 1_000_000, 999_999].map((value, i) => electrsConfirmedUtxoFixture({ txid: String(i + 1).repeat(64), vout: 0, value }));
+    stubNetwork(SEPARATE.payment, Object.fromEntries(coins.map((c) => [outpoint(c), cleanOutputFixture()])), coins);
+    const el = await renderedCheckout(SEPARATE);
+    await openCoinList(el);
+    const cards = () => coins.map((_, i) => lineText(el.querySelector(`[data-testid="mint-row-value-${i}"]`) ?? el));
+    expect(cards()).toEqual(['0.01500000 BTC', '0.01000000 BTC', '999 999 sats']);
+    // The finder sees an amount in bitcoin too, so its empty list below says something.
+    expect(amountsWithoutValue(el).map((t) => t.replace(/\u00a0/g, ' '))).toEqual(expect.arrayContaining(['0.01500000 BTC', '0.01000000 BTC', '999 999 sats']));
+
+    answerRate();
+    expect(cards()).toEqual(['0.01500000 BTC ($975.00)', '0.01000000 BTC ($650.00)', '999 999 sats ($650.00)']);
+    expect(coins.map((_, i) => el.querySelector(`[data-testid="mint-expert-pick-${i}"]`)?.getAttribute('aria-label')))
+      .toEqual(['0.01500000\u00a0BTC\u00a0($975.00)', '0.01000000\u00a0BTC\u00a0($650.00)', '999\u00a0999\u00a0sats\u00a0($650.00)']);
+
+    // The change of the largest coin is in bitcoin, the fees beside it in sats, each with its value.
+    el.querySelector<HTMLInputElement>('[data-testid="mint-expert-pick-0"]')?.click();
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(lineText(el.querySelector('[data-testid="mint-found-funds-change"]') ?? el)).toMatch(/^0\.014\d{5} BTC$/);
+    }, { timeout: 10_000, interval: 50 });
+    expect(lineText(el.querySelector('[data-testid="mint-found-funds-commit-fee"]') ?? el)).toMatch(/^[\d ]+ sats$/);
+    expect(amountsWithoutValue(el)).toEqual([]);
   });
 
   it('a card says why its coin cannot be picked in sentences for people, each amount with its value', async () => {
