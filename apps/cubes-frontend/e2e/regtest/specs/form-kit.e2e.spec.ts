@@ -25,7 +25,7 @@ import {
   ordpoolPricesFixture,
 } from 'ordpool-sdk/e2e';
 import { COST_LINE_LABELS, FEE_TIER_LABELS, feeRateInputError, feeTierMarkerPosition, formatFiatAmount, LEDGER_LABELS, matchFeeTiers, parseFeeRateInput, satsWithFiat } from 'ordpool-sdk';
-import { coinCardOverflows, connectDialogViolations, costLineReading, feeStripReading, ledgerFitReading, ledgerSum, formColumnViolations, ledgerSizeViolations, ledgerTextEdgeViolations, numberBreaks } from '../form-alignment';
+import { coinCardOverflows, connectDialogViolations, costLineReading, feeStripReading, ledgerFitReading, ledgerRowBreaks, ledgerSum, formColumnViolations, ledgerSizeViolations, ledgerTextEdgeViolations, numberBreaks } from '../form-alignment';
 import {
   openWalletPopover,
   readWalletPopoverAddress,
@@ -375,18 +375,11 @@ test('form-kit: the form and the connect dialog in each state a visitor meets', 
       await expect(page.getByTestId('mint-found-funds-source')).toHaveText(/^[0-9a-f]{8}…[0-9a-f]{8}:\d+$/);
       await page.getByTestId('mint-ledger').evaluate((el: HTMLElement) => { el.style.width = ''; });
     }
-    // Every other ledger row on one line, as on ordpool.space: no cell (label
-    // or value) wraps, and none is wider than its cell.
-    const cells = await page.getByTestId('mint-ledger').evaluate((ledger) =>
-      [...ledger.querySelectorAll('.ledger-label, .ledger-value')].filter((cell) => !cell.closest('.ledger-wide')).flatMap((cell) => {
-        const name = cell.getAttribute('data-testid') ?? (cell.textContent ?? '').trim();
-        const lineHeight = parseFloat(getComputedStyle(cell).lineHeight);
-        const out: string[] = [];
-        if (cell.scrollWidth > cell.clientWidth + 0.5) out.push(`${name} is ${cell.scrollWidth} px in a ${cell.clientWidth} px cell`);
-        if (cell.getBoundingClientRect().height > lineHeight * 1.5) out.push(`${name} wraps onto a second line`);
-        return out;
-      }));
-    expect(cells, `ledger rows not on one line at ${width} px`).toEqual([]);
+    // Every other ledger row on one line where the column holds it (HQ
+    // FORM-CONCEPT.md, "Cost line"). On a 320 px phone it does not hold "Change
+    // back to you" beside an amount in bitcoin, so that label alone breaks.
+    expect(await ledgerRowBreaks(page.getByTestId('mint-ledger')), `ledger rows not on one line at ${width} px`)
+      .toEqual(width === 320 ? ['mint-change-label breaks between words, the row does not hold it'] : []);
     // The vB column only from 576 px up (HQ FORM-CONCEPT.md, as ordpool.space).
     if (width < 576) await expect(page.getByTestId('mint-found-funds-commit-vsize')).toBeHidden();
     else await expect(page.getByTestId('mint-found-funds-commit-vsize')).toBeVisible();

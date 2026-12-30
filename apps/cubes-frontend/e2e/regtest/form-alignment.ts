@@ -320,6 +320,46 @@ export async function assetLinesOutside(root: Locator): Promise<string[]> {
 }
 
 /**
+ * Every ledger cell, "Paid from" aside, that is not on one line or is wider
+ * than its cell, and every amount that is not on the first line of a label
+ * that breaks. A label may break between words only where label, gap and its
+ * own amount, each on one line, are wider than the ledger (HQ
+ * FORM-CONCEPT.md, "Cost line"); the text says which of the two it is. For a
+ * ledger without a rate: with one, `ledgerFitReading` reads the two lines of a row.
+ */
+export async function ledgerRowBreaks(ledger: Locator): Promise<string[]> {
+  return ledger.evaluate((root) => {
+    const range = document.createRange();
+    const oneLineWidth = (cell: HTMLElement): number => {
+      const before = cell.style.whiteSpace;
+      cell.style.whiteSpace = 'nowrap';
+      range.selectNodeContents(cell);
+      const { width } = range.getBoundingClientRect();
+      cell.style.whiteSpace = before;
+      return width;
+    };
+    const cells = [...root.querySelectorAll<HTMLElement>('.ledger-label, .ledger-value')].filter((cell) => !cell.closest('.ledger-wide'));
+    return cells.flatMap((cell) => {
+      const name = cell.getAttribute('data-testid') ?? (cell.textContent ?? '').trim();
+      const lineHeight = parseFloat(getComputedStyle(cell).lineHeight);
+      const out: string[] = [];
+      if (cell.scrollWidth > cell.clientWidth + 0.5) out.push(`${name} is ${cell.scrollWidth} px in a ${cell.clientWidth} px cell`);
+      if (cell.getBoundingClientRect().height > lineHeight * 1.5) {
+        const amount = cell.classList.contains('ledger-label') ? cell.nextElementSibling?.querySelector<HTMLElement>('.ledger-value') : null;
+        const needed = amount ? oneLineWidth(cell) + parseFloat(getComputedStyle(root).columnGap) + oneLineWidth(amount) : 0;
+        const firstTop = (el: HTMLElement): number => {
+          range.selectNodeContents(el);
+          return range.getClientRects()[0].top;
+        };
+        if (amount && Math.abs(firstTop(cell) - firstTop(amount)) > 2) out.push(`the amount beside ${name} is not on its first line`);
+        out.push(needed > root.clientWidth ? `${name} breaks between words, the row does not hold it` : `${name} wraps onto a second line`);
+      }
+      return out;
+    });
+  });
+}
+
+/**
  * The ledger's main rows add up to the cost line (HQ FORM-CONCEPT.md, "Cost
  * line"): Commit, Reveal and the new cube's postage, read as rendered, sum to
  * "You pay". A sub-line (the leftover inside the commit fee) is part of the
